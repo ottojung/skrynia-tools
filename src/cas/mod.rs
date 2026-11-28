@@ -1,5 +1,5 @@
 //! Single-key byte-hash compare-and-swap with explicit conflict handling.
-pub(super) use super::{client::*, wire};
+pub(super) use super::{client::*, wire, wire::native::PutOutcome};
 pub mod busy;
 pub mod snapshot;
 use anyhow::{Result, bail};

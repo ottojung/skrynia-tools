@@ -1,6 +1,9 @@
 use super::{MAX_FRAME, digest};
 use anyhow::{Result, bail};
 
+mod outcome;
+pub use outcome::{PutOutcome, classify_put};
+
 fn body(frame: &[u8]) -> Result<(u8, &[u8])> {
     if frame.len() < 6 || frame.len() > MAX_FRAME || frame[0] != 1 || frame[1] > 1 {
         bail!("invalid response frame");

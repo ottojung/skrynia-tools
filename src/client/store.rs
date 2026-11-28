@@ -26,6 +26,18 @@ impl SkryniaClient {
         let frame = native::put(self.caps.writer()?, key, Some(&expected), data)?;
         native::written(&self.post(frame)?, data)
     }
+    /// Typed variant of `compare_replace` for callers that opt into BUSY retry.
+    /// Transport errors propagate as `Err` and are never classified as BUSY.
+    pub fn compare_replace_outcome(
+        &self,
+        key: &str,
+        data: &[u8],
+        expected_sha: &str,
+    ) -> Result<native::PutOutcome> {
+        let expected = native::parse_cap(expected_sha)?;
+        let frame = native::put(self.caps.writer()?, key, Some(&expected), data)?;
+        Ok(native::classify_put(&self.post(frame)?, data))
+    }
     pub fn delete(&self, key: &str, digest: &str) -> Result<bool> {
         let frame = native::delete(self.caps.writer()?, key, &native::parse_cap(digest)?)?;
         native::deleted(&self.post(frame)?)

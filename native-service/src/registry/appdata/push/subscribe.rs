@@ -34,9 +34,16 @@ pub fn subscribe<D: Disk, L: MutLock>(
         let subject = hash_bytes(subscriber);
         let (ns, generation) = by_hash(disk, base, &Kind::Subscribe, &grant_hash, key, &subject)?;
         let file = sub_path(base, &ns, key, subscriber);
-        let exists = disk.read_all(&file).map_err(PushErr::Disk)?.is_some();
         let count = stored::prune(disk, base, &ns, key)?;
-        if !exists && count >= MAX_SUBS {
+        // Only an ACTIVE target is a replacement. A stale target was just
+        // pruned; a legacy/corrupt file is preserved but never live, so both
+        // must still face the ordinary quota for a new active subscription.
+        let name = format!("{}.bin", super::id::to_hex(&subject));
+        let active_target = match disk.read_all(&file).map_err(PushErr::Disk)? {
+            Some(bytes) => stored::active(disk, base, &ns, key, &name, &bytes)?.is_some(),
+            None => false,
+        };
+        if !active_target && count >= MAX_SUBS {
             return Err(PushErr::Quota);
         }
         let body = stored::encode(&grant_hash, generation, &subject, subscription);

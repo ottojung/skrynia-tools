@@ -33,6 +33,7 @@ fn v6_blocked(v: Ipv6Addr) -> bool {
         || v.is_unique_local()
         || v.to_ipv4().is_some() // IPv4-mapped and IPv4-compatible
         || (s[0] == 0x0064 && s[1] == 0xff9b) // 64:ff9b::/32 NAT64 translation (all sub-blocks non-global)
+        || s[0] == 0x5f00 // 5f00::/16 SRv6 SIDs, RFC 9602 / IANA non-global
         || (s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && s[3] == 0) // 100::/64 discard
         || (s[0] == 0x2001 && s[1] <= 0x01ff) // 2001::/23 IETF assignments (conservative)
         || (s[0] == 0x2001 && s[1] == 0x0db8) // 2001:db8::/32 documentation

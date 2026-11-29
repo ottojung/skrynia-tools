@@ -30,12 +30,22 @@ function hideManifest(viewId, emptyId) {
 export function createAppsController({hostId, capabilities, status, onInspectManifest}) {
   const host = document.getElementById(hostId);
   let busy = false;
-  // Apps whose last activation returned an untrustworthy response. The write
-  // may or may not have committed, so no further CAS is offered until the
-  // operator explicitly refreshes authoritative state. No automatic retry.
-  const uncertainApps = new Set();
+  // Apps whose last activation returned an untrustworthy response, keyed by a
+  // generation token. The write may or may not have committed, so no further
+  // CAS is offered until the operator explicitly refreshes authoritative
+  // state. The token lets a refresh that began before a newer unknown outcome
+  // leave that newer guard intact. No automatic retry.
+  const uncertainApps = new Map();
+  let guardGeneration = 0;
+  // One activation per app at a time. A second click for the same app while
+  // its CAS is still in flight must not start an overlapping write.
+  const inFlight = new Set();
 
-  async function render({reconcile = true} = {}) {
+  async function render({reconcile = false} = {}) {
+    // Only reconcile guards that were already present when this explicit
+    // refresh began. An outcome that becomes unknown while the state load is
+    // in flight must survive this refresh.
+    const reconcileGuards = reconcile ? new Map(uncertainApps) : null;
     if (!capabilities) {
       clear(host);
       host.append(el('p', 'No capability adapter configured.', 'error'));
@@ -46,9 +56,13 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
     host.append(el('p', 'Loading applications and release history…'));
     try {
       const states = await loadAllAppStates(capabilities);
-      // Clear before rendering so a successful fresh read is reflected in the
-      // buttons we are about to create, not only in the following redraw.
-      if (reconcile) uncertainApps.clear();
+      // Clear only the guards captured at refresh start, before rendering, so
+      // the buttons reflect that reconciliation and any newer guard survives.
+      if (reconcileGuards) {
+        for (const [name, generation] of reconcileGuards) {
+          if (uncertainApps.get(name) === generation) uncertainApps.delete(name);
+        }
+      }
       const fragment = document.createDocumentFragment();
       if (states.length === 0) {
         fragment.append(el('p', 'No applications found.'));
@@ -83,7 +97,7 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
       refresh.type = 'button';
       refresh.addEventListener('click', async () => {
         status('Refreshing authoritative state for ' + appState.name + '…');
-        await render();
+        await render({reconcile: true});
       });
       panel.append(refresh);
     }
@@ -132,8 +146,20 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
       if (appState.active !== version.id && version.usable) {
         const activate = el('button', appState.active ? 'Activate this version' : 'Activate');
         activate.type = 'button';
-        activate.disabled = uncertainApps.has(appState.name);
+        activate.disabled = uncertainApps.has(appState.name) || inFlight.has(appState.name);
         activate.addEventListener('click', async () => {
+          // A queued callback from an older render must not submit while the
+          // outcome is unknown, nor overlap another activation of this app.
+          if (uncertainApps.has(appState.name)) {
+            status('Activation outcome unknown for ' + appState.name +
+              '; refresh authoritative state before retrying.');
+            return;
+          }
+          if (inFlight.has(appState.name)) {
+            status('Activation already in progress for ' + appState.name);
+            return;
+          }
+          inFlight.add(appState.name);
           try {
             const plan = activationPlan(appState, version.id);
             const prompt = [
@@ -153,14 +179,16 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
               expectedPointerVersion: plan.expectedPointerVersion,
             });
             status('Activated ' + plan.app + ' → ' + plan.target);
+            inFlight.delete(appState.name);
             await render();
           } catch (error) {
             if (error && error.code === 'uncertain') {
-              uncertainApps.add(appState.name);
+              uncertainApps.set(appState.name, ++guardGeneration);
               status('Activation outcome unknown for ' + appState.name +
                 '; no automatic retry. Refresh authoritative state to reconcile.');
-              // Redraw without clearing the guard: the displayed pointer is
-              // only authoritative after an explicit refresh.
+              // Release before redraw: the guard, not in-flight state, must
+              // decide the button. Only an explicit refresh can clear it.
+              inFlight.delete(appState.name);
               await render({reconcile: false});
               return;
             }
@@ -168,7 +196,10 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
               ? 'Conflict: active pointer changed concurrently.'
               : 'Activation failed.';
             status(conflict + ' ' + (error.message || 'unknown error'));
+            inFlight.delete(appState.name);
             await render();
+          } finally {
+            inFlight.delete(appState.name);
           }
         });
         actions.append(activate);
@@ -180,7 +211,7 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
   }
 
   return {
-    refresh: () => { if (!busy) return render(); },
+    refresh: () => { if (!busy) return render({reconcile: true}); },
     clear: () => { clear(host); hideManifest('manifest-view', 'manifest-empty'); },
   };
 }

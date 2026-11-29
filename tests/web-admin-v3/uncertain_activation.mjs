@@ -248,4 +248,204 @@ try {
   delete globalThis.document;
 }
 
+// ---------- C) concurrent activation callbacks (deferred fake schedule) ----------
+// The sequential case above cannot produce two in-flight activations or an
+// explicit refresh that spans an unknown outcome. These scenarios use deferred
+// capability calls to force those interleavings deterministically.
+const tick = () => new Promise((r) => setTimeout(r, 0));
+function pending() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return {promise, resolve, reject};
+}
+const stateOf = (name) => ({
+  name, active: 'v1', pointerVersion: 4,
+  versions: [{id: 'v1', usable: true, ready: true}, {id: 'v2', usable: true, ready: true}],
+});
+function controllerCaps() {
+  const stateWaits = [], activationWaits = new Map(), calls = [];
+  return {
+    async listApps() { return ['A', 'B']; },
+    getAppState(name) {
+      const d = pending();
+      stateWaits.push({name, d});
+      return d.promise;
+    },
+    async getReleaseManifest() { return {raw: {origin: 'test'}}; },
+    activateRelease(app) {
+      calls.push(app);
+      const d = pending();
+      activationWaits.set(app, d);
+      return d.promise;
+    },
+    __stateWaits: stateWaits, __activationWaits: activationWaits, __calls: calls,
+  };
+}
+const fireClick = (button) =>
+  Promise.all((button.listeners.get('click') || []).map((fn) => fn({type: 'click'})));
+async function resolveState(caps, name) {
+  await tick();
+  const i = caps.__stateWaits.findIndex((w) => w.name === name);
+  assert.ok(i >= 0, 'expected a pending state load for ' + name);
+  caps.__stateWaits.splice(i, 1)[0].d.resolve(stateOf(name));
+  await tick();
+}
+async function settleRender(caps) {
+  await resolveState(caps, 'A');
+  await resolveState(caps, 'B');
+}
+const newController = (caps, statusLog) => createAppsController({
+  hostId: 'host', capabilities: caps, status: (m) => statusLog.push(String(m)),
+  onInspectManifest: () => {},
+});
+const activationButtons = (root) => root.walk()
+  .filter((e) => e.tag === 'button' && /^Activate/.test(e.textContent));
+const refreshButton = (root) => root.walk()
+  .find((e) => e.tag === 'button' && e.textContent === 'Refresh state');
+
+// Install a fresh DOM for the concurrent section (the sequential one removed it).
+{
+  const host = new Elem('div');
+  globalThis.document = {
+    createElement: (tag) => new Elem(tag),
+    createDocumentFragment: () => {
+      const e = new Elem('#fragment');
+      e.__fragment = true;
+      return e;
+    },
+    createTextNode: (text) => {
+      const e = new Elem('#text');
+      e._text = String(text);
+      return e;
+    },
+    getElementById: (id) => (id === 'host' ? host : null),
+  };
+  const previousConfirm = globalThis.confirm;
+  globalThis.confirm = () => true;
+  try {
+    // C1: another app's success redraw must not clear A's unknown guard, and
+    // must leave B's own activation button enabled.
+    {
+      const caps = controllerCaps(), log = [], controller = newController(caps, log);
+      const first = controller.refresh();
+      await settleRender(caps);
+      await first;
+      const [a, b] = activationButtons(host);
+      const aClick = fireClick(a), bClick = fireClick(b);
+      await tick();
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack'});
+      await tick();
+      caps.__activationWaits.get('B').resolve({ok: true});
+      await settleRender(caps);
+      await settleRender(caps);
+      await Promise.all([aClick, bClick]);
+      const buttons = activationButtons(host);
+      assert.equal(buttons.length, 2, 'both activation buttons must be rendered');
+      assert.equal(buttons[0].disabled, true, 'A must stay gated after unknown');
+      assert.equal(buttons[1].disabled, false,
+        'B must be enabled after its completed successful activation');
+      check('other app success preserves unknown guard and enables its own button', true);
+    }
+
+    // C2: a queued callback from an older render must not submit another CAS.
+    {
+      const caps = controllerCaps(), log = [], controller = newController(caps, log);
+      const first = controller.refresh();
+      await settleRender(caps);
+      await first;
+      const stale = activationButtons(host)[0];
+      const click = fireClick(stale);
+      await tick();
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack'});
+      await settleRender(caps);
+      await click;
+      stale.disabled = false;
+      await fireClick(stale);
+      assert.equal(caps.__calls.length, 1, 'stale callback must not spend another CAS');
+      check('stale callback refused while outcome unknown', true);
+    }
+
+    // C3: explicit refresh started BEFORE the unknown outcome must not clear
+    // the newer guard when its state load completes.
+    {
+      const caps = controllerCaps(), log = [], controller = newController(caps, log);
+      const first = controller.refresh();
+      await settleRender(caps);
+      await first;
+      const stale = activationButtons(host)[0];
+      const refresh = controller.refresh();
+      await tick();
+      const click = fireClick(stale);
+      await tick();
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack'});
+      await resolveState(caps, 'A'); // refresh's first state
+      await resolveState(caps, 'A'); // A's redraw state
+      await resolveState(caps, 'B'); // refresh's second state
+      await refresh;
+      await resolveState(caps, 'B'); // A's redraw state
+      await click;
+      assert.equal(activationButtons(host)[0].disabled, true,
+        'early explicit refresh must not clear a newer unknown guard');
+      check('early refresh preserves newer unknown guard', true);
+    }
+
+    // C4: two refreshes that both captured an old guard must not let the
+    // second, stale one delete a newer guard (generation-token check).
+    {
+      const caps = controllerCaps(), log = [], controller = newController(caps, log);
+      const first = controller.refresh();
+      await settleRender(caps);
+      await first;
+      let click = fireClick(activationButtons(host)[0]);
+      await tick();
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack'});
+      await settleRender(caps);
+      await click;
+      const staleActivation = activationButtons(host)[0];
+      const laterButton = refreshButton(host);
+      assert.ok(laterButton, 'refresh button must be present while unknown');
+      const earlier = controller.refresh();
+      const later = fireClick(laterButton);
+      await resolveState(caps, 'A'); // earlier refresh
+      await resolveState(caps, 'A'); // later refresh
+      await resolveState(caps, 'B'); // earlier refresh completes
+      await earlier;
+      // The earlier refresh reconciled the old guard; a new CAS becomes unknown.
+      click = fireClick(staleActivation);
+      await tick();
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack again'});
+      await resolveState(caps, 'B'); // later, stale refresh completes
+      await later;
+      await resolveState(caps, 'A');
+      await resolveState(caps, 'B');
+      await click;
+      assert.equal(activationButtons(host)[0].disabled, true,
+        'stale refresh must not delete the newer guard generation');
+      check('stale refresh preserves newer guard generation', true);
+    }
+
+    // C5: same-app activations must not overlap before either completes.
+    {
+      const caps = controllerCaps(), log = [], controller = newController(caps, log);
+      const first = controller.refresh();
+      await settleRender(caps);
+      await first;
+      const a = activationButtons(host)[0];
+      const click = fireClick(a);
+      await tick();
+      await fireClick(a); // queued second click, bypassing DOM disabled
+      assert.equal(caps.__calls.length, 1, 'second CAS must not be started');
+      check('same-app overlapping activation refused', true);
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack'});
+      await settleRender(caps);
+      await click;
+      assert.equal(caps.__calls.length, 1, 'no automatic replay after unknown');
+      check('no auto replay after unknown', true);
+    }
+  } finally {
+    globalThis.confirm = previousConfirm;
+    delete globalThis.document;
+  }
+}
+
 console.log(`PASS uncertain activation reconciliation contract (${ok} checks)`);

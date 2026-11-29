@@ -26,7 +26,7 @@ fn global_v4_v6_and_dns_still_pin() {
 
 #[test]
 fn iana_special_ranges_are_denied() {
-    for ip in ["192.0.0.1", "100::1", "3fff::1"] {
+    for ip in ["192.0.0.1", "100::1", "3fff::1", "64:ff9b:2::1"] {
         let r = validate_url("https://push.example/p", &one("push.example", ip));
         assert!(matches!(r, Err(Error::Ssrf(_))), "{ip}");
     }

@@ -7,7 +7,7 @@ mod request;
 mod trust;
 
 use super::transport::{PushTransport, Reply};
-use super::{IoFailure, PushRequest, is_global};
+use super::{IoFailure, PushRequest, is_global, parse_authority};
 use client::client_for;
 use reply::reply_for;
 use request::build;

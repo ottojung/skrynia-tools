@@ -19,7 +19,7 @@ pub(super) use super::error::{Error, IoFailure, Result};
 pub(super) use super::ledger::FileLedgerStore;
 pub(super) use super::p1::{Edge, HttpP1, P1Transport};
 pub(super) use super::pump::{Clock, Parts, Pump};
-pub(super) use super::sub::{Resolver, Subscription, Target, is_global};
+pub(super) use super::sub::{Resolver, Subscription, Target, is_global, parse_authority};
 pub(super) use super::vapid::{VapidKey, authorization};
 pub(super) use request::build;
 pub use topic::topic_for;

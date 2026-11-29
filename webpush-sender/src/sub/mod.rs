@@ -11,6 +11,7 @@ pub use record::{parse_frame, parse_frame_isolated};
 pub use scope::check_scope;
 pub use subscription::Subscription;
 
+pub(crate) use host::parse as parse_authority;
 pub(crate) use ip::is_global;
 
 #[cfg(test)]

@@ -10,7 +10,7 @@ pub fn is_global(ip: IpAddr) -> bool {
 }
 
 fn v4_blocked(v: Ipv4Addr) -> bool {
-    let [a, b, c, _] = v.octets();
+    let [a, b, c, d] = v.octets();
     a == 0 // 0.0.0.0/8 ("this network")
         || v.is_loopback()
         || v.is_private()
@@ -18,8 +18,12 @@ fn v4_blocked(v: Ipv4Addr) -> bool {
         || v.is_multicast()
         || a >= 240 // 240.0.0.0/4 plus broadcast
         || (a == 100 && (64..128).contains(&b)) // 100.64.0.0/10 CGNAT
-        // 192.0.0.0/24 IETF assignments, 192.0.2.0/24 docs, 192.88.99.0/24
-        || (a == 192 && ((b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99)))
+        // 192.0.0.0/24 IETF assignments except 192.0.0.9/32 (PCP, RFC 7723) and
+        // 192.0.0.10/32 (TURN, RFC 8155): IANA Globally Reachable=True. The rest
+        // of /24, 192.0.2.0/24 docs and 192.88.99.0/24 stay denied.
+        || (a == 192
+            && ((b == 0 && ((c == 0 && !(d == 9 || d == 10)) || c == 2))
+                || (b == 88 && c == 99)))
         || (a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100)))
         || (a == 203 && b == 0 && c == 113)
 }

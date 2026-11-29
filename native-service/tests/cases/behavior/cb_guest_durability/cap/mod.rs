@@ -1,10 +1,11 @@
 pub mod call;
 pub mod disk_atom;
+pub mod disk_ls;
 pub mod disk_read;
 pub mod disk_rm;
 pub mod disk_write;
 mod dispatch;
-mod replies;
+pub mod replies;
 pub mod wire;
 
 #[test]

@@ -15,7 +15,13 @@ pub fn list(dir: &str) -> Result<Vec<String>, i32> {
         let mut r = vec![wire::NEXT_ENTRY];
         wire::put_u32(&mut r, fd as u32);
         wire::put_u32(&mut r, 256);
-        let (n, b) = call::call(&r)?;
+        let (n, b) = match call::call(&r) {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = close(fd);
+                return Err(e);
+            }
+        };
         if n <= 0 {
             let _ = close(fd);
             if n < 0 {
@@ -23,6 +29,13 @@ pub fn list(dir: &str) -> Result<Vec<String>, i32> {
             }
             return Ok(names);
         }
-        names.push(String::from_utf8(b[..n as usize].to_vec()).map_err(|_| -1)?);
+        let name = match String::from_utf8(b[..n as usize].to_vec()) {
+            Ok(s) => s,
+            Err(_) => {
+                let _ = close(fd);
+                return Err(-1);
+            }
+        };
+        names.push(name);
     }
 }

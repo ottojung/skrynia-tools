@@ -33,9 +33,18 @@ fn v6_blocked(v: Ipv6Addr) -> bool {
         || v.is_unique_local()
         || v.to_ipv4().is_some() // IPv4-mapped and IPv4-compatible
         // 64:ff9b::/32 NAT64 sub-blocks are non-global EXCEPT the RFC 6052
-        // well-known /96 (64:ff9b::/96, IANA GR=True); RFC 8215
-        // 64:ff9b:1::/48 and every other sub-block stay denied.
-        || ((s[0] == 0x0064 && s[1] == 0xff9b) && s[..6] != [0x0064, 0xff9b, 0, 0, 0, 0])
+        // well-known /96 (64:ff9b::/96, IANA GR=True) whose embedded IPv4
+        // (last 32 bits, s[6]/s[7]) is itself globally reachable. Private or
+        // non-global embedded IPv4, RFC 8215 64:ff9b:1::/48 and every other
+        // sub-block stay denied.
+        || ((s[0] == 0x0064 && s[1] == 0xff9b)
+            && (s[..6] != [0x0064, 0xff9b, 0, 0, 0, 0]
+                || v4_blocked(Ipv4Addr::new(
+                    (s[6] >> 8) as u8,
+                    s[6] as u8,
+                    (s[7] >> 8) as u8,
+                    s[7] as u8,
+                ))))
         || s[0] == 0x5f00 // 5f00::/16 SRv6 SIDs, RFC 9602 / IANA non-global
         // 100::/64 + 100:0:0:1::/64 dummy prefix (RFC 9780), IANA non-global
         || s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && (s[3] == 0 || s[3] == 1)

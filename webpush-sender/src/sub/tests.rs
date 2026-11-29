@@ -18,7 +18,7 @@ fn one(host: &str, ip: &str) -> Fixed {
 
 #[test]
 fn global_v4_v6_and_dns_still_pin() {
-    for ip in ["93.184.216.34", "8.8.8.8", "2606:4700::1111"] {
+    for ip in ["93.184.216.34", "8.8.8.8", "2606:4700::1111", "64:ff9b::1"] {
         let t = validate_url("https://push.example/p", &one("push.example", ip)).unwrap();
         assert_eq!((t.ip.to_string(), t.port), (ip.to_owned(), 443));
     }
@@ -26,7 +26,14 @@ fn global_v4_v6_and_dns_still_pin() {
 
 #[test]
 fn iana_special_ranges_are_denied() {
-    for ip in ["192.0.0.1", "100::1", "3fff::1", "64:ff9b:2::1", "5f00::1"] {
+    for ip in [
+        "192.0.0.1",
+        "100::1",
+        "3fff::1",
+        "64:ff9b:1::1",
+        "64:ff9b:2::1",
+        "5f00::1",
+    ] {
         let r = validate_url("https://push.example/p", &one("push.example", ip));
         assert!(matches!(r, Err(Error::Ssrf(_))), "{ip}");
     }

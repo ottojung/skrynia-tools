@@ -30,6 +30,8 @@ fn iana_special_ranges_are_denied() {
         let r = validate_url("https://push.example/p", &one("push.example", ip));
         assert!(matches!(r, Err(Error::Ssrf(_))), "{ip}");
     }
+    let r = validate_url("https://a/p", &one("a", "100:0:0:1::1"));
+    assert!(matches!(r, Err(Error::Ssrf(_))));
 }
 
 #[test]

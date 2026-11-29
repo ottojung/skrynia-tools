@@ -78,8 +78,19 @@ const SERVED = new Set(['index.html', 'main.js', 'apps.js', 'apps_ui.js', 'capab
   'crypto.js', 'vault.js', 'styles.css']);
 
 // Static origin with a switchable drop-after-commit proxy to the real gateway.
-async function startStaticHost({ port, edgePort, appHost, appOrigin, edgeCap }) {
+// Binds port 0 by default to obtain an OS-assigned port without the
+// freePort() close-then-rebind TOCTOU window. When appHost/appOrigin are
+// omitted, they are derived from the actual bound port so the gateway can be
+// started after the static server is already listening.
+//
+// edgePort may be omitted initially and set later via setEdgePort() so the
+// static server can bind first; this prevents the OS from assigning the
+// freed edge reservation to the static listen(0) call.
+async function startStaticHost({ port, edgePort = null, appHost, appOrigin, edgeCap }) {
   const state = { drop: false, seen: [], activateCount: 0, afterCommit: null };
+  let proxyHost = appHost;
+  let proxyOrigin = appOrigin;
+  let upstreamPort = edgePort;
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
     if (u.pathname !== '/_skrynia/') {
@@ -92,15 +103,16 @@ async function startStaticHost({ port, edgePort, appHost, appOrigin, edgeCap }) 
       } catch { res.writeHead(404); res.end(); }
       return;
     }
+    if (upstreamPort === null) { res.writeHead(502); res.end('edge port not configured'); return; }
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks);
     state.seen.push({ method: req.method, path: u.pathname, bytes: body.length });
     // Forward to the REAL trusted edge gateway with its server-only cap.
     const upstream = http.request({
-      hostname: '127.0.0.1', port: edgePort, path: '/_skrynia/', method: 'POST',
+      hostname: '127.0.0.1', port: upstreamPort, path: '/_skrynia/', method: 'POST',
       headers: {
-        Host: appHost, Origin: appOrigin, 'X-Skrynia-Edge-Capability': edgeCap,
+        Host: proxyHost, Origin: proxyOrigin, 'X-Skrynia-Edge-Capability': edgeCap,
         'Content-Type': 'application/octet-stream', 'Content-Length': body.length,
       },
     }, upstreamRes => {
@@ -125,8 +137,17 @@ async function startStaticHost({ port, edgePort, appHost, appOrigin, edgeCap }) 
     upstream.on('error', () => { res.writeHead(502); res.end(); });
     upstream.end(body);
   });
-  await new Promise(ok => server.listen(port, '127.0.0.1', ok));
-  return { server, state, origin: appOrigin };
+  await new Promise((ok, no) => {
+    server.on('error', no);
+    server.listen(port, '127.0.0.1', ok);
+  });
+  const actualPort = server.address().port;
+  proxyHost = proxyHost || `127.0.0.1:${actualPort}`;
+  proxyOrigin = proxyOrigin || `http://${proxyHost}`;
+  return {
+    server, state, origin: proxyOrigin, host: proxyHost, port: actualPort,
+    setEdgePort(p) { upstreamPort = p; },
+  };
 }
 
 async function cdpTarget(port) {
@@ -215,11 +236,17 @@ export async function main() {
     let kernel = await startKernel({ base, port: kernelPort, token, opCap, logs: 'kernel.log' });
     procs.push(kernel.proc);
     rec('kernel booted with P0+P1', kernel.proc.exitCode === null, `127.0.0.1:${kernelPort}`);
-    const edgePort = await freePort();
     const edgeCap = 'restart-e2e-' + randomBytes(16).toString('hex');
-    const staticPort = await freePort();
-    const appHost = `127.0.0.1:${staticPort}`;
-    const appOrigin = `http://${appHost}`;
+    // Bind static origin on an OS-assigned port first. Only then reserve the
+    // edge gateway port while the static server is already bound, so the OS
+    // cannot hand the freed edge reservation to the static listen(0) call.
+    const host = await startStaticHost({ port: 0, edgeCap });
+    staticServer = host.server;
+    const appHost = host.host;
+    const appOrigin = host.origin;
+    rec('independent static origin serves shipped admin app', true, appOrigin);
+    const edgePort = await freePort();
+    host.setEdgePort(edgePort);
     let gw = await startGateway({ dir: join(tmp, 'edge'), port: edgePort, kernelPort, token, edgeCap, logs: 'gateway.log', appHost, appOrigin });
     procs.push(gw.proc);
     rec('trusted edge gateway booted', gw.proc.exitCode === null, gw.host);
@@ -242,10 +269,9 @@ export async function main() {
     });
     const revA = parseActive(a0.body).revision;
 
-    // ---- Static origin + drop-after-commit proxy, real Chromium UI ----
-    const host = await startStaticHost({ port: staticPort, edgePort, appHost, appOrigin, edgeCap });
-    staticServer = host.server;
-    rec('independent static origin serves shipped admin app', true, appOrigin);
+    // ---- Drop-after-commit proxy and real Chromium UI ----
+    // Static origin is already listening (bound before gateway start to avoid
+    // freePort() close-then-rebind TOCTOU). Reuse the same host.
 
     const cdpPort = await freePort();
     browser = spawn(process.env.CHROME_BIN || 'chromium', ['--headless=new', '--no-sandbox', '--disable-gpu',

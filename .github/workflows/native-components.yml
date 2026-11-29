@@ -472,6 +472,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Port allocation TOCTOU regression (no browser/kernel)
+        run: node tests/web-admin-v3/real_native_e2e/port_allocation_regression.mjs
       - name: Resolve exact artifact digests
         id: shas
         run: |

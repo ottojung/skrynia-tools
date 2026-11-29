@@ -67,11 +67,23 @@ export const sha256buf = b => createHash('sha256').update(b).digest();
 export async function hashFile(p) { return sha256hex(await readFile(p)); }
 export async function exists(p) { try { await stat(p); return true; } catch { return false; } }
 
+const _reservedPorts = new Set();
 export async function freePort() {
-  return await new Promise((ok, no) => {
-    const s = createServer();
-    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(e => e ? no(e) : ok(p)); });
-  });
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const port = await new Promise((ok, no) => {
+      const s = createServer();
+      s.on('error', no);
+      s.listen(0, '127.0.0.1', () => {
+        const p = s.address().port;
+        s.close(e => e ? no(e) : ok(p));
+      });
+    });
+    if (!_reservedPorts.has(port)) {
+      _reservedPorts.add(port);
+      return port;
+    }
+  }
+  throw new Error('freePort: exhausted attempts allocating a process-unique port');
 }
 export async function waitTcp(port, proc, logPath, tries = 250) {
   for (let i = 0; i < tries; i += 1) {

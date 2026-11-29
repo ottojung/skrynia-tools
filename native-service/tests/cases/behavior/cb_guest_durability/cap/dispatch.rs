@@ -1,30 +1,6 @@
 use super::replies;
-use std::cell::RefCell;
 
 type Reply = Result<(i32, Vec<u8>), i32>;
-
-thread_local! {
-    static SCRIPTED: RefCell<Vec<Reply>> = const { RefCell::new(Vec::new()) };
-}
-
-pub fn clear_scripted() {
-    SCRIPTED.with(|e| e.borrow_mut().clear());
-}
-
-pub fn set_scripted(entries: Vec<Reply>) {
-    SCRIPTED.with(|e| *e.borrow_mut() = entries);
-}
-
-fn scripted() -> Reply {
-    SCRIPTED.with(|e| {
-        let mut q = e.borrow_mut();
-        if q.is_empty() {
-            Ok((0, Vec::new()))
-        } else {
-            q.remove(0)
-        }
-    })
-}
 
 pub fn reply(req: &[u8]) -> Reply {
     let op = req[0];
@@ -32,7 +8,7 @@ pub fn reply(req: &[u8]) -> Reply {
         return replies::sync_reply();
     }
     if op == super::wire::NEXT_ENTRY || op == super::wire::READ {
-        return scripted();
+        return replies::scripted(Ok((0, Vec::new())));
     }
     match op {
         super::wire::MKDIR | super::wire::CLOSE | super::wire::RENAME | super::wire::DELETE => {
@@ -46,13 +22,9 @@ pub fn reply(req: &[u8]) -> Reply {
         super::wire::OPEN_DISK => Ok((1, Vec::new())),
         super::wire::WRITE => {
             let n = u32::from_le_bytes(req[5..9].try_into().unwrap()) as i32;
-            // A scripted reply lets a test inject a malformed kernel count;
-            // otherwise the fake transport reports the full requested length.
-            if SCRIPTED.with(|e| !e.borrow().is_empty()) {
-                scripted()
-            } else {
-                Ok((n, Vec::new()))
-            }
+            // A scripted reply injects a malformed kernel count; the default
+            // fake transport reports the full requested length.
+            replies::scripted(Ok((n, Vec::new())))
         }
         _ => Err(-1),
     }

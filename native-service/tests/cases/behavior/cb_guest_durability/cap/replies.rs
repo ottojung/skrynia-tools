@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::VecDeque;
 
 type Reply = Result<(i32, Vec<u8>), i32>;
 
@@ -7,6 +8,7 @@ thread_local! {
     static FAIL_SYNC: RefCell<Option<usize>> = const { RefCell::new(None) };
     static SYNC_COUNT: RefCell<usize> = const { RefCell::new(0) };
     static NEXT_DIR_FD: RefCell<i32> = const { RefCell::new(100) };
+    static SCRIPTED: RefCell<VecDeque<Reply>> = const { RefCell::new(VecDeque::new()) };
 }
 
 /// `fail_sync` is the 1-based SYNC ordinal that replies with -5.
@@ -15,11 +17,16 @@ pub fn configure(fail_sync: Option<usize>) {
     FAIL_SYNC.with(|f| *f.borrow_mut() = fail_sync);
     SYNC_COUNT.with(|c| *c.borrow_mut() = 0);
     NEXT_DIR_FD.with(|n| *n.borrow_mut() = 100);
-    super::dispatch::clear_scripted();
+    SCRIPTED.with(|e| e.borrow_mut().clear());
 }
 
 pub fn set_scripted(entries: Vec<Reply>) {
-    super::dispatch::set_scripted(entries);
+    SCRIPTED.with(|e| *e.borrow_mut() = entries.into());
+}
+
+/// Consume the next scripted reply, or fall back when none was queued.
+pub(super) fn scripted(or: Reply) -> Reply {
+    SCRIPTED.with(|e| e.borrow_mut().pop_front()).unwrap_or(or)
 }
 
 pub fn take_log() -> Vec<Vec<u8>> {

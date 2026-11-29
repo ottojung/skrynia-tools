@@ -1,8 +1,7 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// Only global unicast addresses may be connected to. Rejects loopback,
-/// RFC1918, link-local (incl. 169.254.169.254), CGNAT, multicast, reserved,
-/// documentation, benchmarking, IPv6 ULA/link-local and IPv4-mapped v6.
+/// Only IANA-global unicast addresses may be connected to. Non-global
+/// special-purpose ranges are denied even when their shape looks unicast.
 pub fn is_global(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => !v4_blocked(v),
@@ -12,15 +11,15 @@ pub fn is_global(ip: IpAddr) -> bool {
 
 fn v4_blocked(v: Ipv4Addr) -> bool {
     let [a, b, c, _] = v.octets();
-    a == 0 // 0.0.0.0/8 ("this network") — not just the exact unspecified address
-        || v.is_unspecified()
+    a == 0 // 0.0.0.0/8 ("this network")
         || v.is_loopback()
         || v.is_private()
         || v.is_link_local()
         || v.is_multicast()
-        || a >= 240
-        || (a == 100 && (64..128).contains(&b))
-        || (a == 192 && b == 0 && c == 2)
+        || a >= 240 // 240.0.0.0/4 plus broadcast
+        || (a == 100 && (64..128).contains(&b)) // 100.64.0.0/10 CGNAT
+        // 192.0.0.0/24 IETF assignments, 192.0.2.0/24 docs, 192.88.99.0/24
+        || (a == 192 && ((b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99)))
         || (a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100)))
         || (a == 203 && b == 0 && c == 113)
 }
@@ -32,9 +31,13 @@ fn v6_blocked(v: Ipv6Addr) -> bool {
         || v.is_multicast()
         || v.is_unicast_link_local()
         || v.is_unique_local()
-        || (s[0] == 0x2001 && s[1] == 0xdb8) // documentation
-        || (s[0] == 0x0064 && s[1] == 0xff9b) // 64:ff9b::/96 NAT64 (to_ipv4() is None)
+        || v.to_ipv4().is_some() // IPv4-mapped and IPv4-compatible
+        || (s[0] == 0x0064 && s[1] == 0xff9b && s[2] <= 1) // NAT64 / local-use translation
+        || (s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && s[3] == 0) // 100::/64 discard
+        || (s[0] == 0x2001 && s[1] <= 0x01ff) // 2001::/23 IETF assignments (conservative)
+        || (s[0] == 0x2001 && s[1] == 0x0db8) // 2001:db8::/32 documentation
         || s[0] == 0x2002 // 2002::/16 6to4
-        || (s[0] == 0x2001 && s[1] == 0x0000) // 2001::/32 Teredo
-        || v.to_ipv4().is_some()
+        || (s[0] == 0x3fff && s[1] <= 0x0fff) // 3fff::/20 documentation
+        || (s[0] >= 0xfec0 && s[0] <= 0xfeff) // fec0::/10 deprecated site-local
+        || (s[..6] == [0, 0, 0, 0, 0xffff, 0]) // ::ffff:0:0/96 IPv4-translated
 }

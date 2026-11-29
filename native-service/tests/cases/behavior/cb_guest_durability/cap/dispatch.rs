@@ -4,15 +4,26 @@ use std::cell::RefCell;
 type Reply = Result<(i32, Vec<u8>), i32>;
 
 thread_local! {
-    static NEXT_ENTRIES: RefCell<Vec<Reply>> = const { RefCell::new(Vec::new()) };
+    static SCRIPTED: RefCell<Vec<Reply>> = const { RefCell::new(Vec::new()) };
 }
 
-pub fn clear_next_entries() {
-    NEXT_ENTRIES.with(|e| e.borrow_mut().clear());
+pub fn clear_scripted() {
+    SCRIPTED.with(|e| e.borrow_mut().clear());
 }
 
-pub fn set_next_entries(entries: Vec<Reply>) {
-    NEXT_ENTRIES.with(|e| *e.borrow_mut() = entries);
+pub fn set_scripted(entries: Vec<Reply>) {
+    SCRIPTED.with(|e| *e.borrow_mut() = entries);
+}
+
+fn scripted() -> Reply {
+    SCRIPTED.with(|e| {
+        let mut q = e.borrow_mut();
+        if q.is_empty() {
+            Ok((0, Vec::new()))
+        } else {
+            q.remove(0)
+        }
+    })
 }
 
 pub fn reply(req: &[u8]) -> Reply {
@@ -20,8 +31,8 @@ pub fn reply(req: &[u8]) -> Reply {
     if op == super::wire::SYNC {
         return replies::sync_reply();
     }
-    if op == super::wire::NEXT_ENTRY {
-        return NEXT_ENTRIES.with(|e| e.borrow_mut().pop().unwrap_or(Ok((0, Vec::new()))));
+    if op == super::wire::NEXT_ENTRY || op == super::wire::READ {
+        return scripted();
     }
     match op {
         super::wire::MKDIR | super::wire::CLOSE | super::wire::RENAME | super::wire::DELETE => {

@@ -4,7 +4,7 @@ use super::support::{fd, ops};
 #[test]
 fn list_closes_fd_on_next_entry_call_error() {
     call::configure(None);
-    super::cap::replies::set_next_entries(vec![Err(-1)]);
+    call::set_scripted(vec![Err(-1)]);
     let err = disk_ls::list("user/a").unwrap_err();
     assert_eq!(err, -1);
     let log = call::take_log();
@@ -18,7 +18,7 @@ fn list_closes_fd_on_next_entry_call_error() {
 #[test]
 fn list_closes_fd_on_invalid_utf8_name() {
     call::configure(None);
-    super::cap::replies::set_next_entries(vec![Ok((2, vec![0xff, 0xfe]))]);
+    call::set_scripted(vec![Ok((2, vec![0xff, 0xfe]))]);
     let err = disk_ls::list("user/a").unwrap_err();
     assert_eq!(err, -1);
     let log = call::take_log();

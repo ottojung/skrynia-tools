@@ -10,10 +10,19 @@ pub fn take_log() -> Vec<Vec<u8>> {
     replies::take_log()
 }
 
-pub fn call(req: &[u8]) -> Reply {
-    replies::call(req)
+pub fn set_scripted(entries: Vec<Reply>) {
+    replies::set_scripted(entries)
 }
 
-pub fn call_with_capacity(req: &[u8], _cap: usize) -> Reply {
-    call(req)
+/// Mirror the real gateway recv cap: the 4-byte code is part of the frame.
+pub fn call_with_capacity(req: &[u8], capacity: usize) -> Reply {
+    let (code, body) = replies::call(req)?;
+    if 4 + body.len() > capacity {
+        return Err(-11);
+    }
+    Ok((code, body))
+}
+
+pub fn call(req: &[u8]) -> Reply {
+    call_with_capacity(req, 256)
 }

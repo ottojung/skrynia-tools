@@ -1,4 +1,5 @@
 use super::{call, wire};
+const CHUNK_CAP: usize = 8192;
 pub fn read_all(path: &str) -> Result<Option<Vec<u8>>, i32> {
     let mut req = vec![wire::OPEN_DISK];
     wire::put_bytes(&mut req, path.as_bytes());
@@ -14,8 +15,8 @@ pub fn read_all(path: &str) -> Result<Option<Vec<u8>>, i32> {
     loop {
         let mut r = vec![wire::READ];
         wire::put_u32(&mut r, fd as u32);
-        wire::put_u32(&mut r, 8192);
-        let read = call::call_with_capacity(&r, 8192 + 4);
+        wire::put_u32(&mut r, CHUNK_CAP as u32);
+        let read = call::call_with_capacity(&r, CHUNK_CAP + 4);
         let (n, b) = match read {
             Ok(v) => v,
             Err(e) => {
@@ -25,10 +26,11 @@ pub fn read_all(path: &str) -> Result<Option<Vec<u8>>, i32> {
         };
         if n <= 0 {
             let _ = close(fd);
-            if n < 0 {
-                return Err(n);
-            }
-            return Ok(Some(out));
+            return if n < 0 { Err(n) } else { Ok(Some(out)) };
+        }
+        if n as usize > b.len() || n as usize > CHUNK_CAP {
+            let _ = close(fd);
+            return Err(-1);
         }
         out.extend_from_slice(&b[..n as usize]);
     }

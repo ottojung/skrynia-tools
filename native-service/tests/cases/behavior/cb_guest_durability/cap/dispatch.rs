@@ -46,7 +46,13 @@ pub fn reply(req: &[u8]) -> Reply {
         super::wire::OPEN_DISK => Ok((1, Vec::new())),
         super::wire::WRITE => {
             let n = u32::from_le_bytes(req[5..9].try_into().unwrap()) as i32;
-            Ok((n, Vec::new()))
+            // A scripted reply lets a test inject a malformed kernel count;
+            // otherwise the fake transport reports the full requested length.
+            if SCRIPTED.with(|e| !e.borrow().is_empty()) {
+                scripted()
+            } else {
+                Ok((n, Vec::new()))
+            }
         }
         _ => Err(-1),
     }

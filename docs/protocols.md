@@ -76,8 +76,17 @@ concern and is not implied by an Active response.
 
 A pure update callback can be reevaluated after a definitive conflict.
 Never reevaluate it automatically after an uncertain mutation outcome.
-Use a monotone revision and unique transaction identity when the application
-needs to distinguish A-B-A even when payload values repeat.
+Callers that need bounded BUSY tolerance may opt into
+`CasCell::update_with_busy_retry(attempts, on_busy, next)`. It retries only an
+exact status-1 `[0x0B]` response (no state change) or a structured conflict
+(reread and recompute), within a finite attempt budget. The caller-supplied
+`on_busy(attempt_index)` provides any delay/backoff; it is zero-based, called
+only after a BUSY when another attempt remains, and must be pure (no ambient
+sleep or randomness in the SDK). A no-op closure is allowed. Transport errors,
+malformed frames and other unknown outcomes are propagated without replay,
+and `on_busy` is never called after the last attempt, on conflict/unknown or on
+error. Use a monotone revision and unique transaction identity when the
+application needs to distinguish A-B-A even when payload values repeat.
 
 ## Append-only log
 

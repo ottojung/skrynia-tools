@@ -21,3 +21,31 @@ fn native_frames_and_conflicts() {
     reply.push(0);
     assert!(written(&reply, b"x").is_err());
 }
+
+#[test]
+fn classify_put_separates_exact_busy_from_unknown() {
+    assert_eq!(
+        classify_put(&[1, 1, 1, 0, 0, 0, 11], b"x"),
+        PutOutcome::Busy
+    );
+    assert_eq!(
+        classify_put(&[1, 1, 2, 0, 0, 0, 11, 0], b"x"),
+        PutOutcome::Unknown
+    );
+    assert_eq!(
+        classify_put(&[1, 1, 1, 0, 0, 0, 7], b"x"),
+        PutOutcome::Unknown
+    );
+    assert_eq!(
+        classify_put(&[1, 1, 2, 0, 0, 0, 10, 0], b"x"),
+        PutOutcome::Conflict
+    );
+    let mut reply = vec![1, 0, 32, 0, 0, 0];
+    reply.extend(digest(b"x"));
+    assert_eq!(classify_put(&reply, b"x"), PutOutcome::Applied);
+    assert_eq!(classify_put(&reply, b"y"), PutOutcome::Unknown);
+    assert_eq!(
+        classify_put(&[1, 0, 1, 0, 0, 0, 0], b"x"),
+        PutOutcome::Unknown
+    );
+}

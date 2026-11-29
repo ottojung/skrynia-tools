@@ -22,8 +22,8 @@ for (const [p, s] of [
   process.env[s] ??= DUMMY;
 }
 
-const { freePort } = await import('./run.mjs');
-const { startStaticHost } = await import('./chromium.mjs');
+const { freePort } = await import('../run.mjs');
+const { startStaticHost } = await import('../chromium.mjs');
 
 const results = [];
 function rec(name, ok, detail = '') {

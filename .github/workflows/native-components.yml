@@ -473,7 +473,7 @@ jobs:
         with:
           node-version: '24'
       - name: Port allocation TOCTOU regression (no browser/kernel)
-        run: node tests/web-admin-v3/real_native_e2e/port_allocation_regression.mjs
+        run: node tests/web-admin-v3/real_native_e2e/fixtures/port_allocation_regression.mjs
       - name: Resolve exact artifact digests
         id: shas
         run: |

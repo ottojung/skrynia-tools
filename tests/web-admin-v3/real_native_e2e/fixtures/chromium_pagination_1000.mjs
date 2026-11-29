@@ -142,26 +142,30 @@ async function main() {
     rec('paged-index kernel + dumb P0 + paged-index P1 booted', kernel.proc.exitCode === null,
       `bind 127.0.0.1:${kernelPort}`);
 
-    const staticPort = await freePort();
-    const appHost = `127.0.0.1:${staticPort}`;
-    const appOrigin = `http://${appHost}`;
-    const edgePort = await freePort();
-    const gw = await startGateway({dir: join(tmp, 'edge-gw'), port: edgePort, kernelPort,
-      token, edgeCap, logs: 'gateway.log', appHost, appOrigin});
-    procs.push(gw.proc);
-    rec('trusted edge gateway booted with server-only token', gw.proc.exitCode === null,
-      `bind 127.0.0.1:${edgePort}`);
-
+    // Bind the static origin on an OS-assigned port first. Only then reserve the
+    // edge gateway port while the static server is already bound, so the OS
+    // cannot hand the freed edge reservation to the static listen(0) call. The
+    // edge destination is set after reservation; the gateway is started last.
     const listings = [];
     const seen = [];
-    const host = await startStaticHost({port: staticPort, edgePort, appHost, appOrigin, edgeCap,
+    const host = await startStaticHost({port: 0, edgeCap,
       onRequest: (body, meta) => {
         seen.push(meta);
         const f = parseListingFrame(body);
         if (f) listings.push(f);
       }});
     staticServer = host.server;
+    const appHost = host.host;
+    const appOrigin = host.origin;
     rec('independent disposable static origin serves shipped admin app', true, appOrigin);
+
+    const edgePort = await freePort();
+    host.setEdgePort(edgePort);
+    const gw = await startGateway({dir: join(tmp, 'edge-gw'), port: edgePort, kernelPort,
+      token, edgeCap, logs: 'gateway.log', appHost, appOrigin});
+    procs.push(gw.proc);
+    rec('trusted edge gateway booted with server-only token', gw.proc.exitCode === null,
+      `bind 127.0.0.1:${edgePort}`);
 
     const APP = Buffer.from(readCap).toString('hex');
     const nativeOp = async (frame, label) => {

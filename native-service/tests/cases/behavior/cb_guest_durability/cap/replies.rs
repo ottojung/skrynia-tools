@@ -15,6 +15,11 @@ pub fn configure(fail_sync: Option<usize>) {
     FAIL_SYNC.with(|f| *f.borrow_mut() = fail_sync);
     SYNC_COUNT.with(|c| *c.borrow_mut() = 0);
     NEXT_DIR_FD.with(|n| *n.borrow_mut() = 100);
+    super::dispatch::clear_scripted();
+}
+
+pub fn set_scripted(entries: Vec<Reply>) {
+    super::dispatch::set_scripted(entries);
 }
 
 pub fn take_log() -> Vec<Vec<u8>> {

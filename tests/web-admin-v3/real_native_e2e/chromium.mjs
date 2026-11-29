@@ -53,13 +53,26 @@ const SERVED = new Set([
 // Disposable independent static origin: serves only the shipped static app and
 // reverse-proxies /_skrynia/ to the trusted gateway. The edge capability is
 // added here, server-side; it is never present in public assets or URLs.
-export async function startStaticHost({ port, edgePort, appHost, appOrigin, edgeCap, onRequest = null }) {
+//
+// Bind with port 0 to obtain an OS-assigned port without the freePort()
+// close-then-rebind TOCTOU window. When appHost/appOrigin are omitted, they
+// are derived from the actual bound port so the caller can start the gateway
+// after the static server is already listening.
+//
+// edgePort may be omitted initially and set later via setEdgePort() so the
+// static server can bind first; this prevents the OS from assigning the
+// freed edge reservation to the static listen(0) call.
+export async function startStaticHost({ port, edgePort = null, appHost, appOrigin, edgeCap, onRequest = null }) {
   const seen = [];
+  let proxyHost = appHost;
+  let proxyOrigin = appOrigin;
+  let upstreamPort = edgePort;
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
     if (u.pathname === '/_skrynia/') {
       seen.push({path: u.pathname, method: req.method});
       if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
+      if (upstreamPort === null) { res.writeHead(502); res.end('edge port not configured'); return; }
       const chunks = [];
       for await (const c of req) chunks.push(c);
       const body = Buffer.concat(chunks);
@@ -67,10 +80,10 @@ export async function startStaticHost({ port, edgePort, appHost, appOrigin, edge
       // to assert the wire page cap); never logs or persists frame bytes.
       if (onRequest) onRequest(body, {path: u.pathname, method: req.method});
       const upstream = http.request({
-        hostname: '127.0.0.1', port: edgePort, path: '/_skrynia/', method: 'POST',
+        hostname: '127.0.0.1', port: upstreamPort, path: '/_skrynia/', method: 'POST',
         headers: {
-          Host: appHost,
-          Origin: appOrigin,
+          Host: proxyHost,
+          Origin: proxyOrigin,
           'X-Skrynia-Edge-Capability': edgeCap,
           'Content-Type': 'application/octet-stream',
           'Content-Length': body.length,
@@ -97,8 +110,17 @@ export async function startStaticHost({ port, edgePort, appHost, appOrigin, edge
       res.end(data);
     } catch { res.writeHead(404); res.end(); }
   });
-  await new Promise(ok => server.listen(port, '127.0.0.1', ok));
-  return {server, seen, origin: appOrigin};
+  await new Promise((ok, no) => {
+    server.on('error', no);
+    server.listen(port, '127.0.0.1', ok);
+  });
+  const actualPort = server.address().port;
+  proxyHost = proxyHost || `127.0.0.1:${actualPort}`;
+  proxyOrigin = proxyOrigin || `http://${proxyHost}`;
+  return {
+    server, seen, origin: proxyOrigin, host: proxyHost, port: actualPort,
+    setEdgePort(p) { upstreamPort = p; },
+  };
 }
 
 export async function cdpTarget(port) {
@@ -197,19 +219,22 @@ async function main() {
     rec('pinned kernel booted with dumb P0 + ordinary service', kernel.proc.exitCode === null,
       `bind 127.0.0.1:${kernelPort}`);
 
-    const staticPort = await freePort();
-    const appHost = `127.0.0.1:${staticPort}`;
-    const appOrigin = `http://${appHost}`;
+    // Bind the static origin on an OS-assigned port first. Only then reserve the
+    // edge gateway port while the static server is already bound, so the OS
+    // cannot hand the freed edge reservation to the static listen(0) call.
+    const host = await startStaticHost({port: 0, edgeCap});
+    staticServer = host.server;
+    const appHost = host.host;
+    const appOrigin = host.origin;
+    rec('independent static origin serves shipped admin app', true, appOrigin);
+
     const edgePort = await freePort();
+    host.setEdgePort(edgePort);
     const gw = await startGateway({dir: join(tmp, 'edge-gw'), port: edgePort, kernelPort,
       token, edgeCap, logs: 'gateway.log', appHost, appOrigin});
     procs.push(gw.proc);
     rec('trusted edge gateway booted with server-only token', gw.proc.exitCode === null,
       `bind 127.0.0.1:${edgePort}, allow ${appOrigin}`);
-
-    const host = await startStaticHost({port: staticPort, edgePort, appHost, appOrigin, edgeCap});
-    staticServer = host.server;
-    rec('independent static origin serves shipped admin app', true, appOrigin);
 
     // ---- Provision sealed ready history in the compiled P1 admin service ----
     const APP = Buffer.from(readCap).toString('hex');

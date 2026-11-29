@@ -1,7 +1,7 @@
 //! Explicit opt-in retry of exact BUSY(11) rejections for `CasCell`.
-#[cfg(test)]
-use super::SkryniaClient;
 use super::{CasCell, PutOutcome};
+#[cfg(test)]
+use super::{SkryniaClient, wire::native};
 use anyhow::Result;
 #[cfg(test)]
 mod e2e_helpers;

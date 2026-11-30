@@ -16,6 +16,10 @@ fn exact_payload_enforces_count_body_and_limit() {
     assert_eq!(wire::exact_payload(1, &[1, 2], 2), Err(-1));
     assert_eq!(wire::exact_payload(2, &[1], 2), Err(-1));
     assert_eq!(wire::exact_payload(3, &[1, 2, 3], 2), Err(-1));
+    assert_eq!(wire::scalar_reply(Ok((-8, vec![]))), Ok(-8));
+    assert_eq!(wire::scalar_reply(Ok((-8, vec![1]))), Err(-3));
+    assert_eq!(wire::scalar_reply(Ok((5, vec![1]))), Err(-3));
+    assert_eq!(wire::scalar_reply(Err(-77)), Err(-77));
     let mut out = [0xa5; 2];
     assert_eq!(wire::copy_exact(1, &[1, 2], &mut out), Err(-1));
     assert_eq!(out, [0xa5; 2]);

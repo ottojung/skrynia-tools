@@ -4,7 +4,7 @@ const NAME_CAP: usize = 256;
 pub fn list(dir: &str) -> Result<Vec<String>, i32> {
     let mut req = vec![wire::OPEN_DIR];
     wire::put_bytes(&mut req, dir.as_bytes());
-    let fd = call::scalar(&req)?;
+    let fd = wire::scalar_reply(call::call(&req))?;
     if wire::is_missing(fd) {
         return Ok(Vec::new());
     }

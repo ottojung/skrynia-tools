@@ -4,7 +4,7 @@ pub fn read_all(path: &str) -> Result<Option<Vec<u8>>, i32> {
     let mut req = vec![wire::OPEN_DISK];
     wire::put_bytes(&mut req, path.as_bytes());
     wire::put_u32(&mut req, 1);
-    let fd = call::scalar(&req)?;
+    let fd = wire::scalar_reply(call::call(&req))?;
     if wire::is_missing(fd) {
         return Ok(None);
     }

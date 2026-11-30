@@ -26,7 +26,7 @@ pub fn put_bytes(v: &mut Vec<u8>, b: &[u8]) {
 }
 
 mod exact;
-pub use exact::{copy_exact, exact_payload};
+pub use exact::{copy_exact, exact_payload, scalar_reply};
 
 /// A malformed or lost response cannot prove that a mutation was rejected.
 pub enum StatusError {

@@ -3,7 +3,7 @@ pub struct CbLock;
 impl crate::MutLock for CbLock {
     type Err = i32;
     fn try_acquire(&self) -> Result<bool, i32> {
-        let n = call::scalar(&[wire::TRY_LOCK])?;
+        let n = wire::scalar_reply(call::call(&[wire::TRY_LOCK]))?;
         match n {
             1 => Ok(true),
             0 => Ok(false),

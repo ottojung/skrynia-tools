@@ -1,3 +1,12 @@
+/// Descriptor, count and lock replies carry only the four-byte scalar.
+pub fn scalar_reply(reply: Result<(i32, Vec<u8>), i32>) -> Result<i32, i32> {
+    let (code, body) = reply?;
+    if !body.is_empty() {
+        return Err(-3);
+    }
+    Ok(code)
+}
+
 /// Validate a successful byte-count reply before its payload is consumed.
 pub fn exact_payload(count: i32, body: &[u8], limit: usize) -> Result<usize, i32> {
     if count < 0 {

@@ -1,8 +1,18 @@
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
-import { firefox, webkit } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 
-const engines = [["Firefox", firefox], ["WebKit", webkit]];
+const availableEngines = new Map([
+  ["chromium", ["Chromium", chromium]],
+  ["firefox", ["Firefox", firefox]],
+  ["webkit", ["WebKit", webkit]],
+]);
+const requestedEngines = process.argv.slice(2);
+if (requestedEngines.length === 0 || requestedEngines.some((name) => !availableEngines.has(name))) {
+  console.error("Usage: node tests/browser/cross_browser.mjs <chromium|firefox|webkit> [engine ...]");
+  process.exit(2);
+}
+const engines = requestedEngines.map((name) => availableEngines.get(name));
 for (const [index, [name, engine]] of engines.entries()) {
   const port = 18810 + index;
   const origin = `http://127.0.0.1:${port}`;
@@ -25,7 +35,10 @@ for (const [index, [name, engine]] of engines.entries()) {
       await delay(100);
     }
     if (!ready) throw new Error("local browser fixture did not become ready");
-    browser = await engine.launch({ headless: true });
+    const executablePath = name === "Chromium"
+      ? process.env.CHROMIUM_BIN
+      : undefined;
+    browser = await engine.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
     const page = await browser.newPage();
     page.on("pageerror", (err) => diagnostics.push(`Page: ${err.message}`));
     page.on("console", (line) => {

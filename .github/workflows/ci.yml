@@ -82,6 +82,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -95,7 +98,11 @@ jobs:
         run: wasm-bindgen --target web --out-dir dist/skrynia-wasm target/wasm32-unknown-unknown/release/skrynia_tools.wasm
       - name: Assemble and validate installable browser npm package
         run: bash tests/browser/package.sh
-      - name: Headless browser Wasm native fixture integration
+      - name: Install pinned Chromium harness
+        run: npm ci --prefix tests/browser
+      - name: Install pinned Playwright Chromium
+        run: ./tests/browser/node_modules/.bin/playwright install --with-deps chromium
+      - name: Headless Chromium Wasm native fixture integration
         run: bash tests/browser/run.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -121,7 +128,7 @@ jobs:
           name: skrynia-tools-browser-wasm
           path: dist/skrynia-wasm
       - name: Headless Firefox and WebKit native fixture integration
-        run: node tests/browser/cross_browser.mjs
+        run: node tests/browser/cross_browser.mjs firefox webkit
 
   publish-provider:
     runs-on: ubuntu-latest

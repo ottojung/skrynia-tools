@@ -42,12 +42,8 @@ async fn serve(
             let Ok(tls) = TlsAcceptor::from(Arc::new(config)).accept(stream).await else {
                 return;
             };
-            let mut captured = Vec::new();
-            let work = http::exchange(tls, &p, &mut captured, sni.lock().unwrap().clone());
+            let work = http::exchange(tls, &p, &log, sni.lock().unwrap().clone());
             let _ = tokio::time::timeout(Duration::from_secs(5), work).await;
-            if !captured.is_empty() {
-                log.lock().unwrap().extend(captured);
-            }
         });
     }
 }

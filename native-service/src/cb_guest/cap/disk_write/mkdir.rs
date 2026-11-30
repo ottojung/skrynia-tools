@@ -23,10 +23,7 @@ pub fn mkdir_p(dir: &str) -> Result<(), i32> {
         wire::put_bytes(&mut r, cur.as_bytes());
         // create + non-exclusive: existing directories are no-op success.
         wire::put_u32(&mut r, 4);
-        let (n, _) = call::call(&r)?;
-        if n < 0 {
-            return Err(n);
-        }
+        call::status_code(&r)?;
         sync_parent(&parent)?;
     }
     Ok(())

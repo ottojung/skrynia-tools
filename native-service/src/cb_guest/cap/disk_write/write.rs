@@ -22,6 +22,5 @@ pub fn write_bytes(fd: i32, bytes: &[u8]) -> Result<(), i32> {
     }
     let mut s = vec![wire::SYNC];
     wire::put_u32(&mut s, fd as u32);
-    let (n, _) = call::call(&s)?;
-    if n < 0 { Err(n) } else { Ok(()) }
+    call::status_code(&s)
 }

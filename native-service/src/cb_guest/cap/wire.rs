@@ -24,3 +24,26 @@ pub fn put_bytes(v: &mut Vec<u8>, b: &[u8]) {
     put_u32(v, b.len() as u32);
     v.extend_from_slice(b);
 }
+
+/// A malformed or lost response cannot prove that a mutation was rejected.
+pub enum StatusError {
+    Transport(i32),
+    Rejected(i32),
+    Malformed,
+}
+impl StatusError {
+    pub fn code(self) -> i32 {
+        match self {
+            Self::Transport(code) | Self::Rejected(code) => code,
+            Self::Malformed => -1,
+        }
+    }
+}
+pub fn status_reply(reply: Result<(i32, Vec<u8>), i32>) -> Result<(), StatusError> {
+    match reply {
+        Ok((0, body)) if body.is_empty() => Ok(()),
+        Ok((code, body)) if code < 0 && body.is_empty() => Err(StatusError::Rejected(code)),
+        Ok(_) => Err(StatusError::Malformed),
+        Err(e) => Err(StatusError::Transport(e)),
+    }
+}

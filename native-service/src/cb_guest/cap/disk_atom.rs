@@ -34,18 +34,14 @@ pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), i32> {
         // so a genuine sync failure during the atomic commit still surfaces.
         let mut s = vec![wire::SYNC];
         wire::put_u32(&mut s, fd as u32);
-        match call::call(&s) {
-            Ok((n, _)) if n < 0 => res = Err(n),
-            Err(e) => res = Err(e),
-            _ => {}
-        }
+        res = call::status_code(&s);
     }
     // A failed close is a real durability failure, never silently ignored.
     res = res.and(close(fd));
     if let Err(e) = res {
         let mut d = vec![wire::DELETE];
         wire::put_bytes(&mut d, tmp.as_bytes());
-        let _ = call::call(&d);
+        let _ = call::status(&d);
         return Err(e);
     }
     rename_sync(&tmp, path, dir)

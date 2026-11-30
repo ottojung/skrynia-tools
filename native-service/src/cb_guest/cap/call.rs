@@ -22,3 +22,10 @@ pub fn call_with_capacity(req: &[u8], capacity: usize) -> Result<(i32, Vec<u8>),
     let code = i32::from_le_bytes([res[0], res[1], res[2], res[3]]);
     Ok((code, res[4..].to_vec()))
 }
+
+pub fn status(req: &[u8]) -> Result<(), super::wire::StatusError> {
+    super::wire::status_reply(call(req))
+}
+pub fn status_code(req: &[u8]) -> Result<(), i32> {
+    status(req).map_err(super::wire::StatusError::code)
+}

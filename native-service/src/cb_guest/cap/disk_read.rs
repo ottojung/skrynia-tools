@@ -38,6 +38,5 @@ pub fn read_all(path: &str) -> Result<Option<Vec<u8>>, i32> {
 pub fn close(fd: i32) -> Result<(), i32> {
     let mut r = vec![wire::CLOSE];
     wire::put_u32(&mut r, fd as u32);
-    let (n, _) = call::call(&r)?;
-    if n < 0 { Err(n) } else { Ok(()) }
+    call::status_code(&r)
 }

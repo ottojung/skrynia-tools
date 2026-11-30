@@ -12,8 +12,7 @@ impl crate::MutLock for CbLock {
         }
     }
     fn release(&self) -> Result<(), i32> {
-        let (n, _) = call::call(&[wire::RELEASE_LOCK])?;
-        if n < 0 { Err(n) } else { Ok(()) }
+        call::status_code(&[wire::RELEASE_LOCK])
     }
 }
 pub struct CbRandom;

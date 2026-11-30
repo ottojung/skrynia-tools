@@ -16,6 +16,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const OP_PUBLISH = 1;
 const OP_UNPUBLISH = 2;
 const TIMEOUT = 10000;
+const MAX_VERIFY_BYTES = 32 * 1024 * 1024;
 const sha256 = b => createHash('sha256').update(b).digest('hex');
 
 async function readStdin() {
@@ -114,12 +115,18 @@ function getServed(base, rel, app) {
     let settled = false;
     const finish = (e, v) => { if (!settled) { settled = true; clearTimeout(timer); e ? reject(e) : done(v); } };
     const req = mod.get(url, res => {
-      const h = createHash('sha256'); let total = 0;
-      res.on('data', c => { total += c.length; if (total <= 32 * 1024 * 1024) h.update(c); });
+      const h = createHash('sha256'); let total = 0; let overCap = false;
+      res.on('data', c => {
+        total += c.length;
+        if (total <= MAX_VERIFY_BYTES) h.update(c); else overCap = true;
+      });
       res.on('aborted', () => finish(Error('aborted')));
       res.on('close', () => {
         if (settled) return;
         if (!res.complete) return finish(Error('incomplete'));
+        // Never report a hash of only the capped prefix as if it covered the
+        // whole served body; an oversized file fails closed instead.
+        if (overCap) return finish(Error('verification body exceeds cap'));
         finish(null, {status: res.statusCode, sha256: h.digest('hex'), bytes: total});
       });
     });
@@ -144,6 +151,9 @@ async function main() {
     for (const f of [...input.files, ...(input.stable || [])]) {
       const rel = publicPath(f.rel, app);
       const got = await getServed(base, rel, app);
+      // A non-200 response is not the published file; never report it as a
+      // successful verification of that path.
+      if (got.status !== 200) throw Error('verification status ' + got.status + ' for ' + rel);
       out.push({rel, status: got.status, sha256: got.sha256, bytes: got.bytes});
     }
     process.stdout.write(JSON.stringify({ok: true, release: input.release, origin: base.origin, files: out}) + '\n');

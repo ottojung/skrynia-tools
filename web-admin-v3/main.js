@@ -88,7 +88,10 @@ $('unlock-form').addEventListener('submit', async event => {
     $('vault-secret').value = '';
     await apps.refresh();
   } catch (error) {
-    status('Unlock failed: ' + (error.message || 'unknown error'));
+    // Vault decryption already labels its own errors "Unlock failed"; do not
+    // stack a second prefix onto that message.
+    const detail = (error && error.message) || 'unknown error';
+    status(/^Unlock failed\b/.test(detail) ? detail : 'Unlock failed: ' + detail);
   }
 });
 

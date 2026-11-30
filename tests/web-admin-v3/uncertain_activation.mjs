@@ -38,6 +38,8 @@ const {createNativeCapabilities} = await import(
   new URL('../../web-admin-v3/native_capabilities.js', import.meta.url).href);
 const {createAppsController} = await import(
   new URL('../../web-admin-v3/apps_ui.js', import.meta.url).href);
+const {createFakeCapabilities} = await import(
+  new URL('../../web-admin-v3/capabilities.js', import.meta.url).href);
 
 const A = sha('native-A').toString('hex'), B = sha('native-B').toString('hex');
 const admin = sha('admin'), iid = sha(admin), app = iid.toString('hex');
@@ -246,6 +248,556 @@ try {
 } finally {
   globalThis.confirm = previousConfirm;
   delete globalThis.document;
+}
+
+// ---------- C) concurrent activation callbacks (deferred fake schedule) ----------
+// The sequential case above cannot produce two in-flight activations or an
+// explicit refresh that spans an unknown outcome. These scenarios use deferred
+// capability calls to force those interleavings deterministically.
+const tick = () => new Promise((r) => setTimeout(r, 0));
+function pending() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return {promise, resolve, reject};
+}
+const stateOf = (name) => ({
+  name, active: 'v1', pointerVersion: 4,
+  versions: [{id: 'v1', usable: true, ready: true}, {id: 'v2', usable: true, ready: true}],
+});
+function controllerCaps() {
+  const stateWaits = [], activationWaits = new Map(), calls = [];
+  return {
+    async listApps() { return ['A', 'B']; },
+    getAppState(name) {
+      const d = pending();
+      stateWaits.push({name, d});
+      return d.promise;
+    },
+    async getReleaseManifest() { return {raw: {origin: 'test'}}; },
+    activateRelease(app) {
+      calls.push(app);
+      const d = pending();
+      activationWaits.set(app, d);
+      return d.promise;
+    },
+    __stateWaits: stateWaits, __activationWaits: activationWaits, __calls: calls,
+  };
+}
+const fireClick = (button) =>
+  Promise.all((button.listeners.get('click') || []).map((fn) => fn({type: 'click'})));
+async function resolveState(caps, name) {
+  await tick();
+  const i = caps.__stateWaits.findIndex((w) => w.name === name);
+  assert.ok(i >= 0, 'expected a pending state load for ' + name);
+  caps.__stateWaits.splice(i, 1)[0].d.resolve(stateOf(name));
+  await tick();
+}
+async function settleRender(caps) {
+  await resolveState(caps, 'A');
+  await resolveState(caps, 'B');
+}
+const newController = (caps, statusLog) => createAppsController({
+  hostId: 'host', capabilities: caps, status: (m) => statusLog.push(String(m)),
+  onInspectManifest: () => {},
+});
+const activationButtons = (root) => root.walk()
+  .filter((e) => e.tag === 'button' && /^Activate/.test(e.textContent));
+const refreshButton = (root) => root.walk()
+  .find((e) => e.tag === 'button' && e.textContent === 'Refresh state');
+
+// Install a fresh DOM for the concurrent section (the sequential one removed it).
+{
+  const host = new Elem('div');
+  globalThis.document = {
+    createElement: (tag) => new Elem(tag),
+    createDocumentFragment: () => {
+      const e = new Elem('#fragment');
+      e.__fragment = true;
+      return e;
+    },
+    createTextNode: (text) => {
+      const e = new Elem('#text');
+      e._text = String(text);
+      return e;
+    },
+    getElementById: (id) => (id === 'host' ? host : null),
+  };
+  const previousConfirm = globalThis.confirm;
+  globalThis.confirm = () => true;
+  try {
+    // C1: another app's success redraw must not clear A's unknown guard, and
+    // must leave B's own activation button enabled.
+    {
+      const caps = controllerCaps(), log = [], controller = newController(caps, log);
+      const first = controller.refresh();
+      await settleRender(caps);
+      await first;
+      const [a, b] = activationButtons(host);
+      const aClick = fireClick(a), bClick = fireClick(b);
+      await tick();
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack'});
+      await tick();
+      caps.__activationWaits.get('B').resolve({ok: true});
+      await settleRender(caps);
+      await settleRender(caps);
+      await Promise.all([aClick, bClick]);
+      const buttons = activationButtons(host);
+      assert.equal(buttons.length, 2, 'both activation buttons must be rendered');
+      assert.equal(buttons[0].disabled, true, 'A must stay gated after unknown');
+      assert.equal(buttons[1].disabled, false,
+        'B must be enabled after its completed successful activation');
+      check('other app success preserves unknown guard and enables its own button', true);
+    }
+
+    // C2: a queued callback from an older render must not submit another CAS.
+    {
+      const caps = controllerCaps(), log = [], controller = newController(caps, log);
+      const first = controller.refresh();
+      await settleRender(caps);
+      await first;
+      const stale = activationButtons(host)[0];
+      const click = fireClick(stale);
+      await tick();
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack'});
+      await settleRender(caps);
+      await click;
+      stale.disabled = false;
+      await fireClick(stale);
+      assert.equal(caps.__calls.length, 1, 'stale callback must not spend another CAS');
+      check('stale callback refused while outcome unknown', true);
+    }
+
+    // C3: explicit refresh started BEFORE the unknown outcome must not clear
+    // the newer guard when its state load completes.
+    {
+      const caps = controllerCaps(), log = [], controller = newController(caps, log);
+      const first = controller.refresh();
+      await settleRender(caps);
+      await first;
+      const stale = activationButtons(host)[0];
+      const refresh = controller.refresh();
+      await tick();
+      const click = fireClick(stale);
+      await tick();
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack'});
+      await resolveState(caps, 'A'); // refresh's first state
+      await resolveState(caps, 'A'); // A's redraw state
+      await resolveState(caps, 'B'); // refresh's second state
+      await refresh;
+      await resolveState(caps, 'B'); // A's redraw state
+      await click;
+      assert.equal(activationButtons(host)[0].disabled, true,
+        'early explicit refresh must not clear a newer unknown guard');
+      check('early refresh preserves newer unknown guard', true);
+    }
+
+    // C4: two refreshes that both captured an old guard must not let the
+    // second, stale one delete a newer guard (generation-token check).
+    {
+      const caps = controllerCaps(), log = [], controller = newController(caps, log);
+      const first = controller.refresh();
+      await settleRender(caps);
+      await first;
+      let click = fireClick(activationButtons(host)[0]);
+      await tick();
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack'});
+      await settleRender(caps);
+      await click;
+      const staleActivation = activationButtons(host)[0];
+      const laterButton = refreshButton(host);
+      assert.ok(laterButton, 'refresh button must be present while unknown');
+      const earlier = controller.refresh();
+      const later = fireClick(laterButton);
+      await resolveState(caps, 'A'); // earlier refresh
+      await resolveState(caps, 'A'); // later refresh
+      await resolveState(caps, 'B'); // earlier refresh completes
+      await earlier;
+      // The earlier refresh reconciled the old guard; a new CAS becomes unknown.
+      click = fireClick(staleActivation);
+      await tick();
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack again'});
+      await resolveState(caps, 'B'); // later, stale refresh completes
+      await later;
+      await resolveState(caps, 'A');
+      await resolveState(caps, 'B');
+      await click;
+      assert.equal(activationButtons(host)[0].disabled, true,
+        'stale refresh must not delete the newer guard generation');
+      check('stale refresh preserves newer guard generation', true);
+    }
+
+    // C5: same-app activations must not overlap before either completes.
+    {
+      const caps = controllerCaps(), log = [], controller = newController(caps, log);
+      const first = controller.refresh();
+      await settleRender(caps);
+      await first;
+      const a = activationButtons(host)[0];
+      const click = fireClick(a);
+      await tick();
+      await fireClick(a); // queued second click, bypassing DOM disabled
+      assert.equal(caps.__calls.length, 1, 'second CAS must not be started');
+      check('same-app overlapping activation refused', true);
+      caps.__activationWaits.get('A').reject({code: 'uncertain', message: 'lost ack'});
+      await settleRender(caps);
+      await click;
+      assert.equal(caps.__calls.length, 1, 'no automatic replay after unknown');
+      check('no auto replay after unknown', true);
+    }
+  } finally {
+    globalThis.confirm = previousConfirm;
+    delete globalThis.document;
+  }
+}
+
+// One app's panel refresh must not clear another app's unknown guard.
+{
+  const scopedHost = new Elem('div');
+  globalThis.document = {
+    createElement: (tag) => new Elem(tag),
+    createDocumentFragment: () => { const e = new Elem('#fragment'); e.__fragment = true; return e; },
+    createTextNode: (t) => { const e = new Elem('#text'); e._text = String(t); return e; },
+    getElementById: (id) => (id === 'host' ? scopedHost : null),
+  };
+  globalThis.confirm = () => true;
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const deferred = () => { let resolve, reject;
+    const promise = new Promise((a, b) => { resolve = a; reject = b; });
+    return {promise, resolve, reject}; };
+  const waits = [], activations = new Map();
+  const caps = {
+    async listApps() { return ['A', 'B']; },
+    getAppState(name) { const d = deferred(); waits.push({name, d}); return d.promise; },
+    async getReleaseManifest() { return {raw: {origin: 'test'}}; },
+    activateRelease(app) { const d = deferred(); activations.set(app, d); return d.promise; },
+  };
+  const settle = async () => {
+    for (let pass = 0; pass < 8; pass++) {
+      await tick();
+      const batch = waits.splice(0);
+      if (!batch.length) break;
+      for (const w of batch) w.d.resolve({name: w.name, active: 'v1', pointerVersion: 4,
+        versions: [{id: 'v1', usable: true, ready: true},
+          {id: 'v2', usable: true, ready: true}]});
+    }
+    await tick();
+  };
+  const panel = (app) => scopedHost.walk().find((e) => e.tag === 'section'
+    && e.textContent.startsWith(app + ' —'));
+  try {
+    const controller = createAppsController({hostId: 'host', capabilities: caps,
+      status: () => {}, onInspectManifest: () => {}});
+    const first = controller.refresh(); await settle(); await first;
+    for (const app of ['A', 'B']) {
+      Array.from(panel(app).walk()).filter((e) => e.tag === 'button'
+        && /^Activate/.test(e.textContent)).forEach((b) => b.click());
+    }
+    await tick();
+    for (const app of ['A', 'B']) activations.get(app).reject({code: 'uncertain'});
+    await settle();
+    const aRefresh = panel('A').walk().find((e) => e.tag === 'button'
+      && e.textContent === 'Refresh state');
+    const refreshClick = aRefresh.click(); await settle(); await refreshClick;
+    const bStillGuarded = Array.from(panel('B').walk())
+      .filter((e) => e.tag === 'button' && /^Activate/.test(e.textContent))
+      .every((b) => b.disabled)
+      && !!panel('B').walk().find((e) => e.tag === 'button'
+        && e.textContent === 'Refresh state');
+    assert.equal(bStillGuarded, true, 'refreshing A must not clear B unknown guard');
+    check('panel refresh is scoped to its own app', true);
+  } finally {
+    delete globalThis.document;
+  }
+}
+
+// clear() is the vault-lock session boundary: it must reset controller state,
+// not just the DOM, so a post-unlock refresh is not dropped and a late
+// pre-clear render cannot repopulate the host.
+{
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const deferred = () => {
+    let resolve, reject;
+    const promise = new Promise((a, b) => { resolve = a; reject = b; });
+    return {promise, resolve, reject};
+  };
+  const lockHost = new Elem('div');
+  const lockHosts = new Map([['host', lockHost],
+    ['manifest-view', new Elem('pre')], ['manifest-empty', new Elem('p')]]);
+  globalThis.document = {
+    createElement: (t) => new Elem(t),
+    createDocumentFragment: () => {
+      const e = new Elem('#fragment'); e.__fragment = true; return e;
+    },
+    createTextNode: (t) => {
+      const e = new Elem('#text'); e._text = String(t); return e;
+    },
+    getElementById: (id) => lockHosts.get(id) ?? null,
+  };
+  const loads = [];
+  const caps = {
+    async listApps() { return ['A']; },
+    getAppState() {
+      const d = deferred(); loads.push(d); return d.promise;
+    },
+    async getReleaseManifest() { return {raw: {}}; },
+    async activateRelease() {},
+  };
+  const panels = () => lockHost.walk().filter((e) => e.tag === 'section').length;
+  const state = {name: 'A', active: 'v1', pointerVersion: 4,
+    versions: [{id: 'v1', usable: true, ready: true}]};
+  try {
+    const controller = createAppsController({hostId: 'host', capabilities: caps,
+      status: () => {}, onInspectManifest: () => {}});
+    const stale = controller.refresh();
+    await tick();
+    assert.equal(loads.length, 1, 'initial load started');
+    controller.clear();
+    assert.equal(panels(), 0, 'host cleared on lock');
+    const fresh = controller.refresh();
+    assert.ok(fresh, 'post-unlock refresh must not be skipped by a stale busy flag');
+    loads[0].resolve(state);
+    await stale;
+    await tick();
+    assert.equal(panels(), 0, 'late pre-clear render must not repopulate host');
+    await tick();
+    assert.equal(loads.length, 2, 'fresh render started its own load');
+    loads[1].resolve(state);
+    await fresh;
+    assert.equal(panels(), 1, 'fresh render shows current state');
+    check('clear() resets controller across a lock/unlock boundary', true);
+  } finally {
+    delete globalThis.document;
+  }
+}
+
+// A manifest inspection that resolves after a vault lock must not re-show the
+// manifest view or overwrite the locked status with stale session data.
+{
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const viewHost = new Elem('div');
+  const manifestView = new Elem('pre'), manifestEmpty = new Elem('p');
+  const hosts = new Map([['host', viewHost], ['manifest-view', manifestView],
+    ['manifest-empty', manifestEmpty]]);
+  globalThis.document = {
+    createElement: (t) => new Elem(t),
+    createDocumentFragment: () => {
+      const e = new Elem('#fragment'); e.__fragment = true; return e;
+    },
+    createTextNode: (t) => {
+      const e = new Elem('#text'); e._text = String(t); return e;
+    },
+    getElementById: (id) => hosts.get(id) ?? null,
+  };
+  const appName = 'inspect-app';
+  const releaseId = sha('inspect-release').toString('hex');
+  const releaseManifest = {schema: 'skrynia-native-static-v1', app: appName,
+    release: releaseId, commit: '', repo: '', files: []};
+  const base = createFakeCapabilities({apps: {[appName]: {
+    active: null, pointerVersion: 0,
+    releases: [{id: releaseId, ready: true, manifest: releaseManifest}],
+  }}});
+  let pendingInspection = null;
+  const caps = {...base, getReleaseManifest() {
+    let resolve, reject;
+    const promise = new Promise((a, b) => { resolve = a; reject = b; });
+    pendingInspection = {resolve, reject};
+    return promise;
+  }};
+  let callbacks = 0;
+  const statuses = [];
+  try {
+    const controller = createAppsController({hostId: 'host', capabilities: caps,
+      status: (m) => statuses.push(String(m)),
+      onInspectManifest: () => { callbacks += 1; manifestView.hidden = false; },
+    });
+    await controller.refresh();
+    const inspectButton = viewHost.walk().find((e) => e.tag === 'button'
+      && e.textContent === 'Inspect manifest');
+    assert.ok(inspectButton && !inspectButton.disabled, 'inspect available');
+    const click = inspectButton.click();
+    await tick();
+    assert.ok(pendingInspection, 'inspection in flight');
+    controller.clear();
+    assert.equal(manifestView.hidden, true, 'manifest hidden on lock');
+    pendingInspection.resolve({raw: releaseManifest});
+    await click;
+    await tick();
+    assert.equal(callbacks, 0, 'late inspection must not deliver after clear');
+    assert.equal(manifestView.hidden, true, 'late inspection must not re-show manifest');
+    check('late manifest inspection is discarded across a lock', true);
+  } finally {
+    delete globalThis.document;
+  }
+}
+
+// Concurrent per-app "Refresh state" renders must not let a stale response
+// overwrite newer authoritative state. A double-click can start two renders;
+// only the latest render may write the host.
+{
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const host = new Elem('div');
+  const hosts = new Map([['host', host], ['manifest-view', new Elem('pre')],
+    ['manifest-empty', new Elem('p')]]);
+  globalThis.document = {
+    createElement: (t) => new Elem(t),
+    createDocumentFragment: () => {
+      const e = new Elem('#fragment'); e.__fragment = true; return e;
+    },
+    createTextNode: (t) => {
+      const e = new Elem('#text'); e._text = String(t); return e;
+    },
+    getElementById: (id) => hosts.get(id) ?? null,
+  };
+  globalThis.confirm = () => true;
+  const A = sha('race-A').toString('hex');
+  const B = sha('race-B').toString('hex');
+  const C = sha('race-C').toString('hex');
+  const mkState = (active) => ({name: 'race', active, pointerVersion: 4,
+    versions: [
+      {id: A, usable: true, ready: true},
+      {id: B, usable: true, ready: true},
+      {id: C, usable: true, ready: true},
+    ]});
+  const loadDeferreds = [];
+  const caps = {
+    async listApps() { return ['race']; },
+    async getAppState() {
+      const d = {};
+      d.promise = new Promise((res, rej) => { d.resolve = res; d.reject = rej; });
+      loadDeferreds.push(d);
+      return d.promise;
+    },
+    async getReleaseManifest() { return {}; },
+    async activateRelease() { const e = new Error('lost'); e.code = 'uncertain'; throw e; },
+  };
+  const statuses = [];
+  try {
+    const controller = createAppsController({hostId: 'host', capabilities: caps,
+      status: (m) => statuses.push(String(m)), onInspectManifest: () => {}});
+    const p1 = controller.refresh();
+    await tick(); await tick();
+    loadDeferreds.shift().resolve(mkState(A));
+    await tick(); await tick(); await p1;
+
+    const activateBtn = host.walk().find((e) => e.tag === 'button'
+      && /^Activate this version/.test(e.textContent));
+    assert.ok(activateBtn, 'activate button present');
+    const cp = Promise.all((activateBtn.listeners.get('click') || []).map((fn) => fn()));
+    await tick(); await tick();
+    loadDeferreds.shift().resolve(mkState(A)); // render after uncertain
+    await tick(); await tick(); await cp;
+
+    const refreshBtn = host.walk().find((e) => e.tag === 'button'
+      && e.textContent === 'Refresh state');
+    assert.ok(refreshBtn, 'Refresh state button present');
+    // Two concurrent clicks before either render settles.
+    const c1 = Promise.all((refreshBtn.listeners.get('click') || []).map((fn) => fn()));
+    const c2 = Promise.all((refreshBtn.listeners.get('click') || []).map((fn) => fn()));
+    await tick(); await tick();
+    assert.equal(loadDeferreds.length, 2, 'two concurrent refresh renders started');
+    const d1 = loadDeferreds.shift(); // first render
+    const d2 = loadDeferreds.shift(); // second (latest) render
+    d2.resolve(mkState(B)); // newer authoritative state arrives first
+    await tick(); await tick();
+    d1.resolve(mkState(A)); // stale response arrives later
+    await tick(); await tick();
+    await c1; await c2;
+    const guard = host.walk().find((e) => e.tag === 'button'
+      && e.textContent === 'Refresh state');
+    check('stale concurrent refresh does not overwrite newer authoritative state',
+      !host.textContent.includes('Active pointer: ' + A)
+      && host.textContent.includes('Active pointer: ' + B)
+      && !guard);
+  } finally {
+    delete globalThis.document;
+    delete globalThis.confirm;
+  }
+}
+
+// An activation result that resolves after a vault lock must not write status,
+// guards or DOM into the new session. Both a definitive success and a conflict
+// are covered; the parent writes stale status and redraws in both cases.
+{
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const deferred = () => {
+    let resolve, reject;
+    const promise = new Promise((a, b) => { resolve = a; reject = b; });
+    return {promise, resolve, reject};
+  };
+  const state = {name: 'A', active: 'v1', pointerVersion: 4,
+    versions: [{id: 'v1', usable: true, ready: true}, {id: 'v2', usable: true, ready: true}]};
+  const previousConfirm = globalThis.confirm;
+  globalThis.confirm = () => true;
+
+  async function runActivationAfterClear(outcome) {
+    const caseHost = new Elem('div');
+    const caseHosts = new Map([['host', caseHost], ['manifest-view', new Elem('pre')],
+      ['manifest-empty', new Elem('p')]]);
+    globalThis.document = {
+      createElement: (t) => new Elem(t),
+      createDocumentFragment: () => { const e = new Elem('#fragment'); e.__fragment = true; return e; },
+      createTextNode: (t) => { const e = new Elem('#text'); e._text = String(t); return e; },
+      getElementById: (id) => caseHosts.get(id) ?? null,
+    };
+    const loads = [], activations = [], statuses = [];
+    const caps = {
+      async listApps() { return ['A']; },
+      getAppState() { const d = deferred(); loads.push(d); return d.promise; },
+      async getReleaseManifest() { return {raw: {}}; },
+      activateRelease() { const d = deferred(); activations.push(d); return d.promise; },
+    };
+    const settleLoads = async (max) => {
+      for (let i = 0; i < max; i++) {
+        await tick();
+        const d = loads.find((x) => !x.done);
+        if (!d) continue;
+        d.done = true;
+        d.resolve({...state});
+      }
+      await tick();
+    };
+    const controller = createAppsController({hostId: 'host', capabilities: caps,
+      status: (m) => statuses.push(String(m)), onInspectManifest: () => {}});
+    const initial = controller.refresh();
+    await settleLoads(1);
+    await initial;
+    const button = caseHost.walk().find((e) => e.tag === 'button' && /^Activate/.test(e.textContent));
+    assert.ok(button, 'activation available before lock');
+    const click = button.click();
+    await tick();
+    assert.equal(activations.length, 1, 'activation in flight before lock');
+    controller.clear();
+    statuses.push('VAULT_LOCKED');
+    const locked = statuses.lastIndexOf('VAULT_LOCKED');
+    if (outcome === 'success') activations[0].resolve({ok: true});
+    else activations[0].reject(Object.assign(new Error('pointer changed'), {code: 'conflict'}));
+    // On the parent, each post-await branch starts a redraw and thus a new
+    // state load; resolving it lets the stale status/render complete.
+    await settleLoads(6);
+    await click;
+    await tick();
+    return {statusesAfterLock: statuses.slice(locked + 1),
+      panels: caseHost.walk().filter((e) => e.tag === 'section').length};
+  }
+
+  try {
+    const success = await runActivationAfterClear('success');
+    assert.deepEqual(success.statusesAfterLock, [],
+      'late activation success must not write status after clear: ' +
+        JSON.stringify(success.statusesAfterLock));
+    assert.equal(success.panels, 0, 'late activation success must not repopulate host after clear');
+    check('late activation success discarded across a lock', true);
+
+    const conflict = await runActivationAfterClear('conflict');
+    assert.deepEqual(conflict.statusesAfterLock, [],
+      'late activation conflict must not write status after clear: ' +
+        JSON.stringify(conflict.statusesAfterLock));
+    assert.equal(conflict.panels, 0, 'late activation conflict must not repopulate host after clear');
+    check('late activation conflict discarded across a lock', true);
+  } finally {
+    globalThis.confirm = previousConfirm;
+    delete globalThis.document;
+  }
 }
 
 console.log(`PASS uncertain activation reconciliation contract (${ok} checks)`);

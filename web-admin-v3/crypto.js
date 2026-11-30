@@ -3,6 +3,15 @@ const decoder = new TextDecoder();
 const ITERATIONS = 310000;
 const VERSION = 1;
 
+// One bound for both directions: an envelope the reader refuses must never be
+// written by the writer. The limit applies to the serialized JSON envelope,
+// not to the plaintext being encrypted.
+export const VAULT_MAX_BYTES = 1024 * 1024;
+
+export function assertVaultEnvelopeSize(bytes) {
+  if (bytes.byteLength > VAULT_MAX_BYTES) throw Error('Vault exceeds 1 MiB');
+}
+
 function b64url(bytes) {
   let raw = '';
   for (let i = 0; i < bytes.length; i += 8192) {
@@ -49,7 +58,7 @@ export async function encryptVault(value, password, context) {
   const data = encoder.encode(JSON.stringify(value));
   const cipher = await crypto.subtle.encrypt(
     {name: 'AES-GCM', iv, additionalData: aad(context)}, key, data);
-  return encoder.encode(JSON.stringify({
+  const envelope = encoder.encode(JSON.stringify({
     schema: VERSION,
     kdf: 'PBKDF2-SHA256',
     rounds: ITERATIONS,
@@ -58,11 +67,13 @@ export async function encryptVault(value, password, context) {
     iv: b64url(iv),
     payload: b64url(new Uint8Array(cipher)),
   }));
+  assertVaultEnvelopeSize(envelope);
+  return envelope;
 }
 
 export async function decryptVault(bytes, password, context) {
   if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
-  if (bytes.byteLength > 1024 * 1024) throw Error('Vault exceeds 1 MiB');
+  assertVaultEnvelopeSize(bytes);
   let doc;
   try {
     doc = JSON.parse(decoder.decode(bytes));
@@ -77,7 +88,7 @@ export async function decryptVault(bytes, password, context) {
   const iv = fromB64url(doc.iv);
   const payload = fromB64url(doc.payload);
   if (salt.length !== 16 || iv.length !== 12) throw Error('Invalid vault envelope');
-  if (payload.length > 1024 * 1024) throw Error('Invalid vault envelope');
+  if (payload.length > VAULT_MAX_BYTES) throw Error('Invalid vault envelope');
   const key = await deriveKey(password, salt, doc.rounds);
   let plain;
   try {

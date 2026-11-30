@@ -12,17 +12,22 @@ export function createMemoryVaultStorage(initialBytes = null) {
     },
     async save(nextBytes, expectedDigest) {
       const next = new Uint8Array(nextBytes);
+      // The only await is before the check. Every value used by the check is
+      // already committed state, and the compare-and-commit is synchronous, so
+      // a concurrent save cannot observe a stale digest or slip between them.
+      const nextDigest = await digest(next);
       if (bytes == null) {
         if (expectedDigest != null) {
           throw Object.assign(Error('Vault does not exist'), {code: 'conflict'});
         }
       } else {
-        if (currentDigest == null) currentDigest = await digest(bytes);
+        if (currentDigest == null) {
+          throw Object.assign(Error('Vault state not loaded'), {code: 'invalid_state'});
+        }
         if (expectedDigest !== currentDigest) {
           throw Object.assign(Error('Vault was modified elsewhere'), {code: 'conflict'});
         }
       }
-      const nextDigest = await digest(next);
       bytes = next;
       currentDigest = nextDigest;
       return {digest: nextDigest};

@@ -20,6 +20,8 @@ function resolveCapabilities() {
 
 let capabilities = resolveCapabilities();
 let session = null;
+let unlockInFlight = false;
+let unlockGeneration = 0;
 
 function setCapabilityStatus() {
   const node = $('capability-status');
@@ -57,12 +59,28 @@ $('lock').addEventListener('click', lock);
 
 $('unlock-form').addEventListener('submit', async event => {
   event.preventDefault();
+  // Refuse a competing unlock while one is running or the workspace is already
+  // visible. Otherwise two submits both reach createVaultSession and the loser
+  // can overwrite the winner's status with a CAS conflict.
+  if (unlockInFlight || !$('workspace').hidden) return;
   const secret = $('vault-secret').value;
   const context = $('vault-context').value.trim() || 'default';
   if (!secret) {
     status('Access secret is required.');
     return;
   }
+  unlockInFlight = true;
+  const generation = ++unlockGeneration;
+  const submitButton = $('unlock-form').querySelector('button[type="submit"]');
+  if (submitButton) submitButton.disabled = true;
+  const release = () => {
+    // A lock and a newer unlock can supersede this attempt. Only the current
+    // generation may clear the flag or re-enable the button; a stale finally
+    // from an older refresh must not clear a newer attempt's guard.
+    if (generation !== unlockGeneration) return;
+    unlockInFlight = false;
+    if (submitButton) submitButton.disabled = false;
+  };
   status('Unlocking vault…');
   try {
     const storage = createLocalStorageVaultStorage('skrynia-v3-admin-vault:' + context);
@@ -86,12 +104,18 @@ $('unlock-form').addEventListener('submit', async event => {
     $('unlock-section').hidden = true;
     $('workspace').hidden = false;
     $('vault-secret').value = '';
+    // Release the guard before the initial refresh. A stalled refresh must not
+    // prevent the operator from locking and unlocking again; the "workspace
+    // visible" check above still refuses a duplicate submission meanwhile.
+    release();
     await apps.refresh();
   } catch (error) {
     // Vault decryption already labels its own errors "Unlock failed"; do not
     // stack a second prefix onto that message.
     const detail = (error && error.message) || 'unknown error';
     status(/^Unlock failed\b/.test(detail) ? detail : 'Unlock failed: ' + detail);
+  } finally {
+    release();
   }
 });
 

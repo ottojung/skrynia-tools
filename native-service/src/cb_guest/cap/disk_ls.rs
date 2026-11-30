@@ -23,15 +23,22 @@ pub fn list(dir: &str) -> Result<Vec<String>, i32> {
                 return Err(e);
             }
         };
-        if n <= 0 {
+        if n < 0 {
             let _ = close(fd);
-            return if n < 0 { Err(n) } else { Ok(names) };
+            return Err(n);
         }
-        if n as usize > b.len() || n as usize > NAME_CAP {
+        let size = match wire::exact_payload(n, &b, NAME_CAP) {
+            Ok(size) => size,
+            Err(e) => {
+                let _ = close(fd);
+                return Err(e);
+            }
+        };
+        if size == 0 {
             let _ = close(fd);
-            return Err(-1);
+            return Ok(names);
         }
-        let name = match String::from_utf8(b[..n as usize].to_vec()) {
+        let name = match String::from_utf8(b) {
             Ok(s) => s,
             Err(_) => {
                 let _ = close(fd);

@@ -25,6 +25,9 @@ pub fn put_bytes(v: &mut Vec<u8>, b: &[u8]) {
     v.extend_from_slice(b);
 }
 
+mod exact;
+pub use exact::{copy_exact, exact_payload};
+
 /// A malformed or lost response cannot prove that a mutation was rejected.
 pub enum StatusError {
     Transport(i32),

@@ -11,6 +11,9 @@ pub struct Fake {
     pub steps: RefCell<u32>,
     pub active: bool,
     pub reply: Vec<u8>,
+    pub put_result: i64,
+    pub flush_result: i64,
+    pub calls: RefCell<Vec<i32>>,
 }
 
 impl Fake {
@@ -24,6 +27,9 @@ impl Fake {
             steps: RefCell::new(0),
             active: false,
             reply,
+            put_result: 0,
+            flush_result: 0,
+            calls: RefCell::new(Vec::new()),
         }
     }
 }

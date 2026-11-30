@@ -9,6 +9,21 @@ pub mod replies;
 pub mod wire;
 
 #[test]
+fn exact_payload_enforces_count_body_and_limit() {
+    assert_eq!(wire::exact_payload(2, &[1, 2], 2), Ok(2));
+    assert_eq!(wire::exact_payload(0, &[], 2), Ok(0));
+    assert_eq!(wire::exact_payload(-7, &[1], 2), Err(-7));
+    assert_eq!(wire::exact_payload(1, &[1, 2], 2), Err(-1));
+    assert_eq!(wire::exact_payload(2, &[1], 2), Err(-1));
+    assert_eq!(wire::exact_payload(3, &[1, 2, 3], 2), Err(-1));
+    let mut out = [0xa5; 2];
+    assert_eq!(wire::copy_exact(1, &[1, 2], &mut out), Err(-1));
+    assert_eq!(out, [0xa5; 2]);
+    assert_eq!(wire::copy_exact(2, &[1, 2], &mut out), Ok(()));
+    assert_eq!(out, [1, 2]);
+}
+
+#[test]
 fn wire_codes_are_reachable() {
     let codes = [
         wire::READ,

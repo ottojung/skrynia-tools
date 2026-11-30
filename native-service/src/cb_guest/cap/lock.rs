@@ -23,13 +23,6 @@ impl crate::cap::Random for CbRandom {
         let mut req = vec![wire::RANDOM];
         wire::put_u32(&mut req, bits);
         let (n, b) = call::call(&req)?;
-        if n < 0 {
-            return Err(n);
-        }
-        if b.len() < out.len() {
-            return Err(-1);
-        }
-        out.copy_from_slice(&b[..out.len()]);
-        Ok(())
+        wire::copy_exact(n, &b, out)
     }
 }

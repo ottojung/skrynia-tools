@@ -4,10 +4,11 @@ use super::{Transport, ops};
 
 impl Transport for Fake {
     fn invoke(&self, ctx: i32, op: i32, value: i32) -> i64 {
+        self.calls.borrow_mut().push(op);
         match op {
             ops::PUT => {
                 self.outbound.borrow_mut().push(value as u8);
-                0
+                self.put_result
             }
             ops::GET => {
                 *self.gets.borrow_mut() += 1;
@@ -21,7 +22,7 @@ impl Transport for Fake {
                     self.inbound.borrow_mut().push_back(*byte as i32);
                 }
                 self.inbound.borrow_mut().push_back(ops::EOF as i32);
-                0
+                self.flush_result
             }
             ops::CB_GET => self
                 .cb_in

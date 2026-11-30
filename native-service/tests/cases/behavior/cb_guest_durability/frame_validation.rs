@@ -42,3 +42,11 @@ fn next_entry_short_payload_is_rejected_and_closes() {
     assert_eq!(disk_ls::list("user/a"), Err(-1));
     assert!(last_was_close());
 }
+
+#[test]
+fn next_entry_trailing_payload_at_eof_is_rejected_and_closes() {
+    call::configure(None);
+    call::set_scripted(vec![Ok((0, vec![b'x']))]);
+    assert_eq!(disk_ls::list("user/a"), Err(-1));
+    assert!(last_was_close());
+}

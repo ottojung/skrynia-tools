@@ -12,8 +12,9 @@ pub trait Transport {
 
 pub fn send<T: Transport>(t: &T, ctx: i32, bytes: &[u8]) -> Result<(), i64> {
     for &byte in bytes {
-        if t.invoke(ctx, ops::PUT, byte as i32) < 0 {
-            return Err(ops::ERR_INVAL);
+        let code = t.invoke(ctx, ops::PUT, byte as i32);
+        if code != 0 {
+            return Err(if code < 0 { code } else { ops::ERR_INVAL });
         }
     }
     Ok(())
@@ -47,7 +48,11 @@ pub fn recv<T: Transport>(t: &T, ctx: i32, cap: usize) -> Result<Vec<u8>, i64> {
 
 pub fn flush<T: Transport>(t: &T, ctx: i32) -> Result<(), i64> {
     let code = t.invoke(ctx, ops::FLUSH, 0);
-    if code < 0 { Err(code) } else { Ok(()) }
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(if code < 0 { code } else { ops::ERR_INVAL })
+    }
 }
 
 pub fn call<T: Transport>(t: &T, ctx: i32, req: &[u8], cap: usize) -> Result<Vec<u8>, i64> {

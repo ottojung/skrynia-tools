@@ -1,5 +1,6 @@
 use skrynia_tools::sdk::{
-    FFI_MODULE, MODULE, ScalarError, ValType, bulk, cas1, fixed, names, read1, seek, status, write1,
+    ERR_NOENT, FFI_MODULE, MODULE, ScalarError, ValType, bulk, cas1, fixed, names, read1, seek,
+    status, write1,
 };
 
 #[test]
@@ -45,4 +46,6 @@ fn scalar_and_bulk_encodings_follow_target_abi() {
     assert_eq!(bulk(0), Ok(0));
     assert_eq!(bulk(7), Ok(7));
     assert_eq!(bulk(-5), Err(ScalarError(-5)));
+    assert_eq!(ERR_NOENT, -8);
+    assert_eq!(read1(ERR_NOENT), Err(ScalarError(-8)));
 }

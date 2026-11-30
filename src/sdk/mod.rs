@@ -21,6 +21,7 @@ pub const ERR_UNSUPPORTED: i32 = -4;
 pub const ERR_IO: i32 = -5;
 pub const ERR_RANGE: i32 = -6;
 pub const ERR_BOUNDS: i32 = -7;
+pub const ERR_NOENT: i32 = -8;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TypedValue {

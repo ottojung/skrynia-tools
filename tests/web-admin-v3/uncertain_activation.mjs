@@ -76,7 +76,7 @@ function fakeService(casMode) {
       const target = b.subarray(at, at + 32);
       active.hash = Buffer.from(target);
       active.revision = 5;
-      if (casMode === 'conflict') return envelope(1, Buffer.from([10]));
+      if (casMode === 'conflict') return envelope(1, Buffer.from([10, 0]));
       if (casMode === 'unready') return envelope(1, Buffer.from([8]));
       if (casMode === 'malformed') return Buffer.from([1, 0, 9, 9, 9, 9]);
       if (casMode === 'server_error') return {httpStatus: 503, body: envelope(1)};

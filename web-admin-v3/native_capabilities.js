@@ -21,7 +21,7 @@ const OP = {
   STAGE: 9, SEAL: 10, ACTIVATE: 11, GET_ACTIVE: 12, LIST_VERSIONS: 13, LIST_PROGRAMS: 14,
 };
 // Native service error codes (response status 1, body[0]).
-const ERR = {BADREQ: 1, IO: 7, NOTFOUND: 8, UNAUTH: 9, CONFLICT: 10};
+const ERR = {BADREQ: 1, IO: 7, NOTFOUND: 8, UNAUTH: 9, CONFLICT: 10, BUSY: 11};
 
 const invalidInput = message => Object.assign(Error(message), {code: 'invalid_input'});
 const invalidData = message => Object.assign(Error(message), {code: 'invalid_data'});
@@ -150,10 +150,34 @@ function serviceError(status, body, label, unreadyCode = 'not_found') {
   if (nativeError === ERR.NOTFOUND) code = unreadyCode;
   else if (nativeError === ERR.UNAUTH) code = 'unauthorized';
   else if (nativeError === ERR.CONFLICT) code = 'conflict';
+  else if (nativeError === ERR.BUSY) code = 'busy';
   else if (nativeError === ERR.IO) code = 'io';
   return Object.assign(Error(label + ' rejected by native service (err ' + nativeError + ')'), {
     code, status, nativeError,
   });
+}
+
+// Only pre-effect rejections are definitive for a mutation. The compiled admin
+// handlers check authority, revision and readiness before the single write, and
+// BUSY is returned before the locked body runs. IO7 is deliberately absent:
+// with_prog_lock maps a failed release after the write, and disk/durability
+// failures during it, to the same IO7 as a failed lock acquisition. A mutation
+// that answers IO7 may therefore already have committed.
+//
+// Canonical error bodies (protocol/res/err.rs): mk_err emits exactly one byte
+// [code] for BADREQ(1), NOTFOUND(8), UNAUTH(9), BUSY(11); conflict(None)
+// emits exactly [10, 0]. Any other length/shape is malformed/ambiguous and
+// must be treated as an unknown outcome.
+function definitiveMutationError(status, body) {
+  if (status !== 1 || body.length === 0) return false;
+  const code = body[0];
+  if (code === ERR.BADREQ || code === ERR.NOTFOUND || code === ERR.UNAUTH || code === ERR.BUSY) {
+    return body.length === 1;
+  }
+  if (code === ERR.CONFLICT) {
+    return body.length === 2 && body[1] === 0;
+  }
+  return false;
 }
 
 function gatewayDenied(error) {
@@ -261,11 +285,18 @@ export function createNativeCapabilities(session, fetchImpl = globalThis.fetch) 
       throw uncertainActivation(mutation.app, mutation.target, mutation.expectedPointerVersion,
         label + ' outcome unknown: malformed service response; refresh to reconcile', error);
     }
-    // A service status is definitive: the compiled service reports a failed
-    // precondition/CAS without writing, so this is never an unknown outcome.
+    // A nonzero native status is not uniformly definitive for a mutation.
+    // Only a proven pre-effect rejection may be reported as a definite
+    // failure. IO7 and any malformed or unrecognized error frame are unknown
+    // outcomes: the write may have committed before the service answered, so
+    // callers must reconcile authoritative state instead of replaying it.
     if (decoded.status !== 0) {
-      throw serviceError(decoded.status, decoded.body, label,
+      const error = serviceError(decoded.status, decoded.body, label,
         label === 'Activation' ? 'invalid_state' : 'not_found');
+      if (definitiveMutationError(decoded.status, decoded.body)) throw error;
+      throw uncertainActivation(mutation.app, mutation.target, mutation.expectedPointerVersion,
+        label + ' outcome unknown: ambiguous service error (err ' + error.nativeError +
+        '); refresh to reconcile', error);
     }
     return decoded.body;
   }

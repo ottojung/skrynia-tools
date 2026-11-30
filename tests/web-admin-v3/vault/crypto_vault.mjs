@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import {decryptVault, encryptVault, digest} from '../../web-admin-v3/crypto.js';
+import {decryptVault, encryptVault, digest} from '../../../web-admin-v3/crypto.js';
 import {
   createMemoryVaultStorage,
   createVaultSession,
   initializeVault,
   saveVaultSession,
   lockVaultSession,
-} from '../../web-admin-v3/vault.js';
+} from '../../../web-admin-v3/vault.js';
 
 const password = 'correct horse battery staple secret';
 const context = 'tools.a.vau.place/default';

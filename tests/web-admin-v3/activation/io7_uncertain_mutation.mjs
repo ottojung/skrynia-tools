@@ -46,7 +46,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 const sourceDir = process.env.SOURCE_DIR || null;
 const dir = sourceDir
   ? sourceDir
-  : new URL('../../web-admin-v3/', import.meta.url).pathname;
+  : new URL('../../../web-admin-v3/', import.meta.url).pathname;
 const load = name => import(pathToFileURL(join(dir, name)).href);
 const {createNativeCapabilities} = await load('native_capabilities.js');
 const {createAppsController} = await load('apps_ui.js');

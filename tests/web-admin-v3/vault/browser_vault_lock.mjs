@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createLocalStorageVaultStorage} from '../../web-admin-v3/browser_storage.js';
+import {createLocalStorageVaultStorage} from '../../../web-admin-v3/browser_storage.js';
 
 const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');

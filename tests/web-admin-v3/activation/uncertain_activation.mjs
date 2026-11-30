@@ -35,11 +35,11 @@ function readId(b, at) {
 }
 
 const {createNativeCapabilities} = await import(
-  new URL('../../web-admin-v3/native_capabilities.js', import.meta.url).href);
+  new URL('../../../web-admin-v3/native_capabilities.js', import.meta.url).href);
 const {createAppsController} = await import(
-  new URL('../../web-admin-v3/apps_ui.js', import.meta.url).href);
+  new URL('../../../web-admin-v3/apps_ui.js', import.meta.url).href);
 const {createFakeCapabilities} = await import(
-  new URL('../../web-admin-v3/capabilities.js', import.meta.url).href);
+  new URL('../../../web-admin-v3/capabilities.js', import.meta.url).href);
 
 const A = sha('native-A').toString('hex'), B = sha('native-B').toString('hex');
 const admin = sha('admin'), iid = sha(admin), app = iid.toString('hex');

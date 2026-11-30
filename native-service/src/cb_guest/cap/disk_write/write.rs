@@ -7,7 +7,7 @@ pub fn write_bytes(fd: i32, bytes: &[u8]) -> Result<(), i32> {
             let mut r = vec![wire::WRITE];
             wire::put_u32(&mut r, fd as u32);
             wire::put_bytes(&mut r, &ch[done..]);
-            let (n, _) = call::call(&r)?;
+            let n = call::scalar(&r)?;
             if n <= 0 {
                 return Err(if n == 0 { -5 } else { n });
             }

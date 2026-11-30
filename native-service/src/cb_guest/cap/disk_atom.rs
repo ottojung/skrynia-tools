@@ -24,7 +24,7 @@ pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), i32> {
     let mut o = vec![wire::OPEN_DISK];
     wire::put_bytes(&mut o, tmp.as_bytes());
     wire::put_u32(&mut o, 15);
-    let (fd, _) = call::call(&o)?;
+    let fd = call::scalar(&o)?;
     if fd < 0 {
         return Err(fd);
     }

@@ -23,6 +23,15 @@ pub fn call_with_capacity(req: &[u8], capacity: usize) -> Result<(i32, Vec<u8>),
     Ok((code, res[4..].to_vec()))
 }
 
+/// Descriptor, count and lock replies carry only the four-byte scalar.
+pub fn scalar(req: &[u8]) -> Result<i32, i32> {
+    let (code, body) = call(req)?;
+    if !body.is_empty() {
+        return Err(-3);
+    }
+    Ok(code)
+}
+
 pub fn status(req: &[u8]) -> Result<(), super::wire::StatusError> {
     super::wire::status_reply(call(req))
 }

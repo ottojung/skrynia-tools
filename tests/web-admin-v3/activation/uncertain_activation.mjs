@@ -800,4 +800,111 @@ const refreshButton = (root) => root.walk()
   }
 }
 
+// In-flight ownership is per-operation. When a first activation succeeds and
+// awaits its redraw, a second activation for the same app may start, but the
+// first operation's late finally must not release the second one's ownership.
+// A callback retained from a pre-clear DOM must not submit into the new session.
+{
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const deferred = () => {
+    let resolve, reject;
+    const promise = new Promise((a, b) => { resolve = a; reject = b; });
+    return {promise, resolve, reject};
+  };
+  const state = {name: 'A', active: 'v1', pointerVersion: 4,
+    versions: [{id: 'v1', usable: true, ready: true}, {id: 'v2', usable: true, ready: true}]};
+  const previousConfirm = globalThis.confirm;
+  globalThis.confirm = () => true;
+
+  function makeController() {
+    const caseHost = new Elem('div');
+    const caseHosts = new Map([['host', caseHost], ['manifest-view', new Elem('pre')],
+      ['manifest-empty', new Elem('p')]]);
+    globalThis.document = {
+      createElement: (t) => new Elem(t),
+      createDocumentFragment: () => {
+        const e = new Elem('#fragment'); e.__fragment = true; return e;
+      },
+      createTextNode: (t) => { const e = new Elem('#text'); e._text = String(t); return e; },
+      getElementById: (id) => caseHosts.get(id) ?? null,
+    };
+    const loads = [], activations = [], calls = [], statuses = [];
+    const caps = {
+      async listApps() { return ['A']; },
+      getAppState() { const d = deferred(); loads.push(d); return d.promise; },
+      async getReleaseManifest() { return {raw: {}}; },
+      activateRelease(app) {
+        calls.push(app); const d = deferred(); activations.push(d); return d.promise;
+      },
+    };
+    const controller = createAppsController({hostId: 'host', capabilities: caps,
+      status: (m) => statuses.push(String(m)), onInspectManifest: () => {}});
+    const button = () => caseHost.walk()
+      .find((e) => e.tag === 'button' && /^Activate/.test(e.textContent));
+    return {controller, caps, button, loads, activations, calls, statuses};
+  }
+  async function settle(c) {
+    for (const d of c.activations) if (!d.done) { d.done = true; d.resolve({ok: true}); }
+    for (let i = 0; i < 8; i++) {
+      await tick();
+      const d = c.loads.shift();
+      if (d) d.resolve({...state});
+    }
+  }
+
+  async function ownershipCase() {
+    const c = makeController();
+    const initial = c.controller.refresh();
+    await tick(); c.loads.shift().resolve({...state}); await tick(); await initial;
+    const btn = c.button();
+    assert.ok(btn, 'activation available');
+    const first = btn.click();
+    await tick();
+    assert.equal(c.calls.length, 1, 'first CAS started');
+    c.activations[0].resolve({ok: true});   // first releases ownership, awaits redraw
+    await tick();
+    assert.equal(c.loads.length, 1, 'post-success render in flight');
+    const second = btn.click();             // second starts while first awaits
+    await tick();
+    const afterSecond = c.calls.length;
+    c.loads.shift().resolve({...state});    // first redraw finishes; its finally runs
+    await tick(); await first;
+    const third = btn.click();              // must be refused: second still owns
+    await tick();
+    const afterThird = c.calls.length;
+    await settle(c);
+    await Promise.allSettled([second, third]);
+    return {afterSecond, afterThird};
+  }
+
+  async function preClearCase() {
+    const c = makeController();
+    const initial = c.controller.refresh();
+    await tick(); c.loads.shift().resolve({...state}); await tick(); await initial;
+    const btn = c.button();
+    assert.ok(btn, 'activation available before clear');
+    c.controller.clear();                   // vault lock: session boundary
+    const click = btn.click();              // retained pre-clear callback
+    await tick();
+    const callsAfter = c.calls.length;
+    await settle(c);
+    await Promise.allSettled([click]);
+    return {callsAfter};
+  }
+
+  try {
+    const own = await ownershipCase();
+    assert.equal(own.afterSecond, 2, 'a fresh activation may start once the first CAS completed');
+    check('completed activation permits a fresh same-app activation', true);
+    assert.equal(own.afterThird, 2, 'an older finally must not release a newer in-flight CAS');
+    check('older finally preserves newer in-flight ownership', true);
+    const stale = await preClearCase();
+    assert.equal(stale.callsAfter, 0, 'pre-clear detached callback must not submit a CAS');
+    check('pre-clear DOM callback cannot submit into the new session', true);
+  } finally {
+    globalThis.confirm = previousConfirm;
+    delete globalThis.document;
+  }
+}
+
 console.log(`PASS uncertain activation reconciliation contract (${ok} checks)`);

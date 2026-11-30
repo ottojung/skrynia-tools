@@ -38,8 +38,10 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
   const uncertainApps = new Map();
   let guardGeneration = 0;
   // One activation per app at a time. A second click for the same app while
-  // its CAS is still in flight must not start an overlapping write.
-  const inFlight = new Set();
+  // its CAS is still in flight must not start an overlapping write. The value
+  // is a per-operation owner token: a completed operation's late finally must
+  // not release ownership that a newer operation has since acquired.
+  const inFlight = new Map();
   // clear() is the lock/session boundary. Invalidate any render already in
   // flight so its late state load cannot repopulate the host after the view
   // was cleared, and so the next refresh is not dropped by a stale busy flag.
@@ -103,6 +105,10 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
   }
 
   function renderApp(appState) {
+    // Remember the view generation this panel was rendered into. A callback
+    // retained from a pre-clear DOM must not submit into the new session even
+    // if it is invoked after the lock bumped viewGeneration.
+    const panelGeneration = viewGeneration;
     const panel = el('section', undefined, 'app-panel');
     const title = el('h3', appState.name + ' — ' + appState.versions.length + ' release(s)');
     panel.append(title);
@@ -173,11 +179,12 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
         activate.type = 'button';
         activate.disabled = uncertainApps.has(appState.name) || inFlight.has(appState.name);
         activate.addEventListener('click', async () => {
-          // clear() is the vault-lock session boundary. Capture it before the
-          // CAS so a result that resolves after a lock cannot write status,
-          // guards or the redraw of the new session.
-          const activationGeneration = viewGeneration;
-          const stale = () => activationGeneration !== viewGeneration;
+          // clear() is the vault-lock session boundary. This panel remembers
+          // the generation it was rendered into, so a retained pre-clear
+          // callback cannot submit into the new session and a late result
+          // cannot write status, guards or the redraw of the new session.
+          const stale = () => panelGeneration !== viewGeneration;
+          if (stale()) return;
           // A queued callback from an older render must not submit while the
           // outcome is unknown, nor overlap another activation of this app.
           if (uncertainApps.has(appState.name)) {
@@ -189,7 +196,13 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
             status('Activation already in progress for ' + appState.name);
             return;
           }
-          inFlight.add(appState.name);
+          const owner = Symbol('activation');
+          inFlight.set(appState.name, owner);
+          // Release only this operation's own ownership. A late finally from
+          // an earlier operation must not clear a newer in-flight CAS.
+          const release = () => {
+            if (inFlight.get(appState.name) === owner) inFlight.delete(appState.name);
+          };
           try {
             const plan = activationPlan(appState, version.id);
             const prompt = [
@@ -210,7 +223,7 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
             });
             if (stale()) return;
             status('Activated ' + plan.app + ' → ' + plan.target);
-            inFlight.delete(appState.name);
+            release();
             await render();
           } catch (error) {
             if (stale()) return;
@@ -220,7 +233,7 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
                 '; no automatic retry. Refresh authoritative state to reconcile.');
               // Release before redraw: the guard, not in-flight state, must
               // decide the button. Only an explicit refresh can clear it.
-              inFlight.delete(appState.name);
+              release();
               await render({reconcile: false});
               return;
             }
@@ -228,12 +241,12 @@ export function createAppsController({hostId, capabilities, status, onInspectMan
               ? 'Conflict: active pointer changed concurrently.'
               : 'Activation failed.';
             status(conflict + ' ' + (error.message || 'unknown error'));
-            inFlight.delete(appState.name);
+            release();
             await render();
           } finally {
-            // clear() already emptied inFlight; a stale callback must not
-            // delete a newer session's activation from the same set.
-            if (!stale()) inFlight.delete(appState.name);
+            // Idempotent by owner token: clear() empties the map and a late
+            // finally from a superseded operation releases nothing.
+            release();
           }
         });
         actions.append(activate);

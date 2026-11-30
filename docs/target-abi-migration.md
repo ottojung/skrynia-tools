@@ -1,7 +1,7 @@
 # Target ABI migration: tools and SDK (T1)
 
 This is derivative architecture for the owner-approved 2026-11-27 change and
-the published kernel source `a2c83affdb6808ff943be95c7deaf4aebbada8a0`
+the published kernel source `04f657483a338a8ab7ea9efa7a8b9dbd24c66f42`
 (`docs/intent-records/` in Skrynia main). It is not a new intent record.
 K0's scalar, seek, CAS, eval and wire choices are explicit integration
 decisions, not owner intent. No production cutover, no CLI, no legacy wire

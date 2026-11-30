@@ -42,7 +42,7 @@ pub fn recv<T: Transport>(t: &T, ctx: i32, cap: usize) -> Result<Vec<u8>, i64> {
         if out.len() >= cap {
             return Err(ops::ERR_LIMIT);
         }
-        out.push(value as u8);
+        out.push(u8::try_from(value).map_err(|_| ops::ERR_INVAL)?);
     }
 }
 

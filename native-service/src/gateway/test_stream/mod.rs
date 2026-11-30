@@ -1,6 +1,8 @@
 //! Byte-stream call framing: one flush, no replay after an uncertain result.
 use super::fake::Fake;
-use super::{eval, ops, stream};
+use super::{eval, ops, relay, stream};
+
+mod scalar;
 
 #[test]
 fn stream_call_is_one_flush_and_no_replay() {

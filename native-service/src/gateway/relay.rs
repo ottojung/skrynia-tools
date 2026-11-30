@@ -41,7 +41,7 @@ pub fn cb_drain<T: Transport>(t: &T, ctx: i32) -> Result<Vec<Vec<u8>>, i64> {
         if byte < 0 {
             return Err(byte);
         }
-        raw.push(byte as u8);
+        raw.push(u8::try_from(byte).map_err(|_| ops::ERR_INVAL)?);
     }
     deframe(&raw)
 }

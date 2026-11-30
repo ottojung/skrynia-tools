@@ -68,6 +68,11 @@ jobs:
           python3 native-service/integration/test_verify_target_wasm.py
           python3 native-service/integration/verify_target_wasm.py target/wasm32-unknown-unknown/release/skrynia_native_service.wasm
           test "$(wc -c < target/wasm32-unknown-unknown/release/skrynia_native_service.wasm)" -le 2096000
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Reject malformed scalar replies in the compiled ordinary service
+        run: node native-service/integration/test_gateway_scalars.mjs target/wasm32-unknown-unknown/release/skrynia_native_service.wasm
       - name: Real Program0 exact staging boundary and overflow recovery
         run: |
           python3 program0/integration/staging_boundary.py \

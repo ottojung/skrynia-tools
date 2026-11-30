@@ -7,7 +7,7 @@ pub fn raw(req: &[u8], cap: usize) -> Result<Vec<u8>, i32> {
         req,
         cap.max(8),
     )
-    .map_err(|e| e as i32)
+    .map_err(crate::gateway::codes::guest_error)
 }
 
 pub fn call(req: &[u8]) -> Result<(i32, Vec<u8>), i32> {

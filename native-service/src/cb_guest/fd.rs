@@ -15,7 +15,7 @@ pub fn read_request() -> Result<Vec<u8>, i32> {
         crate::gateway::ops::CTX_MAIN,
         MAX_REQ,
     )
-    .map_err(|e| e as i32)
+    .map_err(crate::gateway::codes::guest_error)
 }
 
 pub fn write_response(data: &[u8]) -> Result<(), i32> {
@@ -26,7 +26,8 @@ pub fn write_response(data: &[u8]) -> Result<(), i32> {
         frame.extend_from_slice(&1u32.to_le_bytes());
         frame.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
         frame.extend_from_slice(chunk);
-        let reply = crate::gateway::stream::call(&real, ctx, &frame, 16).map_err(|e| e as i32)?;
+        let reply = crate::gateway::stream::call(&real, ctx, &frame, 16)
+            .map_err(crate::gateway::codes::guest_error)?;
         let raw: [u8; 4] = reply.try_into().map_err(|_| -5)?;
         let written = i32::from_le_bytes(raw);
         if written < 0 {

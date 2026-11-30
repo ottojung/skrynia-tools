@@ -9,9 +9,27 @@ pub fn is_missing(code: i32) -> bool {
     code == E_NOENT
 }
 
+/// Convert a transport failure to the guest's signed 32-bit error code.
+pub fn guest_error(code: i64) -> i32 {
+    match i32::try_from(code) {
+        Ok(error) if error < 0 => error,
+        _ => super::ops::ERR_INVAL as i32,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_missing;
+    use super::{guest_error, is_missing};
+
+    #[test]
+    fn wide_transport_errors_cannot_alias_success_or_absence() {
+        for code in [-4294967296i64, -4294967304, i64::MIN, i64::MAX, 0, 1] {
+            assert_eq!(guest_error(code), -3);
+        }
+        for code in [i32::MIN, -77, -8, -3, -1] {
+            assert_eq!(guest_error(i64::from(code)), code);
+        }
+    }
 
     #[test]
     fn only_explicit_enoent_means_absence() {

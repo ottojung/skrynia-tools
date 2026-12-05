@@ -32,7 +32,7 @@ impl Ctx {
     pub fn close_fd(&mut self, raw: i32) -> i32 {
         // The root owns the transport descriptors; the guest cannot close
         // them, nor can it close the private CAS metadata descriptor.
-        if raw < 2 {
+        if (0..2).contains(&raw) {
             return -4;
         }
         let Ok(fd) = self.resolve(raw) else {

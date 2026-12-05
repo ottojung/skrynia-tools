@@ -89,6 +89,15 @@ jobs:
             --kernel "$PWD/upstream-skrynia/target/release/skrynia-server" \
             --p0 "$PWD/target/wasm32-unknown-unknown/release/skrynia_program0.wasm" \
             --guest "$RUNNER_TEMP/scope-probe.wasm"
+      - name: Compiled Program0 descriptor access-mode validation
+        run: |
+          rustc +1.93.0 --edition=2024 --target wasm32-unknown-unknown \
+            --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols \
+            tests/v3_proxy/callback/descriptor_modes.rs -o "$RUNNER_TEMP/descriptor-modes.wasm"
+          python3 program0/integration/target_p0_ops.py \
+            --kernel "$PWD/upstream-skrynia/target/release/skrynia-server" \
+            --p0 "$PWD/target/wasm32-unknown-unknown/release/skrynia_program0.wasm" \
+            --guest "$RUNNER_TEMP/descriptor-modes.wasm" --want MODES_OK --label MODES
       - name: Real descriptor, random-byte and shared-lease regressions
         run: |
           set -eu

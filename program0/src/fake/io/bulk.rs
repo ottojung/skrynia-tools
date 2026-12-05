@@ -1,13 +1,13 @@
 use super::{Kind, S, read1, write1};
 
 pub unsafe fn read(fd: i32, dst: u64, len: u64) -> i64 {
-    if !S.with(|s| {
-        matches!(
-            s.borrow().get(fd),
-            Some(Kind::Input | Kind::Ram | Kind::Disk(_))
-        )
-    }) {
-        return -2;
+    let mode = S.with(|s| match s.borrow().get(fd) {
+        Some(Kind::Input | Kind::Ram | Kind::Disk(_)) => 0,
+        Some(_) => -4,
+        None => -2,
+    });
+    if mode != 0 {
+        return mode;
     }
     let out = unsafe { core::slice::from_raw_parts_mut(dst as usize as *mut u8, len as usize) };
     for (i, byte) in out.iter_mut().enumerate() {
@@ -21,13 +21,13 @@ pub unsafe fn read(fd: i32, dst: u64, len: u64) -> i64 {
 }
 
 pub unsafe fn write(fd: i32, src: u64, len: u64) -> i64 {
-    if !S.with(|s| {
-        matches!(
-            s.borrow().get(fd),
-            Some(Kind::Output | Kind::Ram | Kind::Disk(_))
-        )
-    }) {
-        return -2;
+    let mode = S.with(|s| match s.borrow().get(fd) {
+        Some(Kind::Output | Kind::Ram | Kind::Disk(_)) => 0,
+        Some(_) => -4,
+        None => -2,
+    });
+    if mode != 0 {
+        return mode;
     }
     let bytes = unsafe { core::slice::from_raw_parts(src as usize as *const u8, len as usize) };
     for (i, byte) in bytes.iter().enumerate() {

@@ -1,3 +1,4 @@
+mod empty;
 use super::support::{call, code, path_frame, setup, word};
 use super::{fake, invoke};
 

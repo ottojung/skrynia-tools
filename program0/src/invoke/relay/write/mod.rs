@@ -27,16 +27,20 @@ pub fn call(c: &mut Ctx, f: &[u8], at: &mut usize, op: u8) -> Vec<u8> {
         Err(e) => return reply(e, &[]),
     };
     let mut done = 0usize;
-    while done < bytes.len() {
+    // Even an empty transfer must validate the descriptor at the kernel.
+    loop {
         let part = &bytes[done..];
         let n = unsafe { abi::write(fd, part.as_ptr() as u64, part.len() as u64) };
         if n < 0 {
             return reply(n as i32, &[]);
         }
-        if n == 0 || n as usize > part.len() {
+        if (n == 0 && !part.is_empty()) || n as usize > part.len() {
             return reply(-5, &[]);
         }
         done += n as usize;
+        if done == bytes.len() {
+            break;
+        }
     }
     reply(done as i32, &[])
 }

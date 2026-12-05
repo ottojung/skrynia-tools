@@ -292,6 +292,14 @@ export async function main() {
     await until(evaluate, 'document.getElementById("workspace").hidden===false', 'vault unlock');
     rec('vault unlocked', true);
 
+    // Wait for the shipped controller's initial render before issuing a
+    // separate authoritative read. LIST_VERSIONS takes the service lock;
+    // concurrent fixture and UI reads can legitimately receive BUSY.
+    const renderedActive = hash =>
+      `(()=>{const p=[...document.querySelectorAll(".app-panel")].find(x=>x.querySelector("h3")?.textContent.includes("${app}"));`
+      + `return !!(p && [...p.querySelectorAll("p")].some(x=>x.textContent==="Active pointer: ${hash}")`
+      + `&& [...p.querySelectorAll("button")].some(b=>b.textContent==="Activate this version"&&!b.disabled));})()`;
+    await until(evaluate, renderedActive(hA), 'initial UI render A complete');
     // Baseline UI state: active A rev1.
     let live = await evaluate(`window.__skryniaV3AdminCapabilities().getAppState("${app}")`);
     rec('baseline UI state A rev1', live.active === hA && live.pointerVersion === 1, JSON.stringify(live));
@@ -343,11 +351,14 @@ export async function main() {
     host.state.drop = false;
     await until(evaluate, `(()=>{const p=[...document.querySelectorAll(".app-panel")].find(x=>x.querySelector("h3")?.textContent.includes("${app}"));`
       + `if(!p) return false; const b=[...p.querySelectorAll("button")].find(b=>b.textContent==="Refresh state"); if(!b) return false; b.click(); return true;})()`, 'refresh click');
-    await until(evaluate, `window.__skryniaV3AdminCapabilities().getAppState("${app}").then(s=>s.pointerVersion===2&&s.active==="${hB}")`, 'UI reconciled to rev2');
+    // Observe reconciliation in the actual rendered UI first, not a second
+    // concurrent getAppState() loop. Only then verify the exact revision via
+    // the shipped adapter. No mutation retry or ignored BUSY response.
+    rec('UI re-enabled Activate after explicit refresh',
+      await until(evaluate, renderedActive(hB), 'rendered B and activate re-enabled'));
     live = await evaluate(`window.__skryniaV3AdminCapabilities().getAppState("${app}")`);
     rec('UI reconciled to exact B rev2 after refresh', live.active === hB && live.pointerVersion === 2, JSON.stringify(live));
-    rec('UI re-enabled Activate after explicit refresh', await until(evaluate, `(()=>{const p=[...document.querySelectorAll(".app-panel")].find(x=>x.querySelector("h3")?.textContent.includes("${app}"));`
-      + `if(!p) return false; return [...p.querySelectorAll("button")].filter(b=>b.textContent==="Activate this version").some(b=>!b.disabled);})()`, 'activate re-enabled'));
+    rec('no repeat CAS during reconciliation', host.state.activateCount === 1, `activateCount=${host.state.activateCount}`);
 
     // ---- Private-state integrity across restart ----
     const beforeState = await hashPrivateState(kernel.us);

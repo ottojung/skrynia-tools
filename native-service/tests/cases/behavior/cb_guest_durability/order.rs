@@ -16,13 +16,13 @@ fn assert_order(root: &str) {
     );
     assert_eq!(
         sync_fds(&log),
-        vec![100, 101, 102, 1, 1, 103],
+        vec![100, 101, 102, 2, 2, 103],
         "ancestor dirs, file twice, then leaf dir"
     );
     let rename_at = ops(&log).iter().position(|&op| op == wire::RENAME).unwrap();
     assert_eq!(
         sync_fds(&log[..rename_at]),
-        vec![100, 101, 102, 1, 1],
+        vec![100, 101, 102, 2, 2],
         "all ancestor dirs synced before rename"
     );
 }

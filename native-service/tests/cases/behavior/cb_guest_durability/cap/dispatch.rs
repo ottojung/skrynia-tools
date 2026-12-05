@@ -19,7 +19,7 @@ pub fn reply(req: &[u8]) -> Reply {
         super::wire::OPEN_DISK if req.windows(7).any(|w| w == b"missing") => {
             Ok((super::wire::E_NOENT, Vec::new()))
         }
-        super::wire::OPEN_DISK => Ok((1, Vec::new())),
+        super::wire::OPEN_DISK => Ok((2, Vec::new())),
         super::wire::WRITE => {
             let n = u32::from_le_bytes(req[5..9].try_into().unwrap()) as i32;
             // A scripted reply injects a malformed kernel count; the default

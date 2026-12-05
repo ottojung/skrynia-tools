@@ -18,7 +18,7 @@ fn empty_transfers_validate_live_descriptor_access_and_preserve_state() {
     let d = code(&call(&path_frame(8, "user/d")));
     assert!(d >= 2);
     for (op, fd, expected) in [
-        (2, 0, 0),
+        (2, 0, 0i32),
         (3, 1, 0),
         (2, 1, -4),
         (3, 0, -4),
@@ -27,10 +27,7 @@ fn empty_transfers_validate_live_descriptor_access_and_preserve_state() {
         (2, -1, -2),
         (3, -1, -2),
     ] {
-        assert_eq!(
-            call(&frame(op, fd, Some(0))),
-            (expected as i32).to_le_bytes()
-        );
+        assert_eq!(call(&frame(op, fd, Some(0))), expected.to_le_bytes());
     }
     assert_eq!(code(&call(&frame(4, d, None))), 0);
     assert_eq!(code(&call(&frame(2, d, Some(0)))), -2);

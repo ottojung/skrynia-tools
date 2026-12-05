@@ -1,7 +1,7 @@
 # Target ABI migration: tools and SDK (T1)
 
 This is derivative architecture for the owner-approved 2026-11-27 change and
-the published kernel source `04f657483a338a8ab7ea9efa7a8b9dbd24c66f42`
+the published kernel source `639d0e96b3e1d871d8f15ce434cf91d9e447c2b8`
 (`docs/intent-records/` in Skrynia main). It is not a new intent record.
 K0's scalar, seek, CAS, eval and wire choices are explicit integration
 decisions, not owner intent. No production cutover, no CLI, no legacy wire
@@ -35,7 +35,8 @@ forward-only input skip clamped at EOF; `cas1` returns the observed byte
 scalar. Negative values are error codes (`-1` EOF, `-2` EBADF, `-3` EINVAL,
 `-4` ENOTSUP, `-5` EIO, `-6` ERANGE, `-7` bounds, `-8` ENOENT). Only genuine
 ENOENT maps to `-8`; EBADF and EIO are failures and must never be read as an
-absent object. No global RAM mutex and no engine fuel/budget is used here.
+absent object. Unsupported live descriptor kinds return `-4`; invalid or closed
+descriptors return `-2`. Zero-length transfers still validate access. No global RAM mutex and no engine fuel/budget is used here.
 
 Optional derived `copy` stays a software-provider accelerator. The bounded
 portable `copy_buffered` reference explicitly uses bulk read/write with short

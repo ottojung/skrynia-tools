@@ -1,3 +1,5 @@
+use super::{cap, support};
+mod reserved;
 use super::cap::{call, disk_ls, wire};
 use super::support::{fd, ops};
 

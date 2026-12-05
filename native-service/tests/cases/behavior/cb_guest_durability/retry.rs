@@ -26,7 +26,7 @@ fn assert_retry(root: &str) {
         );
         assert_eq!(
             sync_fds(&retry_log),
-            vec![100, 101, 102, 1, 1, 103],
+            vec![100, 101, 102, 2, 2, 103],
             "mkdir success is not durable existence"
         );
     }

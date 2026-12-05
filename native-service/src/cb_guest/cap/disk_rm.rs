@@ -14,7 +14,7 @@ pub fn remove(path: &str) -> Result<(), i32> {
 pub fn sync_dir(dir: &str) -> Result<(), i32> {
     let mut req = vec![wire::OPEN_DIR];
     wire::put_bytes(&mut req, dir.as_bytes());
-    let fd = wire::scalar_reply(call::call(&req))?;
+    let fd = wire::descriptor_reply(call::call(&req))?;
     // ENOENT here is a genuine missing directory, not absence that may be
     // ignored: the caller needs that directory to be durable.
     if fd < 0 {

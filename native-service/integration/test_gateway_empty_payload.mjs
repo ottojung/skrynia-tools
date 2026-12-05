@@ -36,4 +36,7 @@ assert.deepEqual(run(-2,0), {ops:[1,3],output:'01010100000007'});
 assert.deepEqual(run(5,0), {ops:[1,2,4,3],output:'010000000000'});
 assert.deepEqual(run(-8,1), {ops:[1,3],output:'01010100000007'});
 assert.deepEqual(run(5,1), {ops:[1,3],output:'01010100000007'});
+for (const handle of [0,1]) {
+  assert.deepEqual(run(handle,0), {ops:[1,3],output:'01010100000007'});
+}
 console.log('PASS compiled P1 scalar-only reply payload validation');

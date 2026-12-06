@@ -46,3 +46,11 @@ fn nested_trap_leaves_the_parent_context_usable() {
     exists.extend_from_slice(b"user/missing");
     assert_eq!(code(&call(&exists)), 0);
 }
+
+#[test]
+fn wide_negative_eval_status_fails_closed() {
+    let (_i, _o, _r) = setup(vec![]);
+    fake::S.with(|s| s.borrow_mut().eval_result = -4294967296);
+    assert_eq!(code(&call(&eval_frame(5, b"child"))), -3);
+    assert_eq!(invoke::invoke(0, invoke::STATUS, 0), 0);
+}

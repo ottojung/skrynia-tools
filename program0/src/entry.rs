@@ -34,7 +34,14 @@ fn serve(input_fd: i32, output_fd: i32) -> Result<(), i32> {
         invoke::leave();
         alloc::reclaim(ram, slot);
         alloc::release(ram, slot);
-        if rc < 0 { Err(rc as i32) } else { Ok(()) }
+        if rc == 0 {
+            Ok(())
+        } else {
+            match i32::try_from(rc) {
+                Ok(v) if v < 0 => Err(v),
+                _ => Err(-3),
+            }
+        }
     })();
     unsafe { abi::close(ram) };
     result

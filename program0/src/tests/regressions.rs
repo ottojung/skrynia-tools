@@ -37,3 +37,11 @@ fn denied_auth_never_leaks_a_busy_slot() {
         assert!(meta.iter().all(|&b| b == alloc::FREE as u8));
     });
 }
+
+#[test]
+fn wide_negative_guest_eval_fails_closed() {
+    let bearer = [0x11u8; 32];
+    let (i, o, _r) = super::support::seed(&bearer, &bearer, b"guest", b"x");
+    fake::S.with(|s| s.borrow_mut().eval_result = -4294967296);
+    assert_ne!(entry::skrynia_main(i, o), 0);
+}

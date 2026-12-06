@@ -40,6 +40,10 @@ fn invalid_config_and_frame_fail_closed() {
         Pump::new(&cfg, &p1, &out, &r, &key, &rng, &clock),
         Err(Error::Config("key"))
     ));
+    for k in [b"*".as_slice(), b"a/*", b"/a", b"a//b", b"a\x7f"] {
+        cfg.key = k.to_vec();
+        assert!(Pump::new(&cfg, &p1, &out, &r, &key, &rng, &clock).is_err());
+    }
     assert!(webpush_sender::sub::parse_frame(&[1, 0, 0, 0]).is_err());
 }
 

@@ -7,7 +7,6 @@ mod hardening;
 mod lock;
 mod ops;
 mod regressions;
-mod regressions_wide_status;
 mod support;
 use super::{abi, alloc, auth, code, entry, fake, invoke, token};
 use sha2::{Digest, Sha256};

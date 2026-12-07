@@ -1,5 +1,6 @@
-//! Regression test for the 17:42Z denied-auth BUSY-slot leak.
-use super::{alloc, auth, code, entry, fake};
+//! Regression tests for the 17:42Z denied-auth BUSY-slot leak and wide statuses.
+mod wide_status;
+use super::{alloc, auth, code, entry, fake, support};
 use sha2::{Digest, Sha256};
 
 fn bearer_frame(secret: &[u8; 32]) -> Vec<u8> {
@@ -41,7 +42,7 @@ fn denied_auth_never_leaks_a_busy_slot() {
 #[test]
 fn wide_negative_guest_eval_fails_closed() {
     let bearer = [0x11u8; 32];
-    let (i, o, _r) = super::support::seed(&bearer, &bearer, b"guest", b"x");
+    let (i, o, _r) = support::seed(&bearer, &bearer, b"guest", b"x");
     fake::S.with(|s| s.borrow_mut().eval_result = -4294967296);
     assert_ne!(entry::skrynia_main(i, o), 0);
 }

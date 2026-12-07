@@ -14,11 +14,8 @@ fn wide_negative_read_write_status_fails_closed() {
     rd.extend_from_slice(&support::word(fd));
     rd.extend_from_slice(&support::word(1));
     assert_eq!(support::code(&support::call(&rd)), -3);
-    fake::S.with(|s| {
-        let mut b = s.borrow_mut();
-        b.read_result = None;
-        b.write_result = Some(-4294967296);
-    });
+    fake::S.with(|s| s.borrow_mut().read_result = None);
+    fake::set_write_result(-4294967296);
     let mut wr = vec![3u8];
     wr.extend_from_slice(&support::word(fd));
     wr.extend_from_slice(&support::word(1));

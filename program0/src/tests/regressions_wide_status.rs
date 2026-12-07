@@ -2,7 +2,10 @@ use super::{fake, support};
 
 #[test]
 fn wide_negative_read_write_status_fails_closed() {
-    let (_, _, _) = support::setup(vec![(String::from("user/programs/blob/a.bin"), vec![1, 2, 3])]);
+    let (_, _, _) = support::setup(vec![(
+        String::from("user/programs/blob/a.bin"),
+        vec![1, 2, 3],
+    )]);
     let mut open = support::path_frame(1, "user/programs/blob/a.bin");
     open.extend_from_slice(&support::word(1));
     let fd = support::code(&support::call(&open)) as u32;

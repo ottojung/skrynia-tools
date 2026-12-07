@@ -1,6 +1,10 @@
 use super::{Kind, S, read1, write1};
 
+pub fn set_read_result(rc: i64) { S.with(|s| s.borrow_mut().read_result = Some(rc)); }
+pub fn set_write_result(rc: i64) { S.with(|s| s.borrow_mut().write_result = Some(rc)); }
+
 pub unsafe fn read(fd: i32, dst: u64, len: u64) -> i64 {
+    if let Some(rc) = S.with(|s| s.borrow().read_result) { return rc; }
     let mode = S.with(|s| match s.borrow().get(fd) {
         Some(Kind::Input | Kind::Ram | Kind::Disk(_)) => 0,
         Some(_) => -4,
@@ -21,6 +25,7 @@ pub unsafe fn read(fd: i32, dst: u64, len: u64) -> i64 {
 }
 
 pub unsafe fn write(fd: i32, src: u64, len: u64) -> i64 {
+    if let Some(rc) = S.with(|s| s.borrow().write_result) { return rc; }
     let mode = S.with(|s| match s.borrow().get(fd) {
         Some(Kind::Output | Kind::Ram | Kind::Disk(_)) => 0,
         Some(_) => -4,

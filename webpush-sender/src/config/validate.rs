@@ -1,11 +1,29 @@
 use super::{Config, Error, MAX_KEY, MAX_PAYLOAD, Result};
 
+/// Exact-key grammar shared with `sub::scope::valid_exact_key` (duplicated to
+/// avoid a config->sub import cycle). Mirrors P1 `valid_key`.
+fn valid_exact_key(key: &[u8]) -> bool {
+    !key.is_empty()
+        && key.len() <= MAX_KEY
+        && key.split(|&b| b == b'/').all(|part| {
+            !part.is_empty()
+                && part.iter().enumerate().all(|(i, c)| {
+                    c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-' || (i > 0 && *c == b'.')
+                })
+        })
+}
+
 impl Config {
     pub fn validate(&self) -> Result<()> {
         if self.key.is_empty() || self.key.len() > MAX_KEY {
             return Err(Error::Config("key"));
         }
-        if self.key.iter().any(|b| *b == 0 || *b < 0x20) {
+        // Exact object keys only, mirroring P1
+        // `native-service/.../appdata/path.rs::valid_key`. A wildcard `*`,
+        // prefix/empty segment (`/a`, `a/`, `a//b`), leading-dot segment,
+        // control, DEL 0x7f, or any byte outside `[A-Za-z0-9_.-]` fails
+        // closed here so it can never be presented to P1.
+        if !valid_exact_key(&self.key) {
             return Err(Error::Config("key-bytes"));
         }
         if self.max_payload == 0 || self.max_payload > MAX_PAYLOAD {

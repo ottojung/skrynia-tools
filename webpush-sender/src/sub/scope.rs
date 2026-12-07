@@ -34,30 +34,20 @@ pub fn check_scope(cap: &[u8], ns: &[u8], key: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod exact {
     use super::{check_scope, valid_exact_key};
+    fn check(k: &[u8], ok: bool) {
+        assert_eq!(valid_exact_key(k), ok);
+        assert_eq!(check_scope(&[7u8; 32], &[9u8; 32], k).is_ok(), ok);
+    }
     #[test]
     fn exact_accept_reject() {
-        for k in [
-            b"a".as_slice(),
-            b"notice/arrival",
-            b"traveller-tes-v1/sub",
-            b"a.b/c-d_e",
-        ] {
-            assert!(valid_exact_key(k));
-            assert!(check_scope(&[7u8; 32], &[9u8; 32], k).is_ok());
+        for k in [b"a".as_slice(), b"notice/arrival", b"tes/sub", b"a.b/c-d_e"] {
+            check(k, true);
         }
-        for k in [
-            b"*".as_slice(),
-            b"a/*",
-            b"/a",
-            b"a/",
-            b"a//b",
-            b".a",
-            b"a/.b",
-            b"a\x7f",
-            b"",
-        ] {
-            assert!(!valid_exact_key(k));
-            assert!(check_scope(&[7u8; 32], &[9u8; 32], k).is_err());
+        for k in [b"*".as_slice(), b"a/*", b"/a", b"a/", b"a//b"] {
+            check(k, false);
+        }
+        for k in [b".a".as_slice(), b"a/.b", b"a\x7f", b""] {
+            check(k, false);
         }
     }
 }

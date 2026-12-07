@@ -45,5 +45,10 @@ pub fn call(c: &mut Ctx, f: &[u8], at: &mut usize) -> Vec<u8> {
     if bytes.len() > code::MAX_CODE {
         return reply(alloc::ERR_RANGE, &[]);
     }
-    reply(eval(c, bytes) as i32, &[])
+    let rc = eval(c, bytes);
+    let status = match i32::try_from(rc) {
+        Ok(v) if v <= 0 => v,
+        _ => -3,
+    };
+    reply(status, &[])
 }

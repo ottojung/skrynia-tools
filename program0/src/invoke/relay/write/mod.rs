@@ -32,7 +32,7 @@ pub fn call(c: &mut Ctx, f: &[u8], at: &mut usize, op: u8) -> Vec<u8> {
         let part = &bytes[done..];
         let n = unsafe { abi::write(fd, part.as_ptr() as u64, part.len() as u64) };
         if n < 0 {
-            return reply(n as i32, &[]);
+            return reply(i32::try_from(n).unwrap_or(-3), &[]);
         }
         if (n == 0 && !part.is_empty()) || n as usize > part.len() {
             return reply(-5, &[]);

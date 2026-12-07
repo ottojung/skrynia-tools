@@ -21,7 +21,7 @@ pub fn call(c: &mut Ctx, f: &[u8], at: &mut usize, fd: i32) -> Vec<u8> {
         let part = &mut out[done..];
         let n = unsafe { abi::read(fd, part.as_mut_ptr() as u64, part.len() as u64) };
         if n < 0 {
-            return reply(n as i32, &[]);
+            return reply(i32::try_from(n).unwrap_or(-3), &[]);
         }
         if n == 0 {
             break;

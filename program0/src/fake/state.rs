@@ -24,6 +24,8 @@ pub struct State {
     pub eval_code: Vec<u8>,
     pub eval_result: i64,
     pub eval_calls: usize,
+    pub read_result: Option<i64>,
+    pub write_result: Option<i64>,
 }
 impl State {
     pub fn new() -> Self {

@@ -1,4 +1,4 @@
-use super::{fake, support};
+use super::{code, fake, support};
 
 #[test]
 fn wide_negative_read_write_status_fails_closed() {
@@ -24,4 +24,12 @@ fn wide_negative_read_write_status_fails_closed() {
     wr.extend_from_slice(&support::word(1));
     wr.push(9);
     assert_eq!(support::code(&support::call(&wr)), -3);
+}
+
+#[test]
+fn wide_negative_code_read_fails_closed() {
+    let path = String::from_utf8_lossy(code::GUEST_PATH).into_owned();
+    fake::seed(vec![], vec![(path, vec![1, 2, 3])]);
+    fake::set_read_result(-4294967296);
+    assert_eq!(code::load(), Err(-3));
 }

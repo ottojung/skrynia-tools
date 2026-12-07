@@ -24,7 +24,7 @@ fn read_code(src: i32) -> Result<Vec<u8>, i32> {
         }
         let n = unsafe { abi::read(src, chunk.as_mut_ptr() as u64, cap as u64) };
         if n < 0 {
-            return Err(n as i32);
+            return Err(i32::try_from(n).unwrap_or(-3));
         }
         if n == 0 {
             return Ok(bytes);

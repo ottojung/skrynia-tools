@@ -36,11 +36,26 @@ mod exact {
     use super::{check_scope, valid_exact_key};
     #[test]
     fn exact_accept_reject() {
-        for k in [b"a".as_slice(), b"notice/arrival", b"traveller-tes-v1/sub", b"a.b/c-d_e"] {
+        for k in [
+            b"a".as_slice(),
+            b"notice/arrival",
+            b"traveller-tes-v1/sub",
+            b"a.b/c-d_e",
+        ] {
             assert!(valid_exact_key(k));
             assert!(check_scope(&[7u8; 32], &[9u8; 32], k).is_ok());
         }
-        for k in [b"*".as_slice(), b"a/*", b"/a", b"a/", b"a//b", b".a", b"a/.b", b"a\x7f", b""] {
+        for k in [
+            b"*".as_slice(),
+            b"a/*",
+            b"/a",
+            b"a/",
+            b"a//b",
+            b".a",
+            b"a/.b",
+            b"a\x7f",
+            b"",
+        ] {
             assert!(!valid_exact_key(k));
             assert!(check_scope(&[7u8; 32], &[9u8; 32], k).is_err());
         }

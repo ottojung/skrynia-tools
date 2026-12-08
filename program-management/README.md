@@ -73,7 +73,8 @@ A lost, malformed or uncertain reply disables further mutations on the page
 until the operator acknowledges independent reconciliation. In particular an
 uncertain creation may have committed without returning its allocated ID:
 quiesce the instance and compare the registry with the intended installation
-before attempting another create. Refreshing the page is not reconciliation.
+before attempting another create. A credential-free pending bit survives reload in the same browser tab.
+Refreshing the page or opening another client is not reconciliation.
 
 ## Compiled lifecycle fixture
 

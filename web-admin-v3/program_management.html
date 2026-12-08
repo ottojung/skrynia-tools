@@ -26,7 +26,7 @@
 </form>
 <p id="manager-result" role="status" aria-live="polite"></p>
 <button id="manager-reconciled" type="button" hidden>I have independently reconciled the repository</button>
-<p>The credential is entered for each operation and never persisted by this page. Requests go to the same origin only. If a response is lost, verify the actual repository before continuing. An unknown creation may have succeeded without returning its ID. Do not blindly retry.</p>
+<p>The credential is entered for each operation and never persisted by this page. A pending-operation flag (no credential, ID or code) survives reload in this browser tab. Requests go to the same origin only. If a response is lost, verify the actual repository before continuing. An unknown creation may have succeeded without returning its ID. Do not blindly retry.</p>
 </section>
 </main>
 <script type="module" src="./program_management_ui.js"></script>

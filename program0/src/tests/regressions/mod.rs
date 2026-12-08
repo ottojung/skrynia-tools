@@ -1,4 +1,5 @@
 //! Regression tests for the BUSY-slot leak on rejected input and wide statuses.
+mod cache_failure;
 mod coherence;
 mod wide_status;
 use super::{alloc, entry, fake, repository, support};

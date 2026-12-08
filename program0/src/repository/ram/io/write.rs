@@ -19,7 +19,6 @@ impl Ram {
                 return Err(alloc::ERR_RANGE);
             }
             done += n;
-            self.pos += n as u64;
         }
         Ok(())
     }

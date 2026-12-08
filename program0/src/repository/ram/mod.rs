@@ -1,30 +1,34 @@
 use super::{abi, alloc};
 mod io;
-/// Sequential view of the shared RAM object with an exact tracked position.
+/// Always query the descriptor cursor: a failed or partial transfer may
+/// have advanced it, and seek failures cannot justify a guessed position.
 pub(super) struct Ram {
     pub(super) fd: i32,
-    pub(super) pos: u64,
 }
 
 impl Ram {
     pub(super) fn new(fd: i32) -> Self {
-        Self { fd, pos: 0 }
+        Self { fd }
     }
 
     fn at(&mut self, offset: u64) -> Result<(), i32> {
-        let delta = offset as i64 - self.pos as i64;
-        let seen = unsafe { abi::seek(self.fd, delta) };
-        if seen != offset as i64 {
+        let pos = unsafe { abi::seek(self.fd, 0) };
+        if pos < 0 {
+            return Err(i32::try_from(pos).unwrap_or(-3));
+        }
+        let offset = i64::try_from(offset).map_err(|_| alloc::ERR_RANGE)?;
+        if unsafe { abi::seek(self.fd, offset - pos) } != offset {
             return Err(alloc::ERR_RANGE);
         }
-        self.pos = offset;
         Ok(())
     }
 }
 
 impl Drop for Ram {
     fn drop(&mut self) {
-        // The ABI stream position is relative; leave the shared object at 0.
-        unsafe { abi::seek(self.fd, -(self.pos as i64)) };
+        let pos = unsafe { abi::seek(self.fd, 0) };
+        if pos > 0 {
+            unsafe { abi::seek(self.fd, -pos) };
+        }
     }
 }

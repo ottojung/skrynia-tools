@@ -70,9 +70,12 @@ to 2_096_128 bytes and never shrinks it.
 5. Release the lease **before** evaluating the program. The lease is never
    held across `eval`.
 
-A crash mid-refill leaves the state invalid (or a mismatched ID/length), so the
-next invocation falls back to disk; a half-written entry is never treated as
-valid. If a crashed request left the lease owned, the cache is bypassed
+A crash or failed I/O mid-refill leaves the state invalid (or the previous
+untouched entry), so a half-written entry is never treated as valid. Cache
+read/allocation errors fall back to disk, and a failed advisory cache fill
+does not prevent execution of a successfully loaded durable snapshot.
+Failure to acquire or release valid synchronization metadata remains a
+request failure. If a crashed request left the lease owned, the cache is bypassed
 (disk fallback) until the owner or a quiescing operator clears it; correctness
 never depends on the lease.
 

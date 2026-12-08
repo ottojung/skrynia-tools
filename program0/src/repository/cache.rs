@@ -21,7 +21,9 @@ pub(super) fn cache_read(ram: &mut Ram, id: &[u8; ID_LEN]) -> Result<Option<Vec<
     if len == 0 || len > code::MAX_CODE {
         return Ok(None);
     }
-    let mut bytes = vec![0u8; len];
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(len).map_err(|_| -5)?;
+    bytes.resize(len, 0);
     ram.read(CODE_AT, &mut bytes)?;
     Ok(Some(bytes))
 }

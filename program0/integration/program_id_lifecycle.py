@@ -34,6 +34,7 @@ class Machine:
             "SKRYNIA_USER_DIR": str(self.base / "user"),
             "SKRYNIA_BIND": f"127.0.0.1:{self.port}",
         }
+        env.pop("SKRYNIA_SYSCALL_URL", None)
         log_path = self.base / "server.log"
         with log_path.open("ab") as log:
             proc = subprocess.Popen(

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Real protocol fixture: compiled Theorem Lab P2 over the fixed generic kernel + PR53 P0 + clean P1.
+"""Real protocol fixture: compiled Theorem Lab P2 over the generic kernel + public-ID P0 + ordinary P1.
 
 Runs the real compiled binaries over HTTP in disposable dirs. No mocks, no real
-credentials (fake 32-byte bearer only). Verifies mediated self-namespace CAS,
+credentials (disposable service capabilities only). Verifies mediated self-namespace CAS,
 restart persistence, sibling isolation, unauth invoke deny and write-cap forging.
 """
 from __future__ import annotations
@@ -56,17 +56,17 @@ def wait_port(port, proc, log_path, timeout=30):
     raise RuntimeError('server did not listen\n' + log_path.read_text(errors='replace')[-800:])
 
 class Srv:
-    def __init__(self, base, port, token, proc, log):
-        self.base, self.port, self.token, self.proc, self.log = base, port, token, proc, log
+    def __init__(self, base, port, program_id, proc, log):
+        self.base, self.port, self.program_id, self.proc, self.log = base, port, program_id, proc, log
     def stop(self):
         if self.proc.poll() is None:
             self.proc.terminate()
             try: self.proc.wait(timeout=5)
             except Exception: self.proc.kill(); self.proc.wait(timeout=5)
         self.log.close()
-    def send(self, payload, label='', token=None, timeout=30):
-        tok = self.token if token is None else token
-        body = b'\x01' + tok + payload
+    def send(self, payload, label='', program_id=None, timeout=30):
+        ident = self.program_id if program_id is None else program_id
+        body = ident + payload
         s = socket.create_connection(('127.0.0.1', self.port), 5); s.settimeout(timeout)
         hdr = (f'POST / HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n'
                f'Content-Length: {len(body)}\r\nConnection: close\r\n\r\n').encode()
@@ -78,30 +78,31 @@ class Srv:
         s.close()
         h, r = resp.split(b'\r\n\r\n', 1)
         if b'transfer-encoding: chunked' in h.lower(): r = dechunk(r)
-        d = dec(r)
+        d = dec(r) if h.split(b' ', 2)[1] == b'200' else {'kind': 'http_error', 'status': h.split(b' ', 2)[1].decode()}
         if label: print(f'{label}: {h.splitlines()[0].decode()} {diagnostic(d)}', flush=True)
         return d
 
-def start(base, port, kernel, p0, p1, token, op_cap):
+def start(base, port, kernel, p0, p1, program_id, op_cap):
     if base.exists(): shutil.rmtree(base)
     base.mkdir(parents=True)
     op, us = base / 'operator', base / 'user'
-    (op / 'security').mkdir(parents=True); (op / 'programs').mkdir(parents=True)
+    op.mkdir(parents=True)
+    (us / 'p0-programs').mkdir(parents=True)
     for s in ['active', 'blob', 'ready', 'appdata']:
         (us / 'programs' / s).mkdir(parents=True, exist_ok=True)
-    (op / 'security' / 'program0.sha256').write_bytes(hashlib.sha256(token).digest())
-    (op / 'programs' / 'root.wasm').write_bytes(p1.read_bytes())
+    (us / 'p0-programs' / (program_id.hex() + '.wasm')).write_bytes(p1.read_bytes())
     if op_cap: (us / 'programs' / 'operator.cap').write_bytes(op_cap)
-    return _launch(base, port, kernel, p0, token)
+    return _launch(base, port, kernel, p0, program_id)
 
-def _launch(base, port, kernel, p0, token):
+def _launch(base, port, kernel, p0, program_id):
     env = {**os.environ, 'SKRYNIA_ROOT_WASM': str(p0), 'SKRYNIA_OPERATOR_DIR': str(base / 'operator'),
            'SKRYNIA_USER_DIR': str(base / 'user'), 'SKRYNIA_BIND': f'127.0.0.1:{port}'}
+    env.pop('SKRYNIA_SYSCALL_URL', None)
     log_path = base / ('server.log' if not (base / 'server.log').exists() else 'server2.log')
     log = open(log_path, 'wb')
     proc = subprocess.Popen([str(kernel)], env=env, stdout=log, stderr=subprocess.STDOUT)
     wait_port(port, proc, log_path)
-    return Srv(base, port, token, proc, log)
+    return Srv(base, port, program_id, proc, log)
 
 def submit_payload(iid, eid):
     return json.dumps({'v': 1, 'op': 1, 'invokeId': iid.hex(),
@@ -110,12 +111,12 @@ def submit_payload(iid, eid):
         'fragments': {}, 'updatedAt': '2026-11-21T00:00:00Z'}).encode()
 
 def run(work, kernel, p0, p1, p2, results):
-    token = hashlib.sha256(b'theorem-p2-test-bearer').digest()
+    program_id = hashlib.sha256(b'theorem-p2-service-id').digest()
     op_cap = hashlib.sha256(b'theorem-p2-operator-cap').digest()
     admin = hashlib.sha256(b'theorem-p2-admin-cap').digest()
     iid = hashlib.sha256(admin).digest()
     base = work / 'pos'; port = free_port()
-    srv = start(base, port, kernel, p0, p1, token, op_cap)
+    srv = start(base, port, kernel, p0, p1, program_id, op_cap)
     try:
         code = p2.read_bytes()
         d = srv.send(b'\x01\x0f' + put_id(op_cap) + put_id(admin) + put_blob(code), 'register-p2')
@@ -148,7 +149,7 @@ def run(work, kernel, p0, p1, p2, results):
         st = parse_json(results, 'get-state-forged', d)
         rec(results, 'forged-write-left-state-intact', bool(st and len(st.get('feedback', [])) == final_count), d)
         srv.stop()
-        srv2 = _launch(base, port, kernel, p0, token)
+        srv2 = _launch(base, port, kernel, p0, program_id)
         try:
             d = srv2.send(b'\x01\x04' + put_id(iid), 'lookup-restart')
             rec(results, 'lookup-after-restart', d.get('kind') == 'ok', d)
@@ -159,13 +160,13 @@ def run(work, kernel, p0, p1, p2, results):
             srv2.stop()
     finally:
         if srv.proc.poll() is None: srv.stop()
-    run_denials(work, kernel, p0, p1, p2, token, op_cap, results)
+    run_denials(work, kernel, p0, p1, p2, program_id, op_cap, results)
 
-def run_denials(work, kernel, p0, p1, p2, token, op_cap, results):
+def run_denials(work, kernel, p0, p1, p2, program_id, op_cap, results):
     port = free_port(); admin = hashlib.sha256(b'theorem-p2-admin-cap').digest()
     iid = hashlib.sha256(admin).digest()
     sibling = hashlib.sha256(b'theorem-p2-sibling-namespace').digest()
-    base = work / 'neg'; srv = start(base, port, kernel, p0, p1, token, op_cap)
+    base = work / 'neg'; srv = start(base, port, kernel, p0, p1, program_id, op_cap)
     try:
         d = srv.send(b'\x01\x0f' + put_id(op_cap) + put_id(admin) + put_blob(p2.read_bytes()), 'reg-victim')
         rec(results, 'reg-victim', d.get('kind') == 'ok', d)

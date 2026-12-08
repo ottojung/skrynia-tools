@@ -17,11 +17,11 @@ def digest(data):
 
 
 def run(args, work):
-    token, operator, admin, bad_admin = (
-        digest(x) for x in (b'probe-token', b'probe-operator', b'probe-admin', b'bad-admin')
+    program_id, operator, admin, bad_admin = (
+        digest(x) for x in (b'probe-service-id', b'probe-operator', b'probe-admin', b'bad-admin')
     )
     iid, bad_iid = digest(admin), digest(bad_admin)
-    srv = h.start(work / 'state', h.free_port(), args.kernel, args.p0, args.p1, token, operator)
+    srv = h.start(work / 'state', h.free_port(), args.kernel, args.p0, args.p1, program_id, operator)
     results = []
     try:
         def register(path, capability):
@@ -52,8 +52,8 @@ def run(args, work):
         record('malformed-import-fails', invoke(b'', bad_iid), {'kind': 'err', 'code': 4})
         record('subsequent-request-recovers', invoke(b'\x00ok'), {'kind': 'ok', 'body': b'ok'})
         d = srv.send(b'\x01\x03' + h.put_id(iid) + h.put_blob(b'\x00bad'),
-                     token=digest(b'wrong-bearer'))
-        h.rec(results, 'wrong-bearer-denied', d.get('kind') != 'ok', d)
+                     program_id=digest(b'unknown-service-id'))
+        h.rec(results, 'unknown-program-id-denied', d.get('kind') == 'http_error', d)
     finally:
         srv.stop()
     print('NESTED_CB_' + ('PASS' if all(ok for _, ok, _ in results) else 'FAIL'))

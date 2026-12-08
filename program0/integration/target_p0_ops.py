@@ -3,18 +3,19 @@
 
 Boots a compiled K4 kernel with a freshly built target-ABI Program 0 and a
 single-import guest that issues MKDIR/OPEN_DISK/WRITE/SYNC/RENAME/DELETE/
-OPEN_DIRECTORY/NEXT_ENTRY frames. Fake bearer, isolated temp dirs, no
+OPEN_DIRECTORY/NEXT_ENTRY frames. Public fixture ID, isolated temp dirs, no
 production. The seeded listing file and all guest writes live in the user
-root under K10's explicit `user/` token; operator holds only P0 staging data.
+root under K10's explicit `user/` token; operator root is empty.
 """
 from __future__ import annotations
 
-import argparse, hashlib, os, pathlib, shutil, subprocess, sys, tempfile
+import argparse, hashlib, pathlib, shutil, sys, tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from dumb_p0_http import Srv, check_sha, free_port, wait_port
+from dumb_p0_http import check_sha
+from program_id_lifecycle import Machine
 
-TOKEN = hashlib.sha256(b't2-ops5to10-fake-bearer').digest()
+PROGRAM_ID = hashlib.sha256(b't2-ops5to10-program-id').digest()
 
 
 def main() -> int:
@@ -38,32 +39,21 @@ def main() -> int:
         tempfile.mkdtemp(prefix='t2-ops5to10-'))
     work.mkdir(parents=True, exist_ok=True)
     try:
-        port = free_port()
         op, us = work / 'operator', work / 'user'
-        (op / 'security').mkdir(parents=True, exist_ok=True)
-        (op / 'programs').mkdir(parents=True, exist_ok=True)
+        op.mkdir(parents=True, exist_ok=True)
+        (us / 'p0-programs').mkdir(parents=True, exist_ok=True)
         for name in ('active', 'blob', 'ready', 'appdata'):
             (us / 'programs' / name).mkdir(parents=True, exist_ok=True)
-        (op / 'security' / 'program0.sha256').write_bytes(hashlib.sha256(TOKEN).digest())
-        (op / 'programs' / 'root.wasm').write_bytes(guest.read_bytes())
+        (us / 'p0-programs' / (PROGRAM_ID.hex() + '.wasm')).write_bytes(guest.read_bytes())
         (us / 'programs' / 'appdata' / 'p0ops').mkdir(parents=True, exist_ok=True)
         (us / 'programs' / 'appdata' / 'p0ops' / 'seed.bin').write_bytes(b'seed')
-        env = {**os.environ, 'SKRYNIA_ROOT_WASM': str(p0),
-               'SKRYNIA_OPERATOR_DIR': str(op), 'SKRYNIA_USER_DIR': str(us),
-               'SKRYNIA_BIND': f'127.0.0.1:{port}'}
-        log_path = work / 'server.log'
-        log = open(log_path, 'wb')
-        proc = subprocess.Popen([str(kernel)], env=env, stdout=log, stderr=subprocess.STDOUT)
-        wait_port(port, proc, log_path)
-        srv = Srv(work, port, TOKEN, proc, log)
-        try:
-            _decoded, status, raw = srv.send(b'p0-descriptor-ops', timeout=60)
-            ok = raw == args.want.encode()
+        machine = Machine(work, kernel.resolve(), p0.resolve())
+        with machine.running():
+            status, raw = machine.post(PROGRAM_ID + b'p0-descriptor-ops')
+            ok = status == 200 and raw == args.want.encode()
             print(args.label + '_' + ('PASS' if ok else 'FAIL'), status, raw, flush=True)
             print('RAW', raw.hex(), flush=True)
             return 0 if ok else 1
-        finally:
-            srv.stop()
     finally:
         if not args.workdir:
             shutil.rmtree(work, ignore_errors=True)

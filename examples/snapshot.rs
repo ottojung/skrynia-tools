@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 
 fn main() -> Result<()> {
     let url = std::env::var("SKRYNIA_URL")?;
-    let edge = std::env::var("SKRYNIA_EDGE_CAPABILITY")?;
+    let program_id = std::env::var("SKRYNIA_PROGRAM_ID")?;
     let read = std::env::var("SKRYNIA_READ_CAPABILITY")?;
     let write = std::env::var("SKRYNIA_WRITE_CAPABILITY")?;
     let prefix = std::env::var("SKRYNIA_SNAPSHOT_PREFIX")?;
-    let client = SkryniaClient::new(&url, &edge, &read, Some(&write))?;
+    let client = SkryniaClient::new(&url, &program_id, &read, Some(&write))?;
     let store = SnapshotStore::open(&client, &prefix)?;
     store.initialize("00000000000000000000000000000001")?;
     let genesis = store.read()?;

@@ -69,6 +69,7 @@ if (j.action === 'verify') {
     origin: 'https://admin.example.test',
     app: 'admin-v3',
     endpoint: '/_skrynia/',
+    programId: hex('6'),
     readCapFile: readCap,
     adminCapFile: adminCap,
     adminCapsFile: '',
@@ -90,6 +91,8 @@ test('install refuses a missing or invalid bundle identity and unsafe origins/en
 
 test('install refuses invalid native authority files', async t => {
   const {dir, cfg} = await fixture(t);
+  await assert.rejects(install({...cfg, programId: ''}), /program ID/);
+  await assert.rejects(install({...cfg, programId: 'z'.repeat(64)}), /program ID/);
   await writeFile(join(dir, 'bad.cap'), 'not-hex', {mode: 0o600});
   await assert.rejects(install({...cfg, readCapFile: join(dir, 'bad.cap')}), /capability/);
   await writeFile(join(dir, 'bad.json'), JSON.stringify({app: 'root-token', cap: hex('c')}), {mode: 0o600});
@@ -154,7 +157,8 @@ test('vault is scoped, roster is exact and published assets stay public-safe', a
   const vaultBytes = await readFile(join(releaseDir, 'bootstrap.vault.json'));
   const vault = await decryptVault(vaultBytes, result.password, 'browser-admin-authority');
   assert.deepEqual(Object.keys(vault), ['schema', 'native']);
-  assert.deepEqual(Object.keys(vault.native), ['endpoint', 'readCap', 'adminCap', 'adminCaps']);
+  assert.deepEqual(Object.keys(vault.native), ['endpoint', 'programId', 'readCap', 'adminCap', 'adminCaps']);
+  assert.equal(vault.native.programId, hex('6'));
   assert.equal(vault.native.readCap, hex('a'));
   assert.equal(vault.native.endpoint, 'https://admin.example.test/_skrynia/');
   const raw = JSON.stringify(vault).toLowerCase();
@@ -235,7 +239,7 @@ test('deploy.sh executes with verified SHA256SUMS anchor and exports bundle iden
   // covers exactly those files. The out-of-band anchor is the SHA256SUMS digest.
   const deploySrc = await readFile(new URL('../deploy.sh', import.meta.url));
   await writeFile(join(bdir, 'deploy.sh'), deploySrc, {mode: 0o700});
-  await writeFile(join(bdir, 'install.mjs'), "process.stdout.write(JSON.stringify({bundleId:process.env.SKRYNIA_BOOTSTRAP_BUNDLE_ID||''})+'\\n');\n", {mode: 0o600});
+  await writeFile(join(bdir, 'install.mjs'), "process.stdout.write(JSON.stringify({bundleId:process.env.SKRYNIA_BOOTSTRAP_BUNDLE_ID||'',programId:process.env.SKRYNIA_NATIVE_PROGRAM_ID||''})+'\\n');\n", {mode: 0o600});
   const sums = `${sha(deploySrc)}  deploy.sh\n${sha(await readFile(join(bdir, 'install.mjs')))}  install.mjs\n`;
   await writeFile(join(bdir, 'SHA256SUMS'), sums, {mode: 0o600});
   const anchor = sha(Buffer.from(sums));
@@ -249,6 +253,7 @@ test('deploy.sh executes with verified SHA256SUMS anchor and exports bundle iden
     SKRYNIA_BOOTSTRAP_SOURCE_SHA256: anchor,
     SKRYNIA_ARTIFACT_ROOT: root, SKRYNIA_NGINX_ROOT: nginx, SKRYNIA_PUBLICATION_MAILBOX: mailbox,
     SKRYNIA_ORIGIN_URL: 'https://admin.example.test',
+    SKRYNIA_NATIVE_PROGRAM_ID: hex('6'),
     SKRYNIA_NATIVE_READ_CAP_FILE: join(dir, 'read.cap'), SKRYNIA_NATIVE_ADMIN_CAP_FILE: join(dir, 'admin.cap'),
     SKRYNIA_PUBLISH_HELPER: join(dir, 'pub.sh'), SKRYNIA_VERIFY_HELPER: join(dir, 'ver.sh'),
   };
@@ -256,6 +261,7 @@ test('deploy.sh executes with verified SHA256SUMS anchor and exports bundle iden
   assert.equal(cp.status, 0, cp.stderr || cp.stdout);
   const out = JSON.parse(cp.stdout.trim());
   assert.equal(out.bundleId, anchor);
+  assert.equal(out.programId, hex('6'));
 });
 
 test('sha256sum -c detects a byte mutation of a published JS asset', async t => {

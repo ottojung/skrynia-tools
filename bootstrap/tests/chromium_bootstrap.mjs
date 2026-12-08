@@ -44,6 +44,7 @@ if (j.action === 'verify') {
     bundleId, artifactRoot: root, nginxRoot, mailbox,
     origin: 'https://admin.example.test',
     app: 'admin-v3', endpoint: '/_skrynia/',
+    programId: '6'.repeat(64),
     readCapFile: join(dir, 'r.cap'), adminCapFile: join(dir, 'a.cap'),
     adminCapsFile: '', publishHelper: helper, verifyHelper: helper,
   };
@@ -112,6 +113,7 @@ if (j.action === 'verify') {
     unlockGone: !document.getElementById('unlock-panel'),
     url: globalThis.location.href,
   }));
+  assert.equal(afterGood.session.programId, '6'.repeat(64));
   assert.equal(afterGood.session.readCap, 'a'.repeat(64));
   assert.equal(afterGood.session.adminCap, 'b'.repeat(64));
   assert.equal(afterGood.session.endpoint, 'https://admin.example.test/_skrynia/');

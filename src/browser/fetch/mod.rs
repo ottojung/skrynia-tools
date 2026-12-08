@@ -7,13 +7,18 @@ mod bytes;
 
 impl BrowserClient {
     pub(super) async fn post(&self, frame: Vec<u8>) -> Result<Vec<u8>, JsValue> {
+        let frame = self.program_id.frame(&frame).map_err(super::error)?;
+        if frame.len() > native::MAX_FRAME {
+            return Err(JsValue::from_str(
+                "request exceeds frame limit including program ID",
+            ));
+        }
         let init = RequestInit::new();
         init.set_method("POST");
         init.set_redirect(RequestRedirect::Error);
         init.set_cache(RequestCache::NoStore);
         init.set_body(&js_sys::Uint8Array::from(frame.as_slice()).into());
         let request = Request::new_with_str_and_init(self.endpoint.as_str(), &init)?;
-        request.headers().set(native::EDGE_HEADER, &self.edge)?;
         request
             .headers()
             .set("Content-Type", "application/octet-stream")?;

@@ -1,5 +1,12 @@
 # Skrynia v3 native web administration (front-end)
 
+**Target transport:** Public Program 0 invocation is the 32-byte routing ID
+followed by the ordinary native service's payload. The session includes the
+hexadecimal program ID, which is not a credential. Existing gateway-based
+integration instructions below describe the withdrawn migration baseline,
+not the release target.
+
+
 Independent, static browser administration front-end for Skrynia v3. It is
 hosted as ordinary read-only static assets on a trusted origin such as
 `https://tools.a.vau.place` (static-host infrastructure is tracked separately;
@@ -59,7 +66,7 @@ this directory contains only the app).
 
 `native_bootstrap.js` (loaded before `main.js`) installs
 `window.__skryniaV3AdminCapabilities` from operator-provisioned runtime session
-authority `window.__skryniaNativeSession = {endpoint, readCap, adminCap}`. With
+authority `window.__skryniaNativeSession = {endpoint, programId, readCap, adminCap}`. With
 no such session the shipped UI keeps its fail-closed default. The authority is
 never stored in a static bundle, URL, release manifest or log; the trusted
 static origin's reverse proxy adds the gateway edge capability server-side.

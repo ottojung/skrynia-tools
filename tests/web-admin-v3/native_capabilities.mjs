@@ -143,7 +143,9 @@ function fakeService() {
     throw Error('unexpected opcode ' + op);
   };
   const fetchImpl = async (_url, init) => {
-    const body = handler(init.body);
+    const frame = Buffer.from(init.body);
+    assert.deepEqual(frame.subarray(0, 32), Buffer.alloc(32, 0x61));
+    const body = handler(frame.subarray(32));
     return {status: 200, arrayBuffer: async () =>
       body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength)};
   };
@@ -177,6 +179,7 @@ const app = iid.toString('hex');
 }
 const caps = createNativeCapabilities({
   endpoint: 'http://127.0.0.1:1/_skrynia/',
+    programId: '61'.repeat(32),
   readCap: app,
   adminCap: admin.toString('hex'),
 }, svc.fetchImpl);

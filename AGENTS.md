@@ -31,9 +31,12 @@ Volodyslav convention for GitHub discussion posts: light metaphor or humor where
 
 ## Public interface
 
-Skrynia Tools exposes **no CLI executable, command parser, or
-command-line administration interface**. Native web administration
-(`web-admin-v3/`) is served as static assets and uses opaque binary POST.
-Program 0 follows the current program-dispatch intent; the fixed-guest token
-gate and mandatory specialized gateway are withdrawn. Do not
-reintroduce a CLI, a v2 `/store` facade, or HTTP-based deployment actions.
+Skrynia Tools supplies a CLI and static web administration client for the
+shared grant-based interface implemented in Skrynia Apps. Both use the
+same publicly invocable ordinary WASM programs and protocol as other apps.
+Authority comes from the supplied root/grant credential, not the client.
+Do not introduce a special administration backend, users/accounts, or
+operations beyond the specification. The generic Program 0 dispatcher
+and kernel remain policy-free. See the [CLI intent](docs/intent-records/cli.md)
+and [web administration intent](docs/intent-records/web-administration.md).
+The legacy HTTP deployment facade remains unnecessary.

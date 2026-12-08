@@ -10,6 +10,7 @@ try {
   await init();
   const read = "544e62cee8033709e389e5b2755343d0d0fa8c4850215cfb6331717e80d1aea3";
   const write = "2a".repeat(32);
+  const programId = "61".repeat(32);
   for (const url of [
     `http://acc:secret@${location.host}/`,
     `http://acc@${location.host}/`,
@@ -18,11 +19,21 @@ try {
     "javascript:alert(1)"
   ]) {
     let rejected = false;
-    try { new BrowserClient(url, "test-edge", read, write); }
+    try { new BrowserClient(url, programId, read, write); }
     catch (_) { rejected = true; }
     check(rejected, "reject unsafe base URL: " + url);
   }
-  const client = new BrowserClient(location.origin + "/_skrynia/", "test-edge", read, write);
+  const client = new BrowserClient(location.origin + "/_skrynia/", programId, read, write);
+  for (const invalid of ["", "ab", "zz".repeat(32), "61".repeat(33)]) {
+    let rejected = false;
+    try { new BrowserClient(location.origin + "/_skrynia/", invalid, read, write); }
+    catch (_) { rejected = true; }
+    check(rejected, "invalid ID must be rejected");
+  }
+  const wrong = new BrowserClient(location.origin + "/_skrynia/", "62".repeat(32), read, write);
+  let wrongAccepted = false;
+  try { await wrong.get("test.object"); wrongAccepted = true; } catch (_) {}
+  check(!wrongAccepted, "unknown ID cannot route to the service");
   const input = new TextEncoder().encode("hello wasm");
   check(await client.get("test.object") === undefined, "missing read");
   let partialAccepted = false;
@@ -39,7 +50,7 @@ try {
   check(new TextDecoder().decode(old) === "hello wasm", "public bytes");
   check(!(await client.replace("test.object", input, "0".repeat(64))), "CAS mismatch");
   check(await client.replace("test.object", input, sha256Hex(old)), "CAS success");
-  const reader = new BrowserClient(location.origin + "/_skrynia/", "test-edge", read);
+  const reader = new BrowserClient(location.origin + "/_skrynia/", programId, read);
   check(new TextDecoder().decode(await reader.get("test.object")) === "hello wasm", "read-only authority");
   let denied = false;
   try { await reader.create("test.unauthorized", input); } catch (_) { denied = true; }

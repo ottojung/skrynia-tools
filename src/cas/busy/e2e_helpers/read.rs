@@ -34,5 +34,13 @@ pub(super) fn read_req(s: &mut TcpStream, i: usize) -> anyhow::Result<Vec<u8>> {
         anyhow::ensure!(nread != 0, "unexpected eof reading body {i}");
         buf.extend_from_slice(&tmp[..nread]);
     }
-    Ok(buf[head_end..head_end + clen].to_vec())
+    let frame = &buf[head_end..head_end + clen];
+    anyhow::ensure!(frame.starts_with(&[0x61; 32]), "wrong program ID");
+    anyhow::ensure!(
+        !head.lines().any(|line| line
+            .to_ascii_lowercase()
+            .starts_with("x-skrynia-edge-capability:")),
+        "obsolete edge header"
+    );
+    Ok(frame[32..].to_vec())
 }

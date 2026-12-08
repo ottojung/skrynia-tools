@@ -21,5 +21,5 @@ pub(super) fn caps() -> (String, String) {
     (hex::encode(Sha256::digest(w)), hex::encode(w))
 }
 pub(super) fn client(url: &str, rc: &str, wc: &str) -> anyhow::Result<SkryniaClient> {
-    SkryniaClient::new(url, "edgecap123456789012345678901234", rc, Some(wc))
+    SkryniaClient::new(url, &"61".repeat(32), rc, Some(wc))
 }

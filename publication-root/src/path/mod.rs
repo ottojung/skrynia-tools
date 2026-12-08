@@ -3,18 +3,7 @@ pub fn mailbox_dir() -> &'static [u8] {
     b"user/publication-requests"
 }
 const HEX: &[u8; 16] = b"0123456789abcdef";
-// Under the K10 explicit-root convention the private roots are qualified by
-// their `operator/` and `user/` tokens. The unqualified names are retained so
-// legacy callers cannot smuggle a private root past this boundary either.
-const PRIVATE: [&[u8]; 7] = [
-    b"security",
-    b"programs",
-    b"publication-requests",
-    b"operator",
-    b"user",
-    b"private",
-    b"tokens",
-];
+mod private;
 
 pub fn mailbox(ticket: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(DIR.len() + 8);
@@ -48,7 +37,7 @@ pub fn valid(path: &[u8]) -> bool {
         if part.is_empty() || part == "." || part == ".." {
             return false;
         }
-        if first && PRIVATE.contains(&part.as_bytes()) {
+        if first && private::is_private(part.as_bytes()) {
             return false;
         }
         first = false;

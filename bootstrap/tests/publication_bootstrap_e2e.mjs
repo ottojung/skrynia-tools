@@ -134,7 +134,7 @@ async function main() {
     for (const d of [mailbox, source, nginxRoot]) await chmod(d, 0o700);
     await mkdir(join(operator, 'security'), {recursive: true});
     const pubToken = randomBytes(32);
-    await writeFile(join(operator, 'security', 'program0.sha256'), Buffer.from(sha256hex(pubToken), 'hex'));
+    await writeFile(join(operator, 'security', 'publication-root.sha256'), Buffer.from(sha256hex(pubToken), 'hex'));
     const tokenFile = join(tmp, 'pub-token.hex');
     await writeFile(tokenFile, pubToken.toString('hex'), {mode: 0o600});
     await chmod(tokenFile, 0o600);

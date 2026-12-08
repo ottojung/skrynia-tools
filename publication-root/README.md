@@ -1,48 +1,31 @@
 # Publication root program
 
 A dedicated, generic root WASM for the operator-defined `publish` and
-`unpublish` syscalls. In the kernel sense this program **is** the operator-supplied
-root program ("Program 0" is the kernel's name for the single root it boots): the
-kernel links `syscall.*` imports only into that root. It is a *different
-deployment* from the optional generic token-checking proxy example in this
-repository, which is an ordinary root that imports no syscalls and only relays a
-private 256-bit token. Both are operator-chosen roots, never evaluated children;
-children are never given publication authority.
+`unpublish` syscalls. Only the operator-supplied root imports `syscall.*`.
+This publication instance is independent of the public program-ID dispatcher.
+It has its own operator disk, private publication credential and separate user
+mailbox; the source artifact disk and nginx publication root are disjoint.
+It never exposes ordinary application invocation or management operations.
 
-## Relation to the token-proxy service
+The dispatcher imports no publication syscalls. Evaluated children cannot
+import these root-only syscalls. Keep the publication endpoint private and
+bind it independently of the public native endpoint. Publication is
+synchronous: no queue, late effect or fake result.
 
-Only one root WASM is active per kernel instance. A publication deployment boots
-this root; a pure HTTP-relay deployment may boot the generic token proxy instead.
-The two are not composed inside an evaluated child. If one deployment needs both
-behaviours, the operator must build a single qualified root WASM containing the
-approved code and qualify it as a new artifact.
-
-Storage is separated by deployment. The ordinary token proxy delegates its whole
-user root to its trusted persistent service. This publication root instead boots
-with its **own** kernel user root and mailbox: it writes bounded ticket files
-under `publication-requests/` on that root, and the provider mounts only that
-directory read-only. The source artifact disk is a **different** read-only root;
-the provider enforces disjoint requests/source/nginx roots in both directions at
-startup so a relative path cannot expose the mailbox. The generic proxy never
-imports publication syscalls and does not run in a publication deployment.
-Evaluated children receive only their delegated scoped filesystem authority, and
-the kernel instance has no mailbox authority outside this root.
-
-## Why a separate root
-
-The kernel links `syscall.*` imports only into Program 0 and rejects them in
-evaluated children. During a mediated callback the kernel replaces the root's
-filesystem authority with the child's delegated scope, so a callback cannot
-safely own a private mailbox. This program therefore runs as the root for the
-publication lifecycle and performs the whole operation synchronously in its
-main entry point. There is no queue, no late effect and no fake result.
+Provision the binary SHA-256 digest of a fresh 32-byte **publication**
+credential at `security/publication-root.sha256` inside the publication
+instance's configured operator root. Never reuse a management credential.
+The old `security/program0.sha256` filename is not read: it belonged to an
+earlier naming convention. Replace the private publication verifier while
+the publication instance is stopped and update its publication client secret
+before starting the new root. Public Program 0 requires no credential.
 
 ## Request and response
 
 Request body to `POST /`:
 
 ```text
-[version=0x01][32-byte operator token][op: 1 publish | 2 unpublish][u32 LE path length][exact UTF-8 path bytes]
+[version=0x01][32-byte publication credential][op: 1 publish | 2 unpublish][u32 LE path length][exact UTF-8 path bytes]
 ```
 
 Response body is one little-endian i32:
@@ -77,7 +60,7 @@ newline, carriage return, backslash, absolute path, empty/`.`/`..` segments) and
 rejects private roots. Under the qualified-path convention that includes both
 root tokens (`operator/...` and `user/...`, so `user/publication-requests/...`
 and `operator/security/...` are never published), plus the unqualified legacy
-names (`security`, `programs`, `publication-requests`, `operator`, `private`,
+names (`security`, `programs`, `p0-programs`, `publication-requests`, `operator`, `private`,
 `tokens`). Rejection happens before a ticket is written or the provider is
 invoked. App names, release identity, manifest hashes and activation policy
 remain application/deployment concerns; this program never encodes them.

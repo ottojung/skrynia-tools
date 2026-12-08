@@ -299,7 +299,7 @@ def main() -> int:
         os.makedirs(directory, exist_ok=True)
     token = hashlib.sha256(b"real-wasm-publication-test-token").digest()
     os.makedirs(os.path.join(operator, "security"), exist_ok=True)
-    pathlib.Path(operator, "security", "program0.sha256").write_bytes(hashlib.sha256(token).digest())
+    pathlib.Path(operator, "security", "publication-root.sha256").write_bytes(hashlib.sha256(token).digest())
 
     rel = seed_private(source, RELEASE, b"REAL WASM PUBLICATION BYTES")
     old_rel = seed_private(source, OLD_RELEASE, b"OLD RELEASE BYTES")
@@ -360,7 +360,8 @@ def main() -> int:
         # Private roots are qualified by the K10 `operator/` and `user/`
         # tokens; the unqualified legacy names are kept so no spelling of a
         # private root can reach the mailbox or the provider.
-        bad = [b"security/program0.sha256", b"programs/root.wasm", b"publication-requests/00000001",
+        bad = [b"security/program0.sha256", b"security/publication-root.sha256",
+               b"p0-programs/example.wasm", b"user/p0-programs/example.wasm", b"programs/root.wasm", b"publication-requests/00000001",
                b"apps/../../etc/passwd", b"/apps/qual/x", b"apps/qual/\0x",
                b"user/publication-requests/00000001", b"user/security/program0.sha256",
                b"user/programs/operator.cap", b"user/private/key", b"user/tokens/issuer",

@@ -18,10 +18,10 @@ an unrelated executable.
 
 ## Separate management program
 
-The operator bootstraps a management program with sufficient authority
-to change the persistent program registry. It is invoked through the
-same public interface as other programs. Its own protocol controls
-authorization for creating, replacing and deleting programs.
+The operator bootstraps a management program that follows the common
+program repository protocol. It is invoked through the same public
+interface as other programs. Its own protocol restricts management
+operations to trusted users.
 
 Proposed management operations, not Program 0 request opcodes:
 
@@ -29,14 +29,23 @@ Proposed management operations, not Program 0 request opcodes:
 - modify(id, code) -> success or error;
 - delete(id) -> success or error.
 
-Only the management program (and initial trusted operator provisioning)
-may mutate the program repository and relevant registry metadata. Its ID
-need not be secret. Public invocation does not grant management authority.
-The management program must authorize mutations before performing them.
-Ordinary guests must not acquire registry-write authority via the
-callback or shared RAM access. The bootstrap, exact authorization policy,
-and generic capability-delegation representation are open design choices.
-No privileged program ID is recognized by the kernel.
+Program 0 specifies the disk repository layout, shared RAM cache layout
+and synchronization rules. The management program uses these rules and
+ordinary machine operations to perform mutations. No privileged program
+ID, registry-specific access check or management opcode is required in
+Program 0 or the kernel.
+
+Installed code is trusted to follow the protocol, including when it has
+unrestricted access to RAM or disk. The management program must restrict
+installation and mutations to trusted users. Other programs define their
+own caller-facing authority; they must not inadvertently expose unsafe
+operations. Program IDs are not credentials. The bootstrap and the
+management program's own authentication policy are open design choices.
+
+This is not isolation against malicious installed code: a program with
+unrestricted machine access can deliberately bypass the shared protocol.
+The design relies on trusted installed software and on each program
+correctly controlling the operations it exposes.
 
 Use cryptographically secure randomness and collision-safe durable
 publication. Never intentionally reuse a deleted ID or silently replay a
@@ -61,8 +70,8 @@ protocol: proposed per-ID serialization and versioned immutable snapshots
 prevent later invocations from observing stale or deleted code. A late
 cache fill must not resurrect old code. Already admitted invocations may
 finish using their selected snapshot (proposed semantics). Eviction must
-not corrupt a concurrent copy. Ordinary guests must not mutate registry
-or cache metadata. Cache sizing, synchronization and replacement are
+not corrupt a concurrent copy. All cooperating writers must follow the
+same protocol. Cache sizing, synchronization and replacement are
 implementation choices. The existing byte CAS, RAM and disk primitives
 suffice; no new kernel primitive is required.
 
@@ -71,7 +80,9 @@ suffice; no new kernel primitive is required.
 Invoke multiple distinct guests by ID, verify opaque input/output,
 restart with empty RAM, exercise hits/misses and mutation invalidation,
 race fill/modify/delete and invoke/delete, reject unauthorized management
-mutations, prove ordinary guests cannot mutate the registry or cache,
-test malformed IDs and collisions. The management program is invocable
-without ID secrecy, but invocation alone never authorizes a mutation.
+requests, test malformed IDs and collisions, and verify that independently
+implemented cooperating programs use the same storage/cache protocol.
+Do not claim isolation from malicious code with unrestricted RAM/disk
+access. The management program is invocable without ID secrecy, but
+invocation alone never authorizes a management mutation.
 Program 0 must never parse transport metadata or authentication tokens.

@@ -20,10 +20,24 @@ to invoke a program is distinct from the authority to manage programs.
 The management authorization mechanism is not a Program 0 authentication
 protocol.
 
-Program 0 caches programs in shared RAM. Disk remains the persistent
-source of program bytes; RAM caching must not change lifecycle semantics.
-Exact API framing, management authority delegation, replacement semantics
-and cache algorithms are design choices, not additional owner intent.
+Program 0 defines a common userland protocol describing where and how
+programs are stored on disk and cached in shared RAM. The management
+program follows this protocol using ordinary machine operations; it
+does not require a privileged Program 0 operation or a special program ID.
+Disk remains the persistent source of program bytes; RAM caching must not
+change lifecycle semantics.
+
+Programs installed through management are trusted software. Access to
+management is restricted to trusted users who may install such software.
+Programs may have unrestricted access to RAM or disk if their interfaces
+and implementation require it. Each program is responsible for deciding
+what operations it exposes to its callers. Program 0 need not isolate
+trusted programs from each other or enforce registry-specific privileges.
+The registry protocol is cooperative, not an access-control boundary.
+
+Exact API framing, management authentication, storage layout, replacement
+semantics and cache algorithms are design choices, not additional owner
+intent.
 
 Program 0 is a proxy, not an application service. Do not change the generic
 kernel ABI to implement this design. Downstream designs belong here, not in

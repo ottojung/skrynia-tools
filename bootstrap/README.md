@@ -110,7 +110,7 @@ immutable-bundle bootstrap described above.
 ```
 
 The shipped helper is `bootstrap/native-publish.mjs`: it reuses the native
-publication-root wire semantics (token-authenticated `POST /` with op 1,
+publication-root wire semantics (independently credentialed `POST /` with op 1,
 u32 path length, exact UTF-8 rel path, bounded 4-byte reply) against the
 operator's already-running compiled kernel/publication root and reference
 provider (`SKRYNIA_PUBLICATION_URL`, `SKRYNIA_PUBLICATION_TOKEN_FILE`). It
@@ -124,7 +124,7 @@ On definitive publish+verify failure, it unpublishes through the same native op
 2 before reporting failure. On unknown publish outcome or ambiguous verify, it
 **does not** blindly unpublish; it fails closed and requires operator
 reconciliation. Helper stderr is withheld from installer errors because an
-operator token must never reach logs. Private capability files remain 0600 and
+publication credential must never reach logs. Private capability files remain 0600 and
 are never published; published static assets are 0644.
 
 The stable entry remains `${origin}/apps/admin-v3/unlock.html`; the immutable
@@ -139,7 +139,7 @@ The installer generates a 32-byte random password (base64url, 43 characters).
 It encrypts a vault with `web-admin-v3/crypto.js` (PBKDF2-SHA256, AES-256-GCM,
 310000 rounds, context `browser-admin-authority`). Vault contents are
 whitelist-only: `schema`, `endpoint`, `programId`, `readCap`, `adminCap`, `adminCaps`.
-No publication/operator/sender or other server-only credential, legacy grant,
+No publication/management/operator/sender or other server-only credential, legacy grant,
 or plaintext secret is ever placed in the vault, any public asset, URL, log or
 manifest. The encrypted vault is published as ciphertext and is served
 publicly; only the unlock page decrypts it in the browser after the operator

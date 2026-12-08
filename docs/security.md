@@ -57,7 +57,7 @@ The publication root authenticates its publication credential against
 `operator/security/publication-root.sha256`, accepts a bounded UTF-8 relative
 path, rejects absolute/traversal/NUL/newline/backslash paths, empty or `.`/`..`
 segments, oversize input and private roots (`security`, `programs`, `p0-programs`,
-`publication-requests`, `operator`, `private`, `tokens`). Tickets come from
+`publication-requests`, `operator`, `user`, `private`, `tokens`). Tickets come from
 secure randomness with create-only open and bounded retries, so concurrent
 requests cannot overwrite an existing ticket file while it exists. A random u32
 is collision-protected only by the currently existing file, not by a global

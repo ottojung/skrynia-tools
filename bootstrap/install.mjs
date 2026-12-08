@@ -208,7 +208,7 @@ async function runHelper(bin, payload) {
   const cp = spawnSync(bin, [], {input: JSON.stringify(payload), encoding: 'utf8',
     timeout: 300000, stdio: ['pipe', 'pipe', 'pipe']});
   if (cp.error || cp.status !== 0) {
-    // Never forward helper stderr: it may contain operator token material.
+    // Never forward helper stderr: it may contain private publication credential material.
     throw Error(`publication helper ${bin} failed (exit ${cp.status ?? 'signal'}; stderr withheld)`);
   }
   let parsed;
@@ -321,7 +321,9 @@ export async function install(cfg = requireInput()) {
     let rollback = 'unpublish completed';
     try {
       const undone = await runHelper(cfg.publishHelper, {...payload, action: 'unpublish'});
-      if (undone.action !== 'unpublish') throw Error('unpublish helper result malformed');
+      if (undone.action !== 'unpublish' || undone.release !== release) {
+        throw Error('unpublish helper result malformed');
+      }
     } catch {
       rollback = 'UNPUBLISH FAILED: public state uncertain; operator must reconcile';
     }

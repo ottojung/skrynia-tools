@@ -49,6 +49,10 @@ for await (const chunk of process.stdin) raw += chunk.toString('utf8');
 const j = JSON.parse(raw);
 await appendFile(${JSON.stringify(actionsFile)}, j.action + '\\n');
 if (j.action === 'publish' && process.env.FAIL_PUBLISH === '1') process.exit(3);
+if (j.action === 'unpublish' && process.env.WRONG_UNPUBLISH_RELEASE === '1') {
+  process.stdout.write(JSON.stringify({ok:true, release:'e'.repeat(64), action:'unpublish'}) + '\\n');
+  process.exit(0);
+}
 if (j.action === 'verify') {
   if (process.env.FAIL_VERIFY === '1') {
     process.stdout.write(JSON.stringify({ok: true, release: j.release, origin: j.origin, files: []}) + '\\n');
@@ -190,6 +194,17 @@ test('failed served-byte verification unpublishes and prints no authority', asyn
   await assert.rejects(install({...cfg, verifyHelper: verifyShell}), /served-file roster mismatch.*unpublish completed/);
   const actions = await readFile(join(dir, 'helper-actions.log'), 'utf8');
   assert.match(actions, /^publish\nverify\nunpublish\n$/, 'publish/verify/unpublish order');
+});
+
+test('wrong release in unpublish acknowledgment remains uncertain', async t => {
+  const {cfg, dir, root} = await fixture(t);
+  const wrapper = join(dir, 'wrong-rollback.sh');
+  await writeFile(wrapper, `#!/bin/sh\nexport FAIL_VERIFY=1 WRONG_UNPUBLISH_RELEASE=1\nexec node '${join(dir, 'helper.mjs')}'\n`);
+  await chmod(wrapper, 0o700);
+  await assert.rejects(install({...cfg, publishHelper:wrapper, verifyHelper:wrapper}),
+    /UNPUBLISH FAILED: public state uncertain/);
+  assert.equal(await readFile(join(dir,'helper-actions.log'),'utf8'), 'publish\nverify\nunpublish\n');
+  assert.ok(!(await readdir(join(root,'apps','admin-v3'))).some(n=>n.startsWith('password.')));
 });
 
 test('unknown publish outcome fails closed without unpublish or recovery file', async t => {

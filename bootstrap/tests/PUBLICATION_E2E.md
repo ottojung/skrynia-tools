@@ -10,8 +10,9 @@ For a local replay, provide:
   and `provider`, with their expected SHA-256 hashes in
   `SKRYNIA_KIT_KERNEL_SHA256`, `SKRYNIA_KIT_PUBLICATION_ROOT_SHA256` and
   `SKRYNIA_KIT_PROVIDER_SHA256`.
-- The five ordinary-stack artifact paths and expected hashes documented in
-  the workflow (kernel, P0, P1, echo guest and trusted edge).
+- The four ordinary-stack artifact paths and expected hashes documented in
+  the workflow (kernel, P0, ordinary P1 and echo guest). The test routes
+  by public program ID directly to the generic kernel; no gateway credential.
 - `NGINX_BIN`, `CHROMIUM_BIN` and `SKRYNIA_PLAYWRIGHT_MODULE`: explicit paths
   to the local nginx executable, Chromium executable and Playwright module.
 

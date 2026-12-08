@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  SKRYNIA_KERNEL_HEAD: 639d0e96b3e1d871d8f15ce434cf91d9e447c2b8
+  SKRYNIA_KERNEL_HEAD: 2afa7c6a3a450fd8ed510de2ca85e1b5a2b0eb2b
 jobs:
   native-components:
     runs-on: ubuntu-latest
@@ -44,10 +44,11 @@ jobs:
           workspaces: |
             . -> target
             upstream-skrynia -> target
-            v3-trusted-edge-gateway -> target
       - name: Build generic kernel
         working-directory: upstream-skrynia
         run: cargo build --locked --release -p libskrynia --bin skrynia-server
+      - name: Exact deployment kit verifier regressions
+        run: python3 tests/v3_proxy/test_verify_kit.py
       - name: Verify ABI 3.1 identity in the pinned kernel
         run: python3 tests/v3_proxy/check_kernel_abi.py --kernel-source upstream-skrynia --kernel-bin "$PWD/upstream-skrynia/target/release/skrynia-server"
       - name: Kernel generic eval and callback regressions
@@ -61,7 +62,7 @@ jobs:
         env:
           RUSTFLAGS: "-C link-arg=--export-table -C opt-level=z -C strip=symbols"
         run: |
-          cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-program0
+          cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-program0 -p skrynia-program-management
           cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-native-service --features cb-guest
       - name: Check guest import surface and arena fit
         run: |
@@ -159,16 +160,17 @@ jobs:
           sha256sum "$SKRYNIA_V3_SERVER_BIN" "$SKRYNIA_V3_PROGRAM0_WASM" "$SKRYNIA_V3_NATIVE_SERVICE_WASM"
           export FC_ARTIFACTS="$RUNNER_TEMP/skrynia-fullchain-artifacts"
           mkdir "$FC_ARTIFACTS"
-          cargo +1.93.0 test --manifest-path v3-trusted-edge-gateway/Cargo.toml --locked --test compiled_service -- --test-threads=1
+          rustc +1.93.0 --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols tests/web-admin-v3/real_native_e2e/fixtures/p2_echo.rs -o "$FC_ARTIFACTS/echo.wasm"
           install -m 700 "$SKRYNIA_V3_SERVER_BIN" "$FC_ARTIFACTS/kernel"
-          install -m 700 v3-trusted-edge-gateway/target/debug/skrynia-v3-trusted-edge-gateway "$FC_ARTIFACTS/edge"
           cp "$SKRYNIA_V3_PROGRAM0_WASM" "$FC_ARTIFACTS/root.wasm"
           cp "$SKRYNIA_V3_NATIVE_SERVICE_WASM" "$FC_ARTIFACTS/service.wasm"
           cp "$PWD/target/wasm32-unknown-unknown/release/theorem_lab_feedback_p2.wasm" "$FC_ARTIFACTS/theorem_lab_feedback_p2.wasm"
-          # fullchain-integration validates SHA256SUMS as an exact 5-entry roster.
-          # Keep it to those 5; publish P2 digest separately for downstream reuse.
-          (cd "$FC_ARTIFACTS"; sha256sum kernel root.wasm service.wasm edge echo.wasm > SHA256SUMS)
+          cp "$PWD/target/wasm32-unknown-unknown/release/skrynia_program_management.wasm" "$FC_ARTIFACTS/management.wasm"
+          # fullchain-integration validates SHA256SUMS as an exact 4-entry roster.
+          # Keep it to those 4; publish the P2 and management digests separately.
+          (cd "$FC_ARTIFACTS"; sha256sum kernel root.wasm service.wasm echo.wasm > SHA256SUMS)
           (cd "$FC_ARTIFACTS"; sha256sum theorem_lab_feedback_p2.wasm > SHA256SUMS.p2)
+          (cd "$FC_ARTIFACTS"; sha256sum management.wasm > SHA256SUMS.management)
           {
             echo "tools_head=$(git rev-parse HEAD)"
             echo "kernel_head=$(git -C upstream-skrynia rev-parse HEAD)"
@@ -176,45 +178,27 @@ jobs:
             echo "sha256_kernel=$(sha256sum "$SKRYNIA_V3_SERVER_BIN" | cut -d' ' -f1)"
             echo "sha256_p0=$(sha256sum "$SKRYNIA_V3_PROGRAM0_WASM" | cut -d' ' -f1)"
             echo "sha256_p1=$(sha256sum "$SKRYNIA_V3_NATIVE_SERVICE_WASM" | cut -d' ' -f1)"
-            echo "sha256_edge=$(sha256sum v3-trusted-edge-gateway/target/debug/skrynia-v3-trusted-edge-gateway | cut -d' ' -f1)"
             echo "sha256_echo=$(sha256sum "$FC_ARTIFACTS/echo.wasm" | cut -d' ' -f1)"
             echo "sha256_p2=$(sha256sum "$FC_ARTIFACTS/theorem_lab_feedback_p2.wasm" | cut -d' ' -f1)"
+            echo "sha256_management=$(sha256sum "$FC_ARTIFACTS/management.wasm" | cut -d' ' -f1)"
           } > "$FC_ARTIFACTS/COMMIT_MANIFEST.txt"
           python3 tests/v3_proxy/verify_kit.py --kit "$FC_ARTIFACTS" --tools-head "$(git rev-parse HEAD)" --kernel-head "$SKRYNIA_KERNEL_HEAD"
+      - name: Test the exact packaged management guest against the packaged dispatcher
+        run: |
+          set -eu
+          A="$RUNNER_TEMP/skrynia-fullchain-artifacts"
+          for fixture in echo_guest marker_guest; do
+            rustc +1.93.0 --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols "program0/integration/guests/${fixture}.rs" -o "$RUNNER_TEMP/${fixture}.wasm"
+          done
+          python3 program0/integration/program_id_lifecycle.py \
+            --kernel "$A/kernel" --p0 "$A/root.wasm" --management "$A/management.wasm" \
+            --echo "$RUNNER_TEMP/echo_guest.wasm" --marker "$RUNNER_TEMP/marker_guest.wasm"
       - name: Upload exact compiled stack (reuse by downstream CI)
         uses: actions/upload-artifact@v4
         with:
           name: exact-compiled-stack
           path: ${{ runner.temp }}/skrynia-fullchain-artifacts/
           if-no-files-found: error
-
-  trusted-edge-tests:
-    needs: [compiled-stack]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with:
-          name: exact-compiled-stack
-          path: ${{ runner.temp }}/exact-stack
-      - name: Verify source and artifact pins
-        run: |
-          A="$RUNNER_TEMP/exact-stack"
-          python3 tests/v3_proxy/verify_kit.py --kit "$A" --tools-head "$(git rev-parse HEAD)" --kernel-head "$SKRYNIA_KERNEL_HEAD"
-          chmod 700 "$A/kernel" "$A/edge"
-      - uses: dtolnay/rust-toolchain@1.93.0
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: v3-trusted-edge-gateway -> target
-      - name: Real trusted-edge streaming and liveness
-        run: |
-          A="$RUNNER_TEMP/exact-stack"
-          export SKRYNIA_REQUIRE_KIT=1
-          export SKRYNIA_V3_SERVER_BIN="$A/kernel"
-          export SKRYNIA_V3_PROGRAM0_WASM="$A/root.wasm"
-          export SKRYNIA_V3_NATIVE_SERVICE_WASM="$A/service.wasm"
-          cargo +1.93.0 test --manifest-path v3-trusted-edge-gateway/Cargo.toml --locked --tests -- --test-threads=1
 
   fullchain:
     needs: [compiled-stack]
@@ -230,7 +214,7 @@ jobs:
         run: |
           A="$RUNNER_TEMP/exact-stack"
           python3 tests/v3_proxy/verify_kit.py --kit "$A" --tools-head "$(git rev-parse HEAD)" --kernel-head "$SKRYNIA_KERNEL_HEAD"
-          chmod 700 "$A/kernel" "$A/edge"
+          chmod 700 "$A/kernel"
       - uses: dtolnay/rust-toolchain@1.93.0
       - uses: Swatinem/rust-cache@v2
         with:
@@ -262,7 +246,7 @@ jobs:
         run: |
           A="$RUNNER_TEMP/exact-stack"
           python3 tests/v3_proxy/verify_kit.py --kit "$A" --tools-head "$(git rev-parse HEAD)" --kernel-head "$SKRYNIA_KERNEL_HEAD"
-          chmod 700 "$A/kernel" "$A/edge"
+          chmod 700 "$A/kernel"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -271,7 +255,7 @@ jobs:
         run: |
           set -euxo pipefail
           A="$RUNNER_TEMP/exact-stack"
-          for f in kernel root.wasm service.wasm echo.wasm edge; do
+          for f in kernel root.wasm service.wasm echo.wasm; do
             test -s "$A/$f"
           done
           sha256sum "$A/"*
@@ -283,8 +267,6 @@ jobs:
           export SKRYNIA_P1_SHA256_OVERRIDE=$(sha256sum "$A/service.wasm" | cut -d' ' -f1)
           export SKRYNIA_ECHO_OVERRIDE="$A/echo.wasm"
           export SKRYNIA_ECHO_SHA256_OVERRIDE=$(sha256sum "$A/echo.wasm" | cut -d' ' -f1)
-          export SKRYNIA_EDGE_GATEWAY_OVERRIDE="$A/edge"
-          export SKRYNIA_EDGE_GATEWAY_SHA256_OVERRIDE=$(sha256sum "$A/edge" | cut -d' ' -f1)
           export SKRYNIA_GIT_HEAD="$(git rev-parse HEAD)"
           export E2E_EVIDENCE_OUT="$RUNNER_TEMP/scale-1000.json"
           node tests/web-admin-v3/p1_admin_scale_1000.mjs
@@ -297,7 +279,7 @@ jobs:
 
   enospc-recovery:
     # Genuine ENOSPC on a private, disposable 8 MiB tmpfs. Reuses the exact
-    # compiled stack built by compiled-stack (explicit-root kernel, P0/P1/P2/edge).
+    # compiled stack built by compiled-stack (explicit-root kernel, P0/P1/P2).
     # No kernel or guest rebuild; no shared-host fills and no privileged mounts
     # outside this disposable runner. sudo is used only for mount/umount of VOL.
     needs: [compiled-stack]
@@ -451,7 +433,7 @@ jobs:
           python3 tests/v3_proxy/verify_kit.py --kit "$A" --tools-head "$(git rev-parse HEAD)" --kernel-head "$SKRYNIA_KERNEL_HEAD"
           printf 'tools=%s\nkernel=%s\n' "$(git rev-parse HEAD)" "$SKRYNIA_KERNEL_HEAD" | cmp - "$P/SOURCE"
           (cd "$P"; sha256sum -c SHA256SUMS)
-          chmod 700 "$A/kernel" "$A/edge" "$P/provider"
+          chmod 700 "$A/kernel" "$P/provider"
           ln -s "$A/kernel" "$P/kernel-release"
           sha() { sha256sum "$1" | cut -d' ' -f1; }
           export SKRYNIA_KIT="$P"
@@ -462,7 +444,7 @@ jobs:
           export SKRYNIA_P0_WASM="$A/root.wasm" SKRYNIA_P0_SHA256="$(sha "$A/root.wasm")"
           export SKRYNIA_P1_WASM="$A/service.wasm" SKRYNIA_P1_SHA256="$(sha "$A/service.wasm")"
           export SKRYNIA_ECHO_GUEST="$A/echo.wasm" SKRYNIA_ECHO_SHA256="$(sha "$A/echo.wasm")"
-          export SKRYNIA_EDGE_GATEWAY_BIN="$A/edge" SKRYNIA_EDGE_GATEWAY_SHA256="$(sha "$A/edge")"
+          export SKRYNIA_MANAGEMENT_WASM="$A/management.wasm" SKRYNIA_MANAGEMENT_SHA256="$(sha "$A/management.wasm")"
           export NGINX_BIN="$(command -v nginx)"
           export SKRYNIA_PLAYWRIGHT_MODULE="$PWD/tests/browser/node_modules/playwright/index.mjs"
           export CHROMIUM_BIN="$(node -e 'const {chromium}=require("./tests/browser/node_modules/playwright"); console.log(chromium.executablePath())')"
@@ -475,7 +457,7 @@ jobs:
           if-no-files-found: warn
   chromium-admin-e2e:
     # Reuses the exact artifacts built by compiled-stack (explicit-root kernel,
-    # P0/P1/edge/echo) rather than duplicating a kernel/guest build.
+    # P0/P1/echo) rather than duplicating a kernel/guest build.
     needs: [compiled-stack]
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -496,24 +478,22 @@ jobs:
           set -eu
           A="$RUNNER_TEMP/exact-stack"
           KERNEL="$A/kernel"; P0="$A/root.wasm"; P1="$A/service.wasm"
-          GW="$A/edge"; ECHO="$A/echo.wasm"
+          ECHO="$A/echo.wasm"
           P2="$A/theorem_lab_feedback_p2.wasm"
-          for f in "$KERNEL" "$P0" "$P1" "$GW" "$ECHO" "$P2"; do test -s "$f" || { echo "missing $f" >&2; exit 1; }; done
+          for f in "$KERNEL" "$P0" "$P1" "$ECHO" "$P2"; do test -s "$f" || { echo "missing $f" >&2; exit 1; }; done
           # Artifact upload/download strips executable bits; restore for spawn.
-          chmod 700 "$KERNEL" "$GW"
+          chmod 700 "$KERNEL"
           # Verify against the SHA256SUMS produced by compiled-stack.
           (cd "$A" && sha256sum -c SHA256SUMS && sha256sum -c SHA256SUMS.p2)
           python3 tests/v3_proxy/verify_kit.py --kit "$A" --tools-head "$(git rev-parse HEAD)" --kernel-head "$SKRYNIA_KERNEL_HEAD"
           echo "kernel=$KERNEL" >> "$GITHUB_OUTPUT"
           echo "p0=$P0" >> "$GITHUB_OUTPUT"
           echo "p1=$P1" >> "$GITHUB_OUTPUT"
-          echo "gw=$GW" >> "$GITHUB_OUTPUT"
           echo "echo=$ECHO" >> "$GITHUB_OUTPUT"
           echo "p2=$P2" >> "$GITHUB_OUTPUT"
           echo "kernel_sha=$(sha256sum "$KERNEL" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "p0_sha=$(sha256sum "$P0" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "p1_sha=$(sha256sum "$P1" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "gw_sha=$(sha256sum "$GW" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "echo_sha=$(sha256sum "$ECHO" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "p2_sha=$(sha256sum "$P2" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           {
@@ -523,7 +503,6 @@ jobs:
             echo "sha256_kernel=$(sha256sum "$KERNEL" | cut -d' ' -f1)"
             echo "sha256_p0=$(sha256sum "$P0" | cut -d' ' -f1)"
             echo "sha256_p1=$(sha256sum "$P1" | cut -d' ' -f1)"
-            echo "sha256_gateway=$(sha256sum "$GW" | cut -d' ' -f1)"
             echo "sha256_echo=$(sha256sum "$ECHO" | cut -d' ' -f1)"
             echo "sha256_p2=$(sha256sum "$P2" | cut -d' ' -f1)"
           } | tee "$RUNNER_TEMP/chromium-admin-e2e-shas.txt"
@@ -538,8 +517,6 @@ jobs:
           SKRYNIA_P1_SHA256: ${{ steps.shas.outputs.p1_sha }}
           SKRYNIA_ECHO_GUEST: ${{ steps.shas.outputs.echo }}
           SKRYNIA_ECHO_SHA256: ${{ steps.shas.outputs.echo_sha }}
-          SKRYNIA_EDGE_GATEWAY_BIN: ${{ steps.shas.outputs.gw }}
-          SKRYNIA_EDGE_GATEWAY_SHA256: ${{ steps.shas.outputs.gw_sha }}
           SKRYNIA_GIT_HEAD: ${{ github.sha }}
           E2E_EVIDENCE_OUT: ${{ runner.temp }}/evidence-p1-admin-ops.json
         run: node tests/web-admin-v3/real_native_e2e/p1_admin_ops.mjs
@@ -554,8 +531,6 @@ jobs:
           SKRYNIA_P1_SHA256: ${{ steps.shas.outputs.p1_sha }}
           SKRYNIA_ECHO_GUEST: ${{ steps.shas.outputs.echo }}
           SKRYNIA_ECHO_SHA256: ${{ steps.shas.outputs.echo_sha }}
-          SKRYNIA_EDGE_GATEWAY_BIN: ${{ steps.shas.outputs.gw }}
-          SKRYNIA_EDGE_GATEWAY_SHA256: ${{ steps.shas.outputs.gw_sha }}
           E2E_EVIDENCE_OUT: ${{ runner.temp }}/evidence-adapter.json
         run: |
           node tests/web-admin-v3/real_native_e2e/p1_admin_adapter.mjs
@@ -571,8 +546,6 @@ jobs:
           SKRYNIA_P1_SHA256: ${{ steps.shas.outputs.p1_sha }}
           SKRYNIA_ECHO_GUEST: ${{ steps.shas.outputs.echo }}
           SKRYNIA_ECHO_SHA256: ${{ steps.shas.outputs.echo_sha }}
-          SKRYNIA_EDGE_GATEWAY_BIN: ${{ steps.shas.outputs.gw }}
-          SKRYNIA_EDGE_GATEWAY_SHA256: ${{ steps.shas.outputs.gw_sha }}
           E2E_EVIDENCE_OUT: ${{ runner.temp }}/evidence-restart-reconcile.json
         run: node tests/web-admin-v3/real_native_e2e/fixtures/restart_reconcile.mjs
       - name: Chromium trusted-origin admin UI (real stack)
@@ -586,8 +559,6 @@ jobs:
           SKRYNIA_P1_SHA256: ${{ steps.shas.outputs.p1_sha }}
           SKRYNIA_ECHO_GUEST: ${{ steps.shas.outputs.echo }}
           SKRYNIA_ECHO_SHA256: ${{ steps.shas.outputs.echo_sha }}
-          SKRYNIA_EDGE_GATEWAY_BIN: ${{ steps.shas.outputs.gw }}
-          SKRYNIA_EDGE_GATEWAY_SHA256: ${{ steps.shas.outputs.gw_sha }}
           E2E_EVIDENCE_OUT: ${{ runner.temp }}/evidence-chromium-admin-ui.json
         run: node tests/web-admin-v3/real_native_e2e/chromium.mjs
       - name: Chromium 1000-version pagination proof (real stack)
@@ -601,8 +572,6 @@ jobs:
           SKRYNIA_P1_SHA256: ${{ steps.shas.outputs.p1_sha }}
           SKRYNIA_ECHO_GUEST: ${{ steps.shas.outputs.echo }}
           SKRYNIA_ECHO_SHA256: ${{ steps.shas.outputs.echo_sha }}
-          SKRYNIA_EDGE_GATEWAY_BIN: ${{ steps.shas.outputs.gw }}
-          SKRYNIA_EDGE_GATEWAY_SHA256: ${{ steps.shas.outputs.gw_sha }}
           SKRYNIA_GIT_HEAD: ${{ github.sha }}
           SKRYNIA_RUN_PROVENANCE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           E2E_EVIDENCE_OUT: ${{ runner.temp }}/evidence-chromium-1000.json

@@ -13,7 +13,8 @@ const byRel = (a, b) => a.localeCompare(b);
 const WEB_ASSETS = [
   'apps.js', 'apps_ui.js', 'binary_transport.js', 'browser_storage.js',
   'capabilities.js', 'crypto.js', 'index.html', 'main.js', 'native_bootstrap.js',
-  'native_capabilities.js', 'styles.css', 'vault.js',
+  'native_capabilities.js', 'program_management.html', 'program_management.js',
+  'program_management_ui.js', 'styles.css', 'vault.js',
 ];
 
 async function fixture(t) {
@@ -48,6 +49,10 @@ for await (const chunk of process.stdin) raw += chunk.toString('utf8');
 const j = JSON.parse(raw);
 await appendFile(${JSON.stringify(actionsFile)}, j.action + '\\n');
 if (j.action === 'publish' && process.env.FAIL_PUBLISH === '1') process.exit(3);
+if (j.action === 'unpublish' && process.env.WRONG_UNPUBLISH_RELEASE === '1') {
+  process.stdout.write(JSON.stringify({ok:true, release:'e'.repeat(64), action:'unpublish'}) + '\\n');
+  process.exit(0);
+}
 if (j.action === 'verify') {
   if (process.env.FAIL_VERIFY === '1') {
     process.stdout.write(JSON.stringify({ok: true, release: j.release, origin: j.origin, files: []}) + '\\n');
@@ -69,6 +74,7 @@ if (j.action === 'verify') {
     origin: 'https://admin.example.test',
     app: 'admin-v3',
     endpoint: '/_skrynia/',
+    programId: hex('6'),
     readCapFile: readCap,
     adminCapFile: adminCap,
     adminCapsFile: '',
@@ -90,6 +96,8 @@ test('install refuses a missing or invalid bundle identity and unsafe origins/en
 
 test('install refuses invalid native authority files', async t => {
   const {dir, cfg} = await fixture(t);
+  await assert.rejects(install({...cfg, programId: ''}), /program ID/);
+  await assert.rejects(install({...cfg, programId: 'z'.repeat(64)}), /program ID/);
   await writeFile(join(dir, 'bad.cap'), 'not-hex', {mode: 0o600});
   await assert.rejects(install({...cfg, readCapFile: join(dir, 'bad.cap')}), /capability/);
   await writeFile(join(dir, 'bad.json'), JSON.stringify({app: 'root-token', cap: hex('c')}), {mode: 0o600});
@@ -154,7 +162,8 @@ test('vault is scoped, roster is exact and published assets stay public-safe', a
   const vaultBytes = await readFile(join(releaseDir, 'bootstrap.vault.json'));
   const vault = await decryptVault(vaultBytes, result.password, 'browser-admin-authority');
   assert.deepEqual(Object.keys(vault), ['schema', 'native']);
-  assert.deepEqual(Object.keys(vault.native), ['endpoint', 'readCap', 'adminCap', 'adminCaps']);
+  assert.deepEqual(Object.keys(vault.native), ['endpoint', 'programId', 'readCap', 'adminCap', 'adminCaps']);
+  assert.equal(vault.native.programId, hex('6'));
   assert.equal(vault.native.readCap, hex('a'));
   assert.equal(vault.native.endpoint, 'https://admin.example.test/_skrynia/');
   const raw = JSON.stringify(vault).toLowerCase();
@@ -185,6 +194,17 @@ test('failed served-byte verification unpublishes and prints no authority', asyn
   await assert.rejects(install({...cfg, verifyHelper: verifyShell}), /served-file roster mismatch.*unpublish completed/);
   const actions = await readFile(join(dir, 'helper-actions.log'), 'utf8');
   assert.match(actions, /^publish\nverify\nunpublish\n$/, 'publish/verify/unpublish order');
+});
+
+test('wrong release in unpublish acknowledgment remains uncertain', async t => {
+  const {cfg, dir, root} = await fixture(t);
+  const wrapper = join(dir, 'wrong-rollback.sh');
+  await writeFile(wrapper, `#!/bin/sh\nexport FAIL_VERIFY=1 WRONG_UNPUBLISH_RELEASE=1\nexec node '${join(dir, 'helper.mjs')}'\n`);
+  await chmod(wrapper, 0o700);
+  await assert.rejects(install({...cfg, publishHelper:wrapper, verifyHelper:wrapper}),
+    /UNPUBLISH FAILED: public state uncertain/);
+  assert.equal(await readFile(join(dir,'helper-actions.log'),'utf8'), 'publish\nverify\nunpublish\n');
+  assert.ok(!(await readdir(join(root,'apps','admin-v3'))).some(n=>n.startsWith('password.')));
 });
 
 test('unknown publish outcome fails closed without unpublish or recovery file', async t => {
@@ -235,7 +255,7 @@ test('deploy.sh executes with verified SHA256SUMS anchor and exports bundle iden
   // covers exactly those files. The out-of-band anchor is the SHA256SUMS digest.
   const deploySrc = await readFile(new URL('../deploy.sh', import.meta.url));
   await writeFile(join(bdir, 'deploy.sh'), deploySrc, {mode: 0o700});
-  await writeFile(join(bdir, 'install.mjs'), "process.stdout.write(JSON.stringify({bundleId:process.env.SKRYNIA_BOOTSTRAP_BUNDLE_ID||''})+'\\n');\n", {mode: 0o600});
+  await writeFile(join(bdir, 'install.mjs'), "process.stdout.write(JSON.stringify({bundleId:process.env.SKRYNIA_BOOTSTRAP_BUNDLE_ID||'',programId:process.env.SKRYNIA_NATIVE_PROGRAM_ID||''})+'\\n');\n", {mode: 0o600});
   const sums = `${sha(deploySrc)}  deploy.sh\n${sha(await readFile(join(bdir, 'install.mjs')))}  install.mjs\n`;
   await writeFile(join(bdir, 'SHA256SUMS'), sums, {mode: 0o600});
   const anchor = sha(Buffer.from(sums));
@@ -249,6 +269,7 @@ test('deploy.sh executes with verified SHA256SUMS anchor and exports bundle iden
     SKRYNIA_BOOTSTRAP_SOURCE_SHA256: anchor,
     SKRYNIA_ARTIFACT_ROOT: root, SKRYNIA_NGINX_ROOT: nginx, SKRYNIA_PUBLICATION_MAILBOX: mailbox,
     SKRYNIA_ORIGIN_URL: 'https://admin.example.test',
+    SKRYNIA_NATIVE_PROGRAM_ID: hex('6'),
     SKRYNIA_NATIVE_READ_CAP_FILE: join(dir, 'read.cap'), SKRYNIA_NATIVE_ADMIN_CAP_FILE: join(dir, 'admin.cap'),
     SKRYNIA_PUBLISH_HELPER: join(dir, 'pub.sh'), SKRYNIA_VERIFY_HELPER: join(dir, 'ver.sh'),
   };
@@ -256,6 +277,7 @@ test('deploy.sh executes with verified SHA256SUMS anchor and exports bundle iden
   assert.equal(cp.status, 0, cp.stderr || cp.stdout);
   const out = JSON.parse(cp.stdout.trim());
   assert.equal(out.bundleId, anchor);
+  assert.equal(out.programId, hex('6'));
 });
 
 test('sha256sum -c detects a byte mutation of a published JS asset', async t => {
@@ -269,7 +291,7 @@ test('sha256sum -c detects a byte mutation of a published JS asset', async t => 
   const check = () => spawnSync('sha256sum', ['-c', 'SHA256SUMS'], {cwd, encoding: 'utf8'});
   const clean = check();
   assert.equal(clean.status, 0, 'unmodified bundle must verify: ' + clean.stderr);
-  assert.equal((clean.stdout.match(/: OK$/gm) || []).length, 17, '17 OK lines');
+  assert.equal((clean.stdout.match(/: OK$/gm) || []).length, WEB_ASSETS.length + 5, 'all manifest entries verified');
   const asset = join(dir, 'web-admin-v3', 'main.js');
   const mutated = Buffer.from(await readFile(asset));
   mutated[0] ^= 0x01; // flip exactly one byte of a published JS asset

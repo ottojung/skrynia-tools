@@ -26,7 +26,7 @@ impl P1Failure {
     }
 }
 pub use decode::decode;
-pub use http::{Edge, HttpP1};
+pub use http::{HttpP1, ProgramEndpoint};
 pub use wire::{
     OP_HINT_ACK, OP_HINT_LIST, OP_HINT_READ, OP_SUB_FETCH, hint_ack, hint_list, hint_read,
     sub_fetch,

@@ -5,14 +5,14 @@
 // is no app listing among opcodes 9-13). AppPut/AppGet (6/7) are never sent:
 // the UI no longer simulates releases with client-side appdata JSON.
 //
-// The browser never handles the Program 0 bearer token: the trusted static
-// origin's reverse proxy constructs the pinned P0 frame server-side. Authority
-// is operator-provisioned session material (invoke/read ID, admin capability),
-// never a static-bundle, URL or log value. Activation is one fixed-size u64
+// The browser invokes the native service by its public Program 0 routing ID.
+// Application authority remains operator-provisioned session material (read
+// and admin capabilities), never a static-bundle, URL or log value.
+// Activation is one fixed-size u64
 // revision CAS enforced by the compiled service, O(1) in version count and
 // release size, and a lost/malformed response is never replayed.
 
-import {createBinaryPostTransport} from './binary_transport.js';
+import {createProgramPostTransport} from './binary_transport.js';
 import {assertAppName, assertReleaseId, normalizeManifest} from './capabilities.js';
 
 const textEncoder = new TextEncoder();
@@ -180,10 +180,6 @@ function definitiveMutationError(status, body) {
   return false;
 }
 
-function gatewayDenied(error) {
-  return error && error.code === 'rejected' && (error.status === 401 || error.status === 403);
-}
-
 // A mutation that was submitted but whose response cannot be trusted has an
 // unknown outcome: the u64 CAS may or may not have committed. Report that state
 // explicitly so callers never auto-retry or silently replay the write.
@@ -217,11 +213,11 @@ export function createNativeCapabilities(session, fetchImpl = globalThis.fetch) 
     throw Object.assign(Error('Operator session authority is required'), {code: 'unauthorized'});
   }
   if (typeof session.endpoint !== 'string' || !/^https?:\/\//.test(session.endpoint)) {
-    throw invalidInput('A trusted gateway endpoint is required');
+    throw invalidInput('A native execution endpoint is required');
   }
   const readCap = hexToBytes(session.readCap);
   const adminCap = hexToBytes(session.adminCap);
-  const transport = createBinaryPostTransport(session.endpoint, fetchImpl);
+  const transport = createProgramPostTransport(session.endpoint, session.programId, fetchImpl);
   const appAdminCaps = session.adminCaps && typeof session.adminCaps === 'object'
     ? session.adminCaps : null;
 
@@ -246,11 +242,6 @@ export function createNativeCapabilities(session, fetchImpl = globalThis.fetch) 
     try {
       raw = await transport.post(frame);
     } catch (error) {
-      if (gatewayDenied(error)) {
-        throw Object.assign(Error(label + ' denied by gateway'), {
-          code: 'unauthorized', status: error.status, cause: error,
-        });
-      }
       throw Object.assign(Error(label + ' could not be read from the native service'), {
         code: 'transport_unknown', cause: error,
       });
@@ -270,11 +261,6 @@ export function createNativeCapabilities(session, fetchImpl = globalThis.fetch) 
     try {
       raw = await transport.post(frame);
     } catch (error) {
-      if (gatewayDenied(error)) {
-        throw Object.assign(Error(label + ' denied by gateway'), {
-          code: 'unauthorized', status: error.status, cause: error,
-        });
-      }
       throw uncertainActivation(mutation.app, mutation.target, mutation.expectedPointerVersion,
         label + ' outcome unknown: response lost or rejected; refresh to reconcile', error);
     }

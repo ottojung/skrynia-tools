@@ -87,7 +87,9 @@ function fakeService(casMode) {
     throw Error('unexpected opcode ' + b[1]);
   }
   const fetchImpl = async (_url, init) => {
-    const out = handle(Buffer.from(init.body));
+    const frame = Buffer.from(init.body);
+    assert.deepEqual(frame.subarray(0, 32), Buffer.alloc(32, 0x61));
+    const out = handle(frame.subarray(32));
     if (out && out.networkError) {
       const e = Error('socket hang up');
       e.code = 'ECONNRESET';
@@ -105,6 +107,7 @@ function fakeService(casMode) {
 function capabilitiesFor(svc) {
   return createNativeCapabilities({
     endpoint: 'http://127.0.0.1:1/_skrynia/',
+    programId: '61'.repeat(32),
     readCap: app,
     adminCap: admin.toString('hex'),
   }, svc.fetchImpl);
@@ -149,9 +152,9 @@ for (const mode of ['lost_ack', 'server_error', 'malformed']) {
   const svc = fakeService('gateway_denied');
   await assert.rejects(
     capabilitiesFor(svc).activateRelease(app, B, {expectedActive: A, expectedPointerVersion: 4}),
-    e => e && e.code === 'unauthorized',
-    'gateway 401/403 is a definitive denial, not an unknown outcome');
-  check('gateway denial is not mislabelled uncertain', true);
+    e => e && e.code === 'uncertain',
+    'HTTP denial is not proof of a pre-effect program rejection');
+  check('HTTP denial without a native response is uncertain', true);
 }
 
 // ---------- B) controller: block replay until explicit reconciliation ----------

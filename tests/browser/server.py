@@ -10,6 +10,7 @@ objects = {}
 lock = threading.Lock()
 WRITE = bytes([42]) * 32
 READ = hashlib.sha256(WRITE).digest()
+PROGRAM_ID = bytes([0x61]) * 32
 
 def parse(frame):
     def take(n):
@@ -61,15 +62,17 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path != "/_skrynia/" or self.headers.get("X-Skrynia-Edge-Capability") != "test-edge":
+        if self.path != "/_skrynia/" or self.headers.get("X-Skrynia-Edge-Capability") is not None:
             return self.reply(403)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 <= size <= 16 * 1024 * 1024:
+            if not 32 <= size <= 16 * 1024 * 1024:
                 raise ValueError("size")
             frame = self.rfile.read(size)
+            if frame[:32] != PROGRAM_ID:
+                return self.reply(404)
             with lock:
-                status, body, key = parse(frame)
+                status, body, key = parse(frame[32:])
             if key == "test.partial":
                 return self.reply(206, b"partial")
             if key == "test.accepted":

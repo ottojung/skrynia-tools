@@ -40,6 +40,7 @@ const responseFor = page => {
 };
 const session = {
   endpoint: 'http://127.0.0.1:1/_skrynia/',
+    programId: '61'.repeat(32),
   readCap: '11'.repeat(32),
   adminCap: hexOf(sha('admin')),
 };
@@ -66,8 +67,9 @@ function parseFrame(buf) {
 function capsForPages(pages, op = 14, observe = null) {
   let index = 0;
   const fetchImpl = async (_url, init) => {
-    const frame = Buffer.from(init.body);
-    observe?.(parseFrame(frame));
+    const raw = Buffer.from(init.body);
+    assert.deepEqual(raw.subarray(0, 32), Buffer.alloc(32, 0x61));
+    observe?.(parseFrame(raw.subarray(32)));
     const hashes = index < pages.length ? pages[index++] : [];
     return responseFor(hashes);
   };
@@ -78,7 +80,9 @@ function capsForPages(pages, op = 14, observe = null) {
 // cursor, at most PAGE_LIMIT of them. Models the compiled sorted paged index.
 function capsForKeys(keys, op = 14, observe = null) {
   const fetchImpl = async (_url, init) => {
-    const frame = parseFrame(init.body);
+    const raw = Buffer.from(init.body);
+    assert.deepEqual(raw.subarray(0, 32), Buffer.alloc(32, 0x61));
+    const frame = parseFrame(raw.subarray(32));
     assert.equal(frame.op, op, 'expected listing opcode');
     assert.equal(frame.limit, PAGE_LIMIT, 'client must request the capped page size');
     if (observe) observe(frame);

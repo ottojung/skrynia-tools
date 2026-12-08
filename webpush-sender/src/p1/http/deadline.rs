@@ -1,11 +1,11 @@
 //! Deadline enforcement and source-level token-exposure guard.
-use super::cases::{CAP, HOST, ORIGIN, edge};
+use super::cases::{PROGRAM_ID, edge};
 use super::{HttpP1, MockEdge, P1Transport, Reply};
 
 #[test]
 fn deadline_and_source_guards() {
-    let mock = MockEdge::start(Reply::Hang, HOST, ORIGIN, CAP, 1);
-    let mut cfg = edge(mock.port, HOST, ORIGIN, CAP);
+    let mock = MockEdge::start(Reply::Hang, PROGRAM_ID, 1);
+    let mut cfg = edge(mock.port, PROGRAM_ID);
     cfg.timeout_ms = 100;
     assert!(HttpP1::new(cfg).unwrap().call(&[20]).is_err());
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/p1");

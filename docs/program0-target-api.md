@@ -1,12 +1,13 @@
-# Program 0 API — proposed design
+# Program 0 API — implemented candidate design
 
 The owner requirements are in [program dispatch](intent-records/program-dispatch.md).
-This is a candidate userland protocol, not a kernel ABI change. The deployed
-implementation does not yet conform.
+This describes the candidate userland protocol, not a kernel ABI change.
+The implementation is in program0/ and program-management/; production
+deployment and final qualification remain separate.
 
 ## Public invocation
 
-Program 0 exposes one operation: invoke. A proposed request format is a
+Program 0 exposes one operation: invoke. The request format is a
 32-byte cryptographically random target program ID followed by opaque
 payload bytes to end of input. No operation byte, global token, caller
 identity or transport-specific field is needed. The invoked program
@@ -23,7 +24,7 @@ program repository protocol. It is invoked through the same public
 interface as other programs. Its own protocol restricts management
 operations to trusted users.
 
-Proposed management operations, not Program 0 request opcodes:
+Implemented management operations, not Program 0 request opcodes:
 
 - create(code) -> newly generated program ID;
 - modify(id, code) -> success or error;
@@ -50,9 +51,8 @@ correctly controlling the operations it exposes.
 Use cryptographically secure randomness and collision-safe durable
 publication. Never intentionally reuse a deleted ID or silently replay a
 mutation after an uncertain outcome. An interrupted create may leave an
-unreachable program. Proposed modification semantics: atomically publish
-a complete immutable executable snapshot for the same ID. Whether
-modification retains an ID or allocates another ID remains open.
+unreachable program. Modification atomically publishes a complete new executable snapshot at
+the same ID. These are implementation choices, not additional owner intent.
 
 ## RAM cache
 
@@ -61,15 +61,17 @@ memory is per invocation and cannot be the persistent cache. On a miss,
 load the current durable executable and publish the cache entry only
 after initialization. On a hit, copy a valid cached snapshot into the
 evaluator's private linear memory for eval. RAM entries are disposable:
-restart, eviction, allocation failure or cache loss must not lose durable
-programs. Eviction changes no semantics.
+restart, eviction or cache loss must not lose durable programs. Cache-entry
+allocation failures fall back to disk; failure to initialize the shared
+request metadata can reject an invocation without mutating durable code.
+Eviction changes no semantics.
 
 Program 0 and the management program need a coherent registry/cache
-protocol: proposed per-ID serialization and versioned immutable snapshots
-(or a simpler shared invalidation generation). A completed mutation must
+protocol: the implemented single-entry cache uses the cooperative shared lease and
+invalidation protocol defined in [program-repository-protocol.md](program-repository-protocol.md). A completed mutation must
 prevent later invocations from observing stale or deleted code. A late
 cache fill must not resurrect old code. Already admitted invocations may
-finish using their selected snapshot (proposed semantics). Eviction must
+finish using their selected snapshot. Eviction must
 not corrupt a concurrent copy. All cooperating writers must follow the
 same protocol. Cache sizing, synchronization and replacement are
 implementation choices. The existing byte CAS, RAM and disk primitives

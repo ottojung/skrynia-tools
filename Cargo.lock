@@ -965,11 +965,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "skrynia-program0"
+name = "skrynia-program-management"
 version = "0.1.0"
 dependencies = [
  "sha2",
+ "skrynia-program-repository",
  "subtle",
+]
+
+[[package]]
+name = "skrynia-program-repository"
+version = "0.1.0"
+
+[[package]]
+name = "skrynia-program0"
+version = "0.1.0"
+dependencies = [
+ "skrynia-program-repository",
 ]
 
 [[package]]

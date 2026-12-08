@@ -34,7 +34,7 @@ document.getElementById('unlock').addEventListener('submit', async event => {
     if (bytes.byteLength > 1024 * 1024) throw Error('Vault too large');
     const vault = await decryptVault(bytes, secret, 'browser-admin-authority');
     const n = vault.native;
-    if (!n || typeof n.endpoint !== 'string' || typeof n.readCap !== 'string'
+    if (!n || typeof n.endpoint !== 'string' || !/^[0-9a-f]{64}$/.test(n.programId) || typeof n.readCap !== 'string'
         || typeof n.adminCap !== 'string' || !n.adminCaps || typeof n.adminCaps !== 'object') {
       throw Error('Vault contains no scoped native session');
     }

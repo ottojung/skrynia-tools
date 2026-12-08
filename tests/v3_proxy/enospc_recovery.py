@@ -2,7 +2,7 @@
 """Genuine ENOSPC recovery of an ordinary nonzero-WASM persistent service.
 
 Real-binary test module, not a filesystem mock. It drives a pinned generic
-kernel -> token-gated Program0 -> ordinary nonzero P1 (cb-guest) and stores the
+kernel -> public-ID Program0 -> ordinary nonzero P1 (cb-guest) and stores the
 service's durable roots on a private, disposable small filesystem mounted by CI
 (tmpfs, <=8 MiB). ENOSPC is produced by a bounded fixture that consumes the
 free bytes of that exact volume; the failure is verified by a direct write
@@ -69,8 +69,9 @@ def blob(value):
     return struct.pack('<I', len(value)) + value
 
 
-def frame(token, op, payload):
-    return b'\x01' + token + bytes([VERSION, op]) + payload
+def frame(program_id, op, payload):
+    assert len(program_id) == 32
+    return program_id + bytes([VERSION, op]) + payload
 
 
 def parse_reply(raw):
@@ -214,28 +215,36 @@ class Fixture:
         self.base = base
         self.port = port
         self.log_dir = log_dir
+        self.resuming = identity is not None
         if identity is None:
-            self.token, self.op_cap, self.admin = (os.urandom(32) for _ in range(3))
+            self.program_id, self.op_cap, self.admin = (os.urandom(32) for _ in range(3))
         else:
-            self.token, self.op_cap, self.admin = identity
+            self.program_id, self.op_cap, self.admin = identity
         self.iid = sha(self.admin)
         self.proc = None
         self.log = None
 
     def credentials(self):
         """Opaque identity, reused across a process restart; never logged."""
-        return (self.token, self.op_cap, self.admin)
+        return (self.program_id, self.op_cap, self.admin)
 
     def __enter__(self):
         operator = self.base / 'operator'
-        (operator / 'security').mkdir(parents=True, exist_ok=True)
-        (operator / 'programs').mkdir(parents=True, exist_ok=True)
-        (operator / 'security/program0.sha256').write_bytes(sha(self.token))
-        (operator / 'programs/root.wasm').write_bytes(self.args.p1.read_bytes())
+        operator.mkdir(parents=True, exist_ok=True)
+        repository = self.base / 'user' / 'p0-programs'
+        repository.mkdir(parents=True, exist_ok=True)
+        target = repository / (self.program_id.hex() + '.wasm')
         programs = self.base / 'user' / 'programs'
         for name in ('active', 'blob', 'ready', 'appdata'):
             (programs / name).mkdir(parents=True, exist_ok=True)
-        (programs / 'operator.cap').write_bytes(self.op_cap)
+        cap_path = programs / 'operator.cap'
+        if self.resuming:
+            assert target.read_bytes() == self.args.p1.read_bytes()
+            assert cap_path.read_bytes() == self.op_cap
+        else:
+            assert not target.exists() and not cap_path.exists()
+            target.write_bytes(self.args.p1.read_bytes())
+            cap_path.write_bytes(self.op_cap)
         self.proc, self.log = start_server(self.args, self.base, self.port, self.log_dir)
         return self
 
@@ -244,7 +253,7 @@ class Fixture:
 
     def call_status(self, op, payload):
         with closing(http.client.HTTPConnection('127.0.0.1', self.port, timeout=90)) as conn:
-            conn.request('POST', '/', frame(self.token, op, payload))
+            conn.request('POST', '/', frame(self.program_id, op, payload))
             reply = conn.getresponse()
             raw = reply.read()
         assert reply.status == 200, (op, reply.status, raw[:200])
@@ -412,7 +421,7 @@ def run(args):
               f'ACTIVATE {outcome}; active/history consistent', flush=True)
         free_space(ballast)
 
-    # Restart the process only; the SAME token/op_cap/admin and iid are reused.
+    # Restart the process only; the SAME program_id/op_cap/admin and iid are reused.
     with Fixture(args, base, port, log_dir, identity) as fx:
         if outcome == 'fail-closed':
             fx.active(hash_b, 2)
@@ -527,12 +536,12 @@ def pin_self_test():
 def self_test():
     """Pure stdlib local unit test: no mount, no fills, no kernel required."""
     assert errno.ENOSPC == 28
-    token = b't' * 32
+    program_id = b't' * 32
     assert ident(b'ab') == b'\x02\x00ab'
     assert blob(b'abcd') == struct.pack('<I', 4) + b'abcd'
-    request = frame(token, OP_STAGE, blob(b'x'))
-    assert request[:1] == b'\x01' and request[1:33] == token
-    assert request[33:35] == bytes([VERSION, OP_STAGE])
+    request = frame(program_id, OP_STAGE, blob(b'x'))
+    assert request[:32] == program_id
+    assert request[32:34] == bytes([VERSION, OP_STAGE])
     assert parse_reply(b'\x01\x00' + struct.pack('<I', 1) + ERR_STORE) == (0, ERR_STORE)
     assert parse_reply(b'\x01\x01' + struct.pack('<I', 1) + ERR_MISSING) == (1, ERR_MISSING)
     try:

@@ -1,5 +1,13 @@
 # One-time native-v3 trusted-host admin bootstrap
 
+**Program-ID migration:** The native admin session requires
+`SKRYNIA_NATIVE_PROGRAM_ID` (64 lowercase hexadecimal characters, public
+routing ID of the installed native service). Read/admin capabilities are
+unchanged. The browser sends the raw ID followed by the service payload.
+The specialized root-token gateway described in older implementation
+notes is withdrawn; real-stack qualification must use the new dispatcher.
+
+
 This is a one-time operator bootstrap, not a CLI. It publishes the v3 web
 admin assets as immutable static files through the already-provisioned native
 publication path and prints a stable link plus a freshly generated access
@@ -17,8 +25,8 @@ no kernel-side bootstrap.
 ## Operator prerequisites (not created by this script)
 
 - A trusted HTTPS static origin for the admin app, with the same-origin
-  gateway already provisioned (the gateway holds the server-only Program 0
-  token and frames private POST bytes server-side).
+  native endpoint forwarding browser request bytes unchanged to the
+  kernel. The ordinary native service must already have a public program ID.
 - An operator-owned **private artifact root** that already exists as a real
   directory (not a symlink or alias), owned by the invoking uid and private
   (`0700` or stricter). It must be disjoint from the nginx document root and
@@ -40,7 +48,8 @@ no kernel-side bootstrap.
 
 `SKRYNIA_ARTIFACT_ROOT`, `SKRYNIA_NGINX_ROOT`,
 `SKRYNIA_PUBLICATION_MAILBOX`, `SKRYNIA_ORIGIN_URL`,
-`SKRYNIA_NATIVE_READ_CAP_FILE`, `SKRYNIA_NATIVE_ADMIN_CAP_FILE`,
+`SKRYNIA_NATIVE_PROGRAM_ID`, `SKRYNIA_NATIVE_READ_CAP_FILE`,
+`SKRYNIA_NATIVE_ADMIN_CAP_FILE`,
 `SKRYNIA_PUBLISH_HELPER`, `SKRYNIA_VERIFY_HELPER`; optional
 `SKRYNIA_NATIVE_ADMIN_CAPS_FILE`, `SKRYNIA_NATIVE_ENDPOINT`
 (default `/_skrynia/`) and `SKRYNIA_ADMIN_APP` (default `admin-v3`).
@@ -101,7 +110,7 @@ immutable-bundle bootstrap described above.
 ```
 
 The shipped helper is `bootstrap/native-publish.mjs`: it reuses the native
-publication-root wire semantics (token-authenticated `POST /` with op 1,
+publication-root wire semantics (independently credentialed `POST /` with op 1,
 u32 path length, exact UTF-8 rel path, bounded 4-byte reply) against the
 operator's already-running compiled kernel/publication root and reference
 provider (`SKRYNIA_PUBLICATION_URL`, `SKRYNIA_PUBLICATION_TOKEN_FILE`). It
@@ -115,7 +124,7 @@ On definitive publish+verify failure, it unpublishes through the same native op
 2 before reporting failure. On unknown publish outcome or ambiguous verify, it
 **does not** blindly unpublish; it fails closed and requires operator
 reconciliation. Helper stderr is withheld from installer errors because an
-operator token must never reach logs. Private capability files remain 0600 and
+publication credential must never reach logs. Private capability files remain 0600 and
 are never published; published static assets are 0644.
 
 The stable entry remains `${origin}/apps/admin-v3/unlock.html`; the immutable
@@ -129,8 +138,8 @@ stdout; keep the recovery file private and delete/rotate per operator policy.
 The installer generates a 32-byte random password (base64url, 43 characters).
 It encrypts a vault with `web-admin-v3/crypto.js` (PBKDF2-SHA256, AES-256-GCM,
 310000 rounds, context `browser-admin-authority`). Vault contents are
-whitelist-only: `schema`, `endpoint`, `readCap`, `adminCap`, `adminCaps`.
-No Program 0/root, operator, sender or other server-only token, legacy grant,
+whitelist-only: `schema`, `endpoint`, `programId`, `readCap`, `adminCap`, `adminCaps`.
+No publication/management/operator/sender or other server-only credential, legacy grant,
 or plaintext secret is ever placed in the vault, any public asset, URL, log or
 manifest. The encrypted vault is published as ciphertext and is served
 publicly; only the unlock page decrypts it in the browser after the operator

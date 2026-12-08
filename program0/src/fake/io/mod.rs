@@ -1,8 +1,10 @@
 //! Byte-stream fakes: read1 and write1.
 use super::{Kind, S};
 mod bulk;
+mod bulk_write;
 mod write;
 pub use bulk::*;
+pub use bulk_write::*;
 pub use write::*;
 
 pub unsafe fn read1(fd: i32) -> i32 {
@@ -20,8 +22,8 @@ pub unsafe fn read1(fd: i32) -> i32 {
                 v.map(i32::from).unwrap_or(-1)
             }
             Some(Kind::Ram) => {
-                let v = b.ram.get(b.rpos).copied();
-                b.rpos += usize::from(v.is_some());
+                let v = b.ram.get(b.fpos[fd as usize]).copied();
+                b.fpos[fd as usize] += usize::from(v.is_some());
                 v.map(i32::from).unwrap_or(-1)
             }
             _ => -2,

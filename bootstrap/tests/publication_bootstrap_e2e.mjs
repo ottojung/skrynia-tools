@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Disposable REAL compiled publication + real P0/P1/edge + Chromium bootstrap fixture.
+// Disposable REAL compiled publication + real P0/P1 + Chromium bootstrap fixture.
 // No rebuild, no production config/TLS/DNS/credentials, no real secrets.
 import assert from 'node:assert/strict';
 import {createHash, randomBytes} from 'node:crypto';
@@ -12,9 +12,10 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
 import {install} from '../install.mjs';
+import {exerciseManagementPage} from './management_browser.mjs';
 import {
   PINS, sha256hex, sha256buf, hashFile, exists, freePort, stopProc,
-  startKernel, startGateway, registerOp, decodeResponse, gatewayFetch,
+  startKernel, directEndpoint, framed, registerOp, decodeResponse,
 } from '../../tests/web-admin-v3/real_native_e2e/run.mjs';
 import {cdpTarget, cdp, until} from '../../tests/web-admin-v3/real_native_e2e/chromium.mjs';
 
@@ -92,45 +93,42 @@ async function main() {
       const got = sha(await readFile(path));
       rec('exact-kit-' + name, got === expected, got);
     }
-    // Real P1 admin stack pins are verified by startKernel/startGateway helpers.
+    // Real P1 admin stack pins are verified by startKernel helper.
     for (const [name, pin] of Object.entries(PINS)) {
       const got = (await exists(pin.path)) ? await hashFile(pin.path) : 'MISSING';
       rec(`pin-${name}`, got === pin.sha256, got.slice(0, 12));
     }
 
-    // --- Real P0/P1/edge admin stack ---
-    const p1Token = randomBytes(32);
+    // --- Real P0/P1 admin stack ---
+    const programId = randomBytes(32);
     const opCap = randomBytes(32);
     const adminCap = randomBytes(32);
     const adminHex = adminCap.toString('hex');
     const iid = sha256buf(adminCap);
     const app = iid.toString('hex'); // native readCap / app id
     const echo = await readFile(PINS.echo.path);
+    const managementWasm = await readFile(required('SKRYNIA_MANAGEMENT_WASM'));
+    rec('exact-management-artifact', sha(managementWasm) === required('SKRYNIA_MANAGEMENT_SHA256'));
+    const managerId = randomBytes(32), managerCredential = randomBytes(32);
 
     const nginxPort = await freePort();
     const origin = `http://127.0.0.1:${nginxPort}`;
-    const appHost = `127.0.0.1:${nginxPort}`;
 
     const kernelPort = await freePort();
     const kernel = await startKernel({base: join(tmp, 'admin-kernel'), port: kernelPort,
-      token: p1Token, opCap, logs: 'kernel.log'});
+      programId, opCap, logs: 'kernel.log', management: {
+        id:managerId, verifier:sha256buf(managerCredential), wasm:managementWasm,
+      }});
     procs.push(kernel.proc);
     rec('admin-kernel-ready', await waitPost(`http://127.0.0.1:${kernelPort}/version`), `127.0.0.1:${kernelPort}`);
 
-    const edgePort = await freePort();
-    const edgeCap = 'bootstrap-e2e-' + randomBytes(16).toString('hex');
-    const gw = await startGateway({dir: join(tmp, 'edge'), port: edgePort,
-      kernelPort, token: p1Token, edgeCap, logs: 'gateway.log', appHost, appOrigin: origin});
-    procs.push(gw.proc);
-    rec('admin-gateway-ready', await waitHttp(`http://${gw.host}/version`), gw.host);
-
     // Register an app out of band so real admin authority has something to list.
-    const transportEndpoint = `http://${gw.host}/_skrynia/`;
-    const rawFetch = gatewayFetch(gw);
+    const transportEndpoint = directEndpoint(kernelPort);
+    const rawFetch = globalThis.fetch;
     const regResp = await rawFetch(transportEndpoint, {
       method: 'POST',
       headers: {'Content-Type': 'application/octet-stream'},
-      body: registerOp(opCap, adminCap, echo),
+      body: framed(programId, registerOp(opCap, adminCap, echo)),
     });
     const registered = decodeResponse(Buffer.from(await regResp.arrayBuffer()));
     rec('admin-app-registered', registered.status === 0, `status ${registered.status}`);
@@ -142,7 +140,7 @@ async function main() {
     for (const d of [mailbox, source, nginxRoot]) await chmod(d, 0o700);
     await mkdir(join(operator, 'security'), {recursive: true});
     const pubToken = randomBytes(32);
-    await writeFile(join(operator, 'security', 'program0.sha256'), Buffer.from(sha256hex(pubToken), 'hex'));
+    await writeFile(join(operator, 'security', 'publication-root.sha256'), Buffer.from(sha256hex(pubToken), 'hex'));
     const tokenFile = join(tmp, 'pub-token.hex');
     await writeFile(tokenFile, pubToken.toString('hex'), {mode: 0o600});
     await chmod(tokenFile, 0o600);
@@ -164,8 +162,8 @@ async function main() {
 
     const conf = join(tmp, 'nginx.conf');
     // nginx serves published static files and reverse-proxies /_skrynia/ to the
-    // real trusted edge gateway (server-side edge cap injection, never in browser).
-    await writeFile(conf, `worker_processes 1;\nerror_log /dev/null;\npid ${join(nginxWork, 'nginx.pid')};\nevents { worker_connections 64; }\nhttp {\n  types {\n    text/html html;\n    text/css css;\n    text/javascript js mjs;\n    application/json json;\n    application/wasm wasm;\n  }\n  default_type application/octet-stream;\n  access_log off;\n  client_body_temp_path ${join(nginxWork, 'body')};\n  proxy_temp_path ${join(nginxWork, 'proxy')};\n  fastcgi_temp_path ${join(nginxWork, 'fastcgi')};\n  uwsgi_temp_path ${join(nginxWork, 'uwsgi')};\n  scgi_temp_path ${join(nginxWork, 'scgi')};\n  server {\n    listen 127.0.0.1:${nginxPort};\n    server_name localhost;\n    root ${nginxRoot};\n    disable_symlinks on;\n    location = /_skrynia/ {\n      proxy_pass http://127.0.0.1:${edgePort}/_skrynia/;\n      proxy_set_header Host ${appHost};\n      proxy_set_header Origin ${origin};\n      proxy_set_header X-Skrynia-Edge-Capability ${edgeCap};\n      proxy_set_header Content-Type application/octet-stream;\n    }\n    location /apps/ { disable_symlinks off; try_files $uri =404; }\n    location / { try_files $uri =404; }\n  }\n}\n`);
+    // real kernel with an unchanged request body.
+    await writeFile(conf, `worker_processes 1;\nerror_log /dev/null;\npid ${join(nginxWork, 'nginx.pid')};\nevents { worker_connections 64; }\nhttp {\n  types {\n    text/html html;\n    text/css css;\n    text/javascript js mjs;\n    application/json json;\n    application/wasm wasm;\n  }\n  default_type application/octet-stream;\n  access_log off;\n  client_body_temp_path ${join(nginxWork, 'body')};\n  proxy_temp_path ${join(nginxWork, 'proxy')};\n  fastcgi_temp_path ${join(nginxWork, 'fastcgi')};\n  uwsgi_temp_path ${join(nginxWork, 'uwsgi')};\n  scgi_temp_path ${join(nginxWork, 'scgi')};\n  server {\n    listen 127.0.0.1:${nginxPort};\n    server_name localhost;\n    root ${nginxRoot};\n    disable_symlinks on;\n    location = /_skrynia/ {\n      client_max_body_size 10m;\n      proxy_pass http://127.0.0.1:${kernelPort}/;\n      proxy_set_header Content-Type application/octet-stream;\n    }\n    location /apps/ { disable_symlinks off; try_files $uri =404; }\n    location / { try_files $uri =404; }\n  }\n}\n`);
     for (const d of ['body','proxy','fastcgi','uwsgi','scgi']) await mkdir(join(nginxWork, d), {recursive: true});
     const check = spawn(NGINX, ['-t', '-p', nginxWork, '-c', conf], {stdio: 'ignore'});
     await new Promise(r => check.on('exit', r));
@@ -194,7 +192,7 @@ async function main() {
     const bundleId = sha256hex(await readFile(new URL('../SHA256SUMS', import.meta.url)));
     const {link, password, release} = await install({
       bundleId, artifactRoot: source, nginxRoot, mailbox,
-      origin, app: 'admin-v3', endpoint: '/_skrynia/',
+      origin, app: 'admin-v3', endpoint: '/_skrynia/', programId: programId.toString('hex'),
       readCapFile, adminCapFile, adminCapsFile: '',
       publishHelper: wrapper, verifyHelper: wrapper,
       originUrl: new URL(origin),
@@ -267,10 +265,10 @@ async function main() {
       && /capability adapter loaded/.test(document.getElementById('capability-status')?.textContent || ''), null, {timeout: 30000});
 
     const session = await page.evaluate(() => globalThis.__skryniaNativeSession);
-    rec('chromium-unlocked-scoped-session', session.readCap === app && session.adminCap === adminHex);
+    rec('chromium-unlocked-scoped-session', session.programId === programId.toString('hex') && session.readCap === app && session.adminCap === adminHex);
     rec('chromium-session-has-no-forbidden-keys', !('token' in session) && !('operator' in session));
 
-    // Real P0/P1/edge success after unlock: actual native admin calls succeed.
+    // Real P0/P1 success after unlock: actual native admin calls succeed.
     const realResult = await page.evaluate(async (expectedApp) => {
       const caps = globalThis.__skryniaV3AdminCapabilities();
       const apps = await caps.listApps();
@@ -285,6 +283,10 @@ async function main() {
     await page.reload({waitUntil: 'load'});
     rec('chromium-reload-relocks', await page.evaluate(() => !globalThis.__skryniaNativeSession
       && !!document.getElementById('unlock-panel')));
+    await exerciseManagementPage({
+      page, origin, repository:join(kernel.us,'p0-programs'), managerId,
+      credential:managerCredential, echo, managementWasm, rec,
+    });
     await browser.close(); browser = null;
 
     console.log('E2E_RELEASE=' + release);

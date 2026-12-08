@@ -1,4 +1,4 @@
-//! Disposable loopback HTTP mock of the trusted edge (tests only).
+//! Disposable loopback HTTP mock of the public-ID endpoint (tests only).
 use super::mock_io::{Seen, field, read_request};
 use super::mock_reply::{respond, status};
 use std::io::Write;
@@ -19,21 +19,19 @@ pub struct MockEdge {
 }
 
 impl MockEdge {
-    pub fn start(reply: Reply, host: &str, origin: &str, cap: &str, count: usize) -> Self {
+    pub fn start(reply: Reply, program_id: [u8; 32], count: usize) -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&seen);
-        let (host, origin, cap) = (host.to_owned(), origin.to_owned(), cap.to_owned());
         std::thread::spawn(move || {
             for stream in listener.incoming().take(count) {
                 let mut stream = stream.unwrap();
                 let request = read_request(&mut stream);
-                let auth = field(&request, "x-skrynia-edge-capability") == cap;
-                let route = request.request_line == "POST /_skrynia/ HTTP/1.1"
-                    && field(&request, "host") == host
-                    && field(&request, "origin") == origin
-                    && field(&request, "content-type") == "application/octet-stream";
+                let auth = request.body.starts_with(&program_id);
+                let route = request.request_line == "POST / HTTP/1.1"
+                    && field(&request, "content-type") == "application/octet-stream"
+                    && field(&request, "x-skrynia-edge-capability").is_empty();
                 let failure = status(auth, route);
                 sink.lock().unwrap().push(request);
                 let bytes = respond(&reply, failure);

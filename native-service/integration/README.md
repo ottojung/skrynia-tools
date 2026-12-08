@@ -32,6 +32,6 @@ using disposable storage and synthetic credentials.
 
 The native-components workflow additionally builds two dedicated nested
 callback probes, tests the descriptor relay, and qualifies publication
-and the trusted edge. See that workflow for the complete test roster.
+and public program-ID dispatch. See that workflow for the complete test roster.
 Historical PR53 and PR122 artifacts use an obsolete ABI and are not
 valid evidence for this target.

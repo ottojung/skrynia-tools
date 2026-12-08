@@ -1,11 +1,11 @@
-use super::wire::native::Capabilities;
+use super::wire::{ProgramId, native::Capabilities};
 use url::Url;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 pub struct BrowserClient {
     pub(super) endpoint: Url,
-    pub(super) edge: String,
+    pub(super) program_id: ProgramId,
     pub(super) caps: Capabilities,
 }
 #[wasm_bindgen]
@@ -13,7 +13,7 @@ impl BrowserClient {
     #[wasm_bindgen(constructor)]
     pub fn new(
         url: &str,
-        edge: String,
+        program_id: String,
         read: String,
         write: Option<String>,
     ) -> Result<BrowserClient, JsValue> {
@@ -27,15 +27,13 @@ impl BrowserClient {
             || endpoint.fragment().is_some()
             || !endpoint.username().is_empty()
             || endpoint.password().is_some()
-            || edge.is_empty()
-            || !edge.bytes().all(|c| c.is_ascii_graphic())
         {
-            return Err(JsValue::from_str("invalid endpoint or edge capability"));
+            return Err(JsValue::from_str("invalid endpoint"));
         }
         let caps = Capabilities::new(&read, write.as_deref()).map_err(super::error)?;
         Ok(Self {
             endpoint,
-            edge,
+            program_id: ProgramId::from_hex(&program_id).map_err(super::error)?,
             caps,
         })
     }

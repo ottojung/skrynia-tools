@@ -4,12 +4,15 @@ use std::io::Read;
 
 impl SkryniaClient {
     pub(super) fn post(&self, frame: Vec<u8>) -> Result<Vec<u8>> {
+        let frame = self.program_id.frame(&frame)?;
+        if frame.len() > native::MAX_FRAME {
+            bail!("request exceeds frame limit including program ID");
+        }
         let mut bytes = Vec::new();
         let response = self
             .http
             .post(self.endpoint.clone())
             .header("Origin", self.endpoint.origin().ascii_serialization())
-            .header(native::EDGE_HEADER, &self.edge)
             .header("Content-Type", "application/octet-stream")
             .body(frame)
             .send()

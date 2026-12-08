@@ -32,3 +32,5 @@ pre{background:#101820;color:#e8f0f7;padding:14px;border-radius:8px;overflow:aut
   .badge.active{background:#214634;color:#bff0cf}
   .badge.error{background:#4b2424;color:#ffd0d0}
 }
+
+[hidden]{display:none!important}

@@ -58,12 +58,11 @@ def server(args, base, port):
 
 def run(args, base):
     operator, user = base / 'operator', base / 'user'
-    token, op_cap, admin = (os.urandom(32) for _ in range(3))
+    program_id, op_cap, admin = (os.urandom(32) for _ in range(3))
     iid = sha(admin)
-    (operator / 'security').mkdir(parents=True)
-    (operator / 'programs').mkdir()
-    (operator / 'security/program0.sha256').write_bytes(sha(token))
-    (operator / 'programs/root.wasm').write_bytes(args.p1.read_bytes())
+    operator.mkdir(parents=True)
+    (user / 'p0-programs').mkdir(parents=True)
+    (user / 'p0-programs' / (program_id.hex() + '.wasm')).write_bytes(args.p1.read_bytes())
     programs = user / 'programs'
     for name in ('active', 'blob', 'ready', 'appdata'):
         (programs / name).mkdir(parents=True)
@@ -74,7 +73,7 @@ def run(args, base):
 
     def call(op, payload, ok=True):
         with closing(http.client.HTTPConnection('127.0.0.1', port, timeout=30)) as conn:
-            conn.request('POST', '/', b'\x01' + token + bytes([1, op]) + payload)
+            conn.request('POST', '/', program_id + bytes([1, op]) + payload)
             reply = conn.getresponse()
             result = reply.read()
         assert reply.status == 200 and len(result) >= 6, (op, reply.status)

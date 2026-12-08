@@ -16,7 +16,6 @@ pub struct State {
     pub inp: usize,
     pub output: Vec<u8>,
     pub ram: Vec<u8>,
-    pub rpos: usize,
     pub files: Vec<(String, Vec<u8>)>,
     pub fpos: Vec<usize>,
     pub dirs: Vec<String>,
@@ -24,6 +23,8 @@ pub struct State {
     pub eval_code: Vec<u8>,
     pub eval_result: i64,
     pub eval_calls: usize,
+    pub ram_read_error: bool,
+    pub ram_write_error_at: Option<usize>,
     pub read_result: Option<i64>,
     pub write_result: Option<i64>,
 }

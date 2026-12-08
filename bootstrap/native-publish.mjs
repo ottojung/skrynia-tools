@@ -67,11 +67,26 @@ async function token() {
   if (st.size < 64 || st.size > 128) throw Error('token file size out of bounds');
   const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const buf = Buffer.alloc(128);
-    const {bytesRead} = await fd.read(buf, 0, 128, 0);
-    const value = buf.subarray(0, bytesRead).toString('utf8').trim();
-    if (!HEX64.test(value)) throw Error('invalid operator token');
-    return Buffer.from(value, 'hex');
+    const actual = await fd.stat();
+    if (!actual.isFile() || actual.dev !== st.dev || actual.ino !== st.ino ||
+        actual.nlink !== 1 || (actual.mode & 0o077) !== 0 ||
+        actual.uid !== st.uid || actual.size !== st.size) {
+      throw Error('publication credential file changed during open');
+    }
+    const buf = Buffer.alloc(129);
+    try {
+      // Read exactly the bounded file, even if read() returns a short chunk.
+      let at = 0;
+      while (at < buf.length) {
+        const {bytesRead} = await fd.read(buf, at, buf.length - at, at);
+        if (bytesRead === 0) break;
+        at += bytesRead;
+      }
+      if (at !== st.size) throw Error('publication credential size changed during read');
+      const value = buf.subarray(0, at).toString('utf8').trim();
+      if (!HEX64.test(value)) throw Error('invalid publication credential');
+      return Buffer.from(value, 'hex');
+    } finally { buf.fill(0); }
   } finally { await fd.close(); }
 }
 
@@ -91,12 +106,20 @@ function callRoot(base, tok, op, rel) {
     const req = mod.request(base, {method: 'POST', headers: {
       'Content-Type': 'application/octet-stream', 'Content-Length': frame.length}}, res => {
       const chunks = []; let total = 0;
-      res.on('data', c => { total += c.length; if (total <= 4) chunks.push(c); else finish({ok: false}); });
+      res.on('data', c => {
+        total += c.length;
+        if (total <= 4) chunks.push(c);
+        else {
+          finish({ok: false});
+          res.destroy(); // Do not leave a rejected unbounded reply open.
+        }
+      });
       res.on('aborted', () => finish({ok: false}));
+      res.on('error', () => finish({ok: false}));
       res.on('close', () => {
         if (settled) return;
         const body = Buffer.concat(chunks);
-        finish(res.statusCode === 200 && total === 4 && body.length === 4 && body.readInt32LE(0) === 0
+        finish(res.complete && res.statusCode === 200 && total === 4 && body.length === 4 && body.readInt32LE(0) === 0
           ? {ok: true} : {ok: false});
       });
     });
@@ -121,6 +144,7 @@ function getServed(base, rel, app) {
         if (total <= MAX_VERIFY_BYTES) h.update(c); else overCap = true;
       });
       res.on('aborted', () => finish(Error('aborted')));
+      res.on('error', () => finish(Error('response error')));
       res.on('close', () => {
         if (settled) return;
         if (!res.complete) return finish(Error('incomplete'));

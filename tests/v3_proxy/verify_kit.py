@@ -7,7 +7,8 @@ import re
 
 FILES = {
     "kernel": "kernel", "p0": "root.wasm", "p1": "service.wasm",
-    "edge": "edge", "echo": "echo.wasm", "p2": "theorem_lab_feedback_p2.wasm",
+    "echo": "echo.wasm", "p2": "theorem_lab_feedback_p2.wasm",
+    "management": "management.wasm",
 }
 
 
@@ -24,7 +25,9 @@ def verify(kit, tools_head, kernel_head):
                      for key, name in FILES.items()})
     if pins != expected:
         raise ValueError("source or artifact manifest mismatch")
-    for filename, keys in [("SHA256SUMS", list(FILES)[:-1]), ("SHA256SUMS.p2", ["p2"])]:
+    for filename, keys in [("SHA256SUMS", ["kernel", "p0", "p1", "echo"]),
+                           ("SHA256SUMS.p2", ["p2"]),
+                           ("SHA256SUMS.management", ["management"])]:
         roster = {}
         for line in (kit / filename).read_text().splitlines():
             digest, name = line.split("  ", 1)

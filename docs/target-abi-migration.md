@@ -75,8 +75,8 @@ validation and reentrant execution. The callback contract is unchanged:
 selector `-1` means no function and zero context handles; a nonnegative
 selector indexes the evaluator's table and must match the child's single
 import exactly. The function runs in its originating context; `arg0`/`arg1`
-are opaque i32 handles, not RAM addresses. Program 0 remains a token-checking
-dumb proxy whose `invoke` protocol is userland-only. A child imports exactly
+are opaque i32 handles, not RAM addresses. Program 0 remains a public program-ID
+execution proxy whose `invoke` protocol is userland-only. A child imports exactly
 one userland `p0.invoke`; fixed host imports are never injected into
 children.
 

@@ -7,8 +7,9 @@ change paths relative to those roots or require relocating persisted data.
 
 | Path / surface | Root | Kind | Publication status |
 |---|---|---|---|
-| `operator/security/program0.sha256` | private operator disk | token verifier | never published; read by Program 0 and the publication root to verify the token |
-| `operator/programs/root.wasm` | private operator disk | normal root program | private; Program 0 loads it with single-function `eval` |
+| `operator/security/publication-root.sha256` | private publication operator disk | publication credential verifier | never published; read only by the separate publication root |
+| `user/p0-programs/<id>.wasm` | ordinary dispatcher user disk | executable repository | private; shared by dispatcher and management, not public static assets |
+| `user/security/program-management.sha256` | dispatcher user disk | management verifier | private; independent management authority |
 | `user/programs/operator.cap` | private user disk | test operator capability | private |
 | `user/publication-requests/<8 hex>` | private root-writable user disk | request-only mailbox | create-only u32 ticket, bounded UTF-8 relative path, read-only to provider, removed by the root after the import |
 | `user/programs/active/<id>.bin` | private user disk | mutable code pointer | private; revoke any public entry before replacement |
@@ -22,7 +23,7 @@ change paths relative to those roots or require relocating persisted data.
 
 `skrynia-publication-root` is a separate root WASM built from this repository.
 It imports `syscall.publish`/`syscall.unpublish` directly, authenticates the
-operator token, validates generic path grammar and private-root exclusion,
+publication credential, validates generic path grammar and private-root exclusion,
 writes the mailbox, invokes the import synchronously and returns the outcome.
 Ordinary Program 0 does **not** import either publication syscall; children get no
 publication authority. The outcome contract is in
@@ -42,7 +43,7 @@ kernel, the produced root WASM, the real provider and real nginx.
   imported name or signature is unavailable.
 - The mailbox remains the private user root's `publication-requests/` directory;
   the target ABI addresses it as `user/publication-requests/`. The provider mounts it read-only;
-  nginx never mounts it and children cannot scope into it. A publication request whose path names
+  nginx never mounts it and the publication instance uses a separate user root. A publication request whose path names
   either qualified private root (`operator/...` or `user/...`) is rejected by the root before any
   ticket is written, so the mailbox cannot be mirrored into the nginx root under a qualified name.
 - Directory semantics are fail-closed: a missing source directory yields `INVALID_SOURCE` (3) and

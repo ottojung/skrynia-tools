@@ -20,7 +20,7 @@ The resulting local package is not a claim of npm publication.
 import init, { BrowserClient, sha256Hex } from "@ottojung/skrynia-tools-browser";
 await init();
 const client = new BrowserClient(
-  "https://app.example/_skrynia/", edgeCapability, readCapability, writeCapability
+  "https://app.example/_skrynia/", programId, readCapability, writeCapability
 );
 const bytes = new TextEncoder().encode("hello");
 await client.create("sample.hello", bytes);
@@ -28,10 +28,14 @@ const current = await client.get("sample.hello");
 if (current !== undefined) console.log(new TextDecoder().decode(current));
 ```
 
-The edge capability is supplied separately from the 32-byte hexadecimal read
-capability and optional corresponding write capability. The read-only form
-omits the fourth argument. No root or operator credential belongs in browser
-JavaScript.
+The 32-byte hexadecimal program ID is a public routing name. The SDK
+prefixes every native request with its raw 32 bytes; the response is the
+program output, without an ID envelope. Read and write capabilities remain
+separate application-level credentials. The read-only form omits the fourth
+argument. No global root token or specialized gateway is required. HTTPS
+validation in this SDK protects application credentials; Program 0 is unaware
+of the transport. The SDK retains its existing 16 MiB HTTP frame limit,
+including the 32-byte request prefix.
 
 ## API
 

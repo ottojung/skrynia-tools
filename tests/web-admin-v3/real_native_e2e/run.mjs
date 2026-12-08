@@ -1,18 +1,7 @@
 #!/usr/bin/env node
-// Real native HTTP end-to-end qualification for the web-admin-v3 proxy-only
-// Program 0 adapter. NO simulator, NO mock backend, NO fake adapter: this boots
-// the pinned compiled kernel + dumb P0 + ordinary WASM service + trusted edge
-// gateway, then drives the shipped web-admin binary transport over real HTTP.
-//
-// Proves two independent properties:
-//   A) createBinaryPostTransport() -> trusted gateway -> kernel -> P0 (auth +
-//      33-byte strip) -> ordinary service -> response -> adapter, byte-exact.
-//   B) Forged P0 framing (wrong version, truncated header, wrong/zero/digest
-//      token) is denied by the REAL pinned P0 at the kernel HTTP boundary.
-//
-// Disposable only: random 32-byte bearer generated per run, stored 0600 in a
-// temp dir, never logged, never in public assets, URLs or this source file.
-// No kernel/gateway source is modified; no deployment, TLS or DNS change.
+// Real native HTTP qualification using the public program-ID protocol.
+// Disposable compiled kernel, Program 0 and ordinary native service only.
+// The service retains its own application credentials; the routing ID is public.
 
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
@@ -29,7 +18,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const ADAPTER = new URL('../../../web-admin-v3/binary_transport.js', import.meta.url).href;
-const { createBinaryPostTransport } = await import(ADAPTER);
+const { createProgramPostTransport } = await import(ADAPTER);
 
 // Exact compiled-artifact pins (SHA-256 of bytes, verified at startup).
 // The compiled-stack runner supplies both path and digest. No historical
@@ -46,15 +35,13 @@ export const PINS = {
   kernel: pin('SKRYNIA_KERNEL_BIN', 'SKRYNIA_KERNEL_SHA256',
     'explicit-root K10 kernel compiled by compiled-stack'),
   p0: pin('SKRYNIA_P0_WASM', 'SKRYNIA_P0_SHA256',
-    'token-gating P0 compiled by compiled-stack'),
+    'program-ID dispatcher compiled by compiled-stack'),
   service: pin('SKRYNIA_P1_WASM', 'SKRYNIA_P1_SHA256',
     'ordinary nonzero WASM service compiled by compiled-stack'),
   echo: pin('SKRYNIA_ECHO_GUEST', 'SKRYNIA_ECHO_SHA256',
     'ordinary private guest compiled by compiled-stack'),
-  gateway: pin('SKRYNIA_EDGE_GATEWAY_BIN', 'SKRYNIA_EDGE_GATEWAY_SHA256',
-    'trusted edge gateway compiled by compiled-stack'),
 };
-export const P0_FRAME_PIN = '8a03330da0c9b1235f5866a41f1e2e9d1ef1732770753387521b5db904f7d217';
+export const P0_FRAME_PROTOCOL = 'program-id-32+opaque-payload';
 
 const results = [];
 function rec(name, ok, detail = '') {
@@ -143,86 +130,65 @@ export async function rawKernelBody(port, body, timeoutMs = 15000) {
     req.end(Buffer.from(body));
   });
 }
-export const framed = (token, payload) => Buffer.concat([Buffer.from([0x01]), Buffer.from(token), Buffer.from(payload)]);
+export function framed(programId, payload) {
+  const id = Buffer.from(programId);
+  assert.equal(id.length, 32, 'program ID width');
+  return Buffer.concat([id, Buffer.from(payload)]);
+}
+export const directEndpoint = port => `http://127.0.0.1:${port}/`;
+export function badRoutingFrames(programId, payload) {
+  const changed = Buffer.from(programId);
+  changed[0] ^= 1;
+  return [
+    ['unknown single-bit ID', framed(changed, payload)],
+    ['unknown all-zero ID', framed(Buffer.alloc(32), payload)],
+    ['unknown digest ID', framed(sha256buf(programId), payload)],
+    ['empty frame', Buffer.alloc(0)],
+    ['one-byte frame', programId.subarray(0, 1)],
+    ['31-byte truncated ID', programId.subarray(0, 31)],
+    ['withdrawn version/token envelope', Buffer.concat([Buffer.from([1]), changed, payload])],
+  ];
+}
 
-export async function startKernel({ base, port, token, opCap, logs }) {
+export async function startKernel({ base, port, programId, opCap, logs, management }) {
   const op = join(base, 'operator'), us = join(base, 'user');
-  await mkdir(join(op, 'security'), { recursive: true });
-  await mkdir(join(op, 'programs'), { recursive: true });
-  for (const s of ['active', 'blob', 'ready', 'appdata']) await mkdir(join(us, 'programs', s), { recursive: true });
-  await writeFile(join(op, 'security', 'program0.sha256'), sha256buf(token), { mode: 0o600 });
-  await writeFile(join(op, 'programs', 'root.wasm'), await readFile(PINS.service.path));
-  await writeFile(join(us, 'programs', 'operator.cap'), opCap);
+  const repository = join(us, 'p0-programs');
+  assert.equal(programId.length, 32, 'program ID width');
+  const file = join(repository, programId.toString('hex') + '.wasm');
+  const capFile = join(us, 'programs', 'operator.cap');
+  if (await exists(us)) {
+    // Restart means read the existing state, never silently repair it.
+    assert.equal(management, undefined, 'manager provisioning is first boot only');
+    assert.equal(await hashFile(file), PINS.service.sha256, 'persisted service pin');
+    assert.deepEqual(await readFile(capFile), Buffer.from(opCap));
+  } else {
+    await mkdir(op, { recursive: true });
+    await mkdir(repository, { recursive: true });
+    for (const s of ['active', 'blob', 'ready', 'appdata']) await mkdir(join(us, 'programs', s), { recursive: true });
+    await writeFile(file, await readFile(PINS.service.path), { flag: 'wx' });
+    await writeFile(capFile, opCap, { mode: 0o600, flag: 'wx' });
+    if (management) {
+      assert.equal(management.id.length, 32);
+      assert.equal(management.verifier.length, 32);
+      assert.notDeepEqual(management.id, programId);
+      const security = join(us, 'security');
+      await mkdir(security, { mode: 0o700 });
+      await writeFile(join(security, 'program-management.sha256'),
+        management.verifier, {mode:0o600,flag:'wx'});
+      await writeFile(join(repository, management.id.toString('hex') + '.wasm'),
+        management.wasm, {mode:0o600,flag:'wx'});
+    }
+  }
   const logPath = join(base, logs);
   const fd = fsn.openSync(logPath, 'a');
-  const proc = spawn(PINS.kernel.path, [], { env: { ...process.env,
-    SKRYNIA_ROOT_WASM: PINS.p0.path, SKRYNIA_OPERATOR_DIR: op, SKRYNIA_USER_DIR: us,
-    SKRYNIA_BIND: `127.0.0.1:${port}` }, stdio: ['ignore', fd, fd] });
+  const env = {...process.env, SKRYNIA_ROOT_WASM: PINS.p0.path,
+    SKRYNIA_OPERATOR_DIR: op, SKRYNIA_USER_DIR: us, SKRYNIA_BIND: `127.0.0.1:${port}`};
+  delete env.SKRYNIA_SYSCALL_URL;
+  const proc = spawn(PINS.kernel.path, [], { env, stdio: ['ignore', fd, fd] });
   proc.on('close', () => { try { fsn.closeSync(fd); } catch {} });
-  await waitTcp(port, proc, logPath);
+  try { await waitTcp(port, proc, logPath); }
+  catch (error) { await stopProc(proc); throw error; }
   return { proc, op, us, logPath };
-}
-
-export async function startGateway({ dir, port, kernelPort, token, edgeCap, logs, appHost, appOrigin }) {
-  await mkdir(dir, { recursive: true });
-  const tokenFile = join(dir, 'operator.token');
-  await writeFile(tokenFile, token, { mode: 0o600 });
-  const host = `127.0.0.1:${port}`;
-  const origin = `http://${host}`;
-  const hosts = [...new Set([host, ...(appHost ? [appHost] : [])])];
-  const origins = [...new Set([origin, ...(appOrigin ? [appOrigin] : [])])];
-  const cfgPath = join(dir, 'config.json');
-  await writeFile(cfgPath, JSON.stringify({
-    bind: host,
-    upstream: `http://127.0.0.1:${kernelPort}/`,
-    operator_token_file: tokenFile,
-    max_body_bytes: 4 * 1024 * 1024,
-    apps: [{ name: 'webadmin-v3-e2e', hosts, origins, edge_capabilities: [edgeCap] }],
-  }), { mode: 0o600 });
-  const logPath = join(dir, logs);
-  const fd = fsn.openSync(logPath, 'a');
-  const proc = spawn(PINS.gateway.path, [], { env: { ...process.env, SKRYNIA_EDGE_GATEWAY_CONFIG: cfgPath },
-    stdio: ['ignore', fd, fd] });
-  proc.on('close', () => { try { fsn.closeSync(fd); } catch {} });
-  await waitTcp(port, proc, logPath);
-  return { proc, host, origin, edgeCap, logPath };
-}
-
-// Minimal injected fetch for the shipped adapter: adds the gateway-only
-// session headers (edge cap + origin) that never live in the public bundle.
-export function gatewayFetch({ host, origin, edgeCap }) {
-  return (url, init) => new Promise((resolve, reject) => {
-    const u = new URL(url);
-    const body = Buffer.from(init.body);
-    const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search,
-      method: init.method || 'POST', headers: {
-        Host: host, Origin: origin, 'X-Skrynia-Edge-Capability': edgeCap,
-        'Content-Type': 'application/octet-stream', 'Content-Length': body.length,
-      } }, res => {
-      const chunks = []; res.on('data', c => chunks.push(c));
-      res.on('end', () => {
-        const buf = Buffer.concat(chunks);
-        resolve({ status: res.statusCode, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) });
-      });
-    });
-    req.on('error', reject); req.setTimeout(20000, () => req.destroy(new Error('gateway timeout')));
-    req.end(body);
-  });
-}
-
-// Raw gateway request for auth-boundary negatives (bypasses the adapter).
-export function rawGatewayPost({ host, origin, edgeCap, port, body }) {
-  return new Promise((resolve, reject) => {
-    const headers = { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length };
-    if (origin !== null) headers.Origin = origin;
-    if (edgeCap !== null) headers['X-Skrynia-Edge-Capability'] = edgeCap;
-    if (host !== null) headers.Host = host;
-    const req = http.request({ hostname: '127.0.0.1', port, path: '/_skrynia/', method: 'POST', headers }, res => {
-      res.resume(); res.on('end', () => resolve(res.statusCode));
-    });
-    req.on('error', reject); req.setTimeout(10000, () => req.destroy(new Error('gateway timeout')));
-    req.end(Buffer.from(body));
-  });
 }
 
 async function main() {
@@ -234,30 +200,21 @@ async function main() {
 
   const tmp = await mkdtemp(join(tmpdir(), 'webadmin-v3-native-e2e-'));
   const procs = [];
-  const token = randomBytes(32);
-  const tokenHex = Buffer.from(token).toString('hex');
-  const verifierHex = Buffer.from(sha256buf(token)).toString('hex');
+  const programId = randomBytes(32);
   const opCap = sha256buf(Buffer.from('webadmin-v3-e2e-operator-cap'));
   const adminCap = sha256buf(Buffer.from('webadmin-v3-e2e-admin-cap'));
   const iid = sha256buf(adminCap);
   let ok = false;
   try {
     const kernelPort = await freePort();
-    const kernel = await startKernel({ base: join(tmp, 'kernel'), port: kernelPort, token, opCap, logs: 'kernel.log' });
+    const kernel = await startKernel({ base: join(tmp, 'kernel'), port: kernelPort, programId, opCap, logs: 'kernel.log' });
     procs.push(kernel.proc);
     rec('pinned kernel booted with P0 root + ordinary P1 service', kernel.proc.exitCode === null,
       `bind 127.0.0.1:${kernelPort}`);
 
-    const edgePort = await freePort();
-    const edgeCap = 'webadmin-v3-e2e-' + randomBytes(16).toString('hex');
-    const gw = await startGateway({ dir: join(tmp, 'edge-gw'), port: edgePort, kernelPort, token, edgeCap, logs: 'gateway.log' });
-    procs.push(gw.proc);
-    rec('trusted edge gateway booted with server-only operator token', gw.proc.exitCode === null,
-      `bind ${gw.host}`);
-
-    // ---------- A) real end-to-end through the shipped web-admin adapter ----------
-    const transport = createBinaryPostTransport(`http://${gw.host}/_skrynia/`, gatewayFetch(gw));
-    rec('adapter bound to trusted gateway endpoint', transport.endpoint === `http://${gw.host}/_skrynia/`);
+    const endpoint = directEndpoint(kernelPort);
+    const transport = createProgramPostTransport(endpoint, programId.toString('hex'));
+    rec('adapter bound directly to kernel endpoint', transport.endpoint === endpoint);
     const op = async (payload, label) => {
       const resp = await transport.post(payload);
       assert.ok(resp instanceof Uint8Array, `${label}: adapter must return bytes`);
@@ -284,54 +241,38 @@ async function main() {
     const gotAgain = await op(appGetOp(iid, key), 'A8 repeatable read (rollback target readable)');
     rec('A8b repeat read stable', gotAgain.body.toString() === 'release-B');
 
-    // ---------- B) forged P0 framing denied by the REAL pinned P0 ----------
-    const payload = lookupOp(iid);
-    const badFrames = [
-      ['B1 wrong version 0x00 denied', Buffer.concat([Buffer.from([0x00]), token, payload])],
-      ['B2 wrong version 0x02 denied', Buffer.concat([Buffer.from([0x02]), token, payload])],
-      ['B3 wrong version 0xff denied', Buffer.concat([Buffer.from([0xff]), token, payload])],
-      ['B4 wrong token denied', framed(Buffer.from(Uint8Array.from(token, (b, i) => i ? b : b ^ 1)), payload)],
-      ['B5 zero token denied', framed(new Uint8Array(32), payload)],
-      ['B6 digest-as-token denied', framed(sha256buf(token), payload)],
-      ['B7 empty frame denied', Buffer.alloc(0)],
-      ['B8 1-byte frame denied', Buffer.from([0x01])],
-      ['B9 31-byte truncated header denied', Buffer.concat([Buffer.from([0x01]), token.subarray(0, 30)])],
-      ['B10 32-byte truncated header denied', Buffer.concat([Buffer.from([0x01]), token.subarray(0, 31)])],
-    ];
-    for (const [name, body] of badFrames) {
+    // Unknown or truncated public IDs must be rejected by Program 0,
+    // not merely decoded as errors by the ordinary service.
+    for (const [name, body] of badRoutingFrames(programId, lookupOp(iid))) {
       const r = await rawKernelBody(kernelPort, body);
-      let denied = r.http >= 400;
-      if (!denied) { try { denied = decodeResponse(r.body).status !== 0; } catch { denied = true; } }
       const hex = r.body.toString('hex');
-      const leaked = hex.includes(tokenHex) || hex.includes(verifierHex);
-      rec(name, denied && !leaked, `http ${r.http}${leaked ? ' SECRET LEAK' : ''}`);
+      const leaked = [opCap, adminCap].some(c => hex.includes(c.toString('hex')));
+      rec(name, r.http >= 400 && !leaked, `http ${r.http}`);
     }
     // Liveness: P0 denied frames must not kill the kernel or corrupt state.
     const alive = await op(appGetOp(iid, key), 'B11 kernel alive after forged frames');
     rec('B11b state unchanged after denial', alive.body.toString() === 'release-B');
 
-    // ---------- C) gateway auth boundary fail-closed ----------
-    const benign = Buffer.from([0x01, 0x04]);
-    const gwNeg = [
-      ['C1 wrong edge capability 401', { host: gw.host, origin: gw.origin, edgeCap: 'wrong', port: edgePort }, 401],
-      ['C2 missing edge capability 401', { host: gw.host, origin: gw.origin, edgeCap: null, port: edgePort }, 401],
-      ['C3 wrong origin 403', { host: gw.host, origin: 'http://evil.example', edgeCap, port: edgePort }, 403],
-      ['C4 wrong host 403', { host: 'evil.example', origin: gw.origin, edgeCap, port: edgePort }, 403],
-    ];
-    for (const [name, opts, expected] of gwNeg) {
-      const code = await rawGatewayPost({ ...opts, body: benign });
-      rec(name, code === expected, `http ${code}`);
-    }
+    // The public ID does not convey application mutation authority.
+    const wrongAdmin = randomBytes(32);
+    const wrongRegister = decodeResponse(await transport.post(registerOp(randomBytes(32), wrongAdmin, echoWasm)));
+    rec('public route does not authorize registration', wrongRegister.status === 1);
+    // Any 32-byte value may name a new, independent write namespace. A read
+    // capability used as a write capability cannot CAS the original object.
+    const wrongWrite = decodeResponse(await transport.post(appCasOp(iid, key, sha256buf(v2), Buffer.from('forged'))));
+    rec('read capability cannot CAS the original object', wrongWrite.status === 1);
+    const unchanged = decodeResponse(await transport.post(appGetOp(iid, key)));
+    rec('application state unchanged after denied writes', unchanged.status === 0 && unchanged.body.equals(v2));
 
     const evidence = {
       kind: 'web-admin-v3 real native HTTP E2E',
-      p0_frame_pin: P0_FRAME_PIN,
+      p0_frame_protocol: P0_FRAME_PROTOCOL,
       verified_at: new Date().toISOString(),
       pins: Object.fromEntries(Object.entries(PINS).map(([k, v]) => [k, { path: v.path, sha256: v.sha256, note: v.note }])),
       adapter: ADAPTER,
-      adapter_endpoint: `http://${gw.host}/_skrynia/`,
-      processes: { kernel: PINS.kernel.path, gateway: PINS.gateway.path },
-      token_policy: 'random 32-byte bearer per run, 0600 temp file, never logged; no root/issuer token in public assets/URLs/logs',
+      adapter_endpoint: endpoint,
+      processes: { kernel: PINS.kernel.path },
+      authority_policy: 'public routing ID; private disposable ordinary service capabilities',
       results,
       ALL_OK: results.every(r => r.ok),
     };
@@ -340,7 +281,7 @@ async function main() {
     }
     console.log(JSON.stringify(evidence, null, 2));
     console.log(evidence.ALL_OK
-      ? 'PASS web-admin-v3 real native HTTP E2E: adapter+trusted gateway+kernel+P0+ordinary service end-to-end, forged P0 framing fail-closed'
+      ? 'PASS web-admin-v3 real native HTTP E2E: adapter+kernel+P0+ordinary service end-to-end, forged P0 framing fail-closed'
       : 'FAIL web-admin-v3 real native HTTP E2E');
     ok = evidence.ALL_OK;
     if (!ok) process.exitCode = 1;

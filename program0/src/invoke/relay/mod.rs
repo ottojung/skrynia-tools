@@ -28,7 +28,7 @@ fn dispatch(c: &mut Ctx, f: &[u8]) -> Vec<u8> {
         10 => stream::call(c, f, &mut at, op),
         7 => rename::call(c, f, &mut at),
         9 => dir::call(c, f, &mut at),
-        12 | 13 | 15 => control::call(c, f, &mut at, op),
+        12 | 13 | 15..=19 => control::call(c, f, &mut at, op),
         _ => return reply(UNSUPPORTED, &[]),
     };
     if complete(f, at) {

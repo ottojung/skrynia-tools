@@ -1,4 +1,4 @@
-use super::native::Capabilities;
+use super::{ProgramId, native::Capabilities};
 use anyhow::{Result, bail};
 use reqwest::{Url, blocking::Client};
 
@@ -6,7 +6,7 @@ use reqwest::{Url, blocking::Client};
 pub struct SkryniaClient {
     pub(super) endpoint: Url,
     pub(super) http: Client,
-    pub(super) edge: String,
+    pub(super) program_id: ProgramId,
     pub(super) caps: Capabilities,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,7 +19,7 @@ pub trait Store {
     fn create(&self, key: &str, data: &[u8]) -> Result<CreateResult>;
 }
 impl SkryniaClient {
-    pub fn new(url: &str, edge: &str, read: &str, write: Option<&str>) -> Result<Self> {
+    pub fn new(url: &str, program_id: &str, read: &str, write: Option<&str>) -> Result<Self> {
         let endpoint = Url::parse(url).map_err(|_| anyhow::anyhow!("invalid endpoint"))?;
         let loopback = matches!(
             endpoint.host_str(),
@@ -30,14 +30,12 @@ impl SkryniaClient {
             || endpoint.fragment().is_some()
             || !endpoint.username().is_empty()
             || endpoint.password().is_some()
-            || edge.is_empty()
-            || !edge.bytes().all(|c| c.is_ascii_graphic())
         {
-            bail!("invalid endpoint or edge capability");
+            bail!("invalid endpoint");
         }
         Ok(Self {
             endpoint,
-            edge: edge.to_owned(),
+            program_id: ProgramId::from_hex(program_id)?,
             caps: Capabilities::new(read, write)?,
             http: Client::builder()
                 .timeout(std::time::Duration::from_secs(60))

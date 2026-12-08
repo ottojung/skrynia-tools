@@ -1,6 +1,4 @@
-//! Loopback-only trusted-edge HTTP adapter for P1 opcodes 20..=23.
-//! The bearer here is an independent, app-scoped edge capability. This module
-//! never sees, stores or forwards the private operator/P0 token.
+//! Loopback-only public-ID HTTP adapter for ordinary P1 opcodes 20..=23.
 mod call;
 #[cfg(test)]
 mod cases;
@@ -21,15 +19,15 @@ mod tests;
 #[cfg(test)]
 pub(super) use super::{Client, Config, P1Transport};
 use super::{Error, P1Failure, Result};
-pub use endpoint::Edge;
+pub use endpoint::ProgramEndpoint;
 
 pub struct HttpP1 {
-    edge: Edge,
+    edge: ProgramEndpoint,
     client: reqwest::blocking::Client,
 }
 
 impl HttpP1 {
-    pub fn new(edge: Edge) -> Result<Self> {
+    pub fn new(edge: ProgramEndpoint) -> Result<Self> {
         edge.validate()?;
         Ok(Self {
             client: call::client(&edge)?,
@@ -45,7 +43,7 @@ impl super::P1Transport for HttpP1 {
 }
 
 #[cfg(test)]
-pub(super) use cases::{CAP, HOST, ORIGIN, edge, res};
+pub(super) use cases::{PROGRAM_ID, edge, res};
 #[cfg(test)]
 pub(super) use mock::{MockEdge, Reply};
 #[cfg(test)]

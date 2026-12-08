@@ -3,7 +3,7 @@ use super::Reply;
 
 pub fn status(auth: bool, route: bool) -> u16 {
     if !auth {
-        401
+        500
     } else if !route {
         403
     } else {
@@ -17,7 +17,7 @@ pub fn respond(reply: &Reply, failure: u16) -> Vec<u8> {
     }
     let (code, body) = outcome(reply, failure);
     let location = match reply {
-        Reply::Redirect(port) => format!("Location: http://127.0.0.1:{port}/_skrynia/\r\n"),
+        Reply::Redirect(port) => format!("Location: http://127.0.0.1:{port}/\r\n"),
         _ => String::new(),
     };
     let head = format!(

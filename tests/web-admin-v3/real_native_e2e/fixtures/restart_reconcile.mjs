@@ -4,14 +4,14 @@
 // adapter + reconciliation UI. No simulator, no fake service, no mock adapter.
 //
 // Drop-after-commit: a loopback proxy forwards the POST to the real trusted
-// edge gateway -> kernel -> dumb P0 -> P1, lets the ACTIVATE commit, then
+// kernel -> dumb P0 -> P1, lets the ACTIVATE commit, then
 // destroys the client socket so binary_transport throws `transport_unknown`
 // and native_capabilities throws `uncertain`. We then assert:
 //   - the pointer DID commit (real native GET_ACTIVE shows exact revision N+1),
 //   - the shipped UI disables Activate, offers "Refresh state", and does NOT
 //     spend a second CAS (no blind repeat) until an explicit refresh,
 //   - after refresh the UI shows the authoritative revision.
-// Restart: kernel+gateway are stopped and restarted on the same private state
+// Restart: kernel is stopped and restarted on the same private state
 // dirs; every private-state file is hash-compared before/after to prove no
 // reinitialization, and durable GET_ACTIVE/LIST_VERSIONS are re-verified.
 //
@@ -32,8 +32,8 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import {
-  PINS, P0_FRAME_PIN, putId, putBlob, registerOp, decodeResponse,
-  startKernel, startGateway, gatewayFetch, freePort, stopProc,
+  PINS, P0_FRAME_PROTOCOL, putId, putBlob, registerOp, decodeResponse,
+  startKernel, directEndpoint, freePort, stopProc,
   sha256hex, sha256buf, hashFile, exists,
 } from '../run.mjs';
 
@@ -42,7 +42,7 @@ const ROOT = resolve(HERE, '../../../..');
 const WEB = join(ROOT, 'web-admin-v3');
 const TRANSPORT = new URL('../../../../web-admin-v3/binary_transport.js', import.meta.url).href;
 const NATIVE = new URL('../../../../web-admin-v3/native_capabilities.js', import.meta.url).href;
-const { createBinaryPostTransport } = await import(TRANSPORT);
+const { createProgramPostTransport } = await import(TRANSPORT);
 const { createNativeCapabilities } = await import(NATIVE);
 
 const OP = { STAGE: 9, SEAL: 10, ACTIVATE: 11, GET_ACTIVE: 12, LIST_VERSIONS: 13, LIST_PROGRAMS: 14 };
@@ -77,20 +77,13 @@ const SERVED = new Set(['index.html', 'main.js', 'apps.js', 'apps_ui.js', 'capab
   'binary_transport.js', 'native_capabilities.js', 'native_bootstrap.js', 'browser_storage.js',
   'crypto.js', 'vault.js', 'styles.css']);
 
-// Static origin with a switchable drop-after-commit proxy to the real gateway.
-// Binds port 0 by default to obtain an OS-assigned port without the
-// freePort() close-then-rebind TOCTOU window. When appHost/appOrigin are
-// omitted, they are derived from the actual bound port so the gateway can be
-// started after the static server is already listening.
-//
-// edgePort may be omitted initially and set later via setEdgePort() so the
-// static server can bind first; this prevents the OS from assigning the
-// freed edge reservation to the static listen(0) call.
-async function startStaticHost({ port, edgePort = null, appHost, appOrigin, edgeCap }) {
+// Static origin with a switchable drop-after-commit proxy to the real kernel.
+// The routing prefix is sent by the browser and forwarded unchanged.
+async function startStaticHost({ port, kernelPort = null, appHost, appOrigin, programId }) {
   const state = { drop: false, seen: [], activateCount: 0, afterCommit: null };
   let proxyHost = appHost;
   let proxyOrigin = appOrigin;
-  let upstreamPort = edgePort;
+  let upstreamPort = kernelPort;
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
     if (u.pathname !== '/_skrynia/') {
@@ -103,16 +96,15 @@ async function startStaticHost({ port, edgePort = null, appHost, appOrigin, edge
       } catch { res.writeHead(404); res.end(); }
       return;
     }
-    if (upstreamPort === null) { res.writeHead(502); res.end('edge port not configured'); return; }
+    if (upstreamPort === null) { res.writeHead(502); res.end('kernel port not configured'); return; }
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks);
     state.seen.push({ method: req.method, path: u.pathname, bytes: body.length });
-    // Forward to the REAL trusted edge gateway with its server-only cap.
+    // Forward exactly the browser request to the real kernel.
     const upstream = http.request({
-      hostname: '127.0.0.1', port: upstreamPort, path: '/_skrynia/', method: 'POST',
+      hostname: '127.0.0.1', port: upstreamPort, path: '/', method: 'POST',
       headers: {
-        Host: proxyHost, Origin: proxyOrigin, 'X-Skrynia-Edge-Capability': edgeCap,
         'Content-Type': 'application/octet-stream', 'Content-Length': body.length,
       },
     }, upstreamRes => {
@@ -120,7 +112,7 @@ async function startStaticHost({ port, edgePort = null, appHost, appOrigin, edge
       upstreamRes.on('data', c => out.push(c));
       upstreamRes.on('end', () => {
         const buf = Buffer.concat(out);
-        const isActivate = body.length > 2 && body[0] === 1 && body[1] === 11;
+        const isActivate = body.length >= 34 && body.subarray(0, 32).equals(programId) && body[32] === 1 && body[33] === 11;
         if (isActivate) { state.activateCount += 1; state.afterCommit = { http: upstreamRes.statusCode, body: buf, request: Buffer.from(body) }; }
         if (state.drop && isActivate) {
           // DROP AFTER COMMIT: the real service has committed; return an empty
@@ -146,7 +138,7 @@ async function startStaticHost({ port, edgePort = null, appHost, appOrigin, edge
   proxyOrigin = proxyOrigin || `http://${proxyHost}`;
   return {
     server, state, origin: proxyOrigin, host: proxyHost, port: actualPort,
-    setEdgePort(p) { upstreamPort = p; },
+    setKernelPort(p) { upstreamPort = p; },
   };
 }
 
@@ -216,9 +208,8 @@ export async function main() {
       rec(`pin ${name} sha256 ${pin.sha256.slice(0, 12)}`, got === pin.sha256, got.slice(0, 12));
       assert.equal(got, pin.sha256, `pin ${name} mismatch`);
     }
-    rec('P0 frame pin', P0_FRAME_PIN === '8a03330da0c9b1235f5866a41f1e2e9d1ef1732770753387521b5db904f7d217');
 
-    const token = randomBytes(32);
+    const programId = randomBytes(32);
     const opCap = randomBytes(32);
     const adminCap = randomBytes(32);
     const iid = sha256buf(adminCap);
@@ -233,26 +224,16 @@ export async function main() {
 
     const kernelPort = await freePort();
     const base = join(tmp, 'kernel');
-    let kernel = await startKernel({ base, port: kernelPort, token, opCap, logs: 'kernel.log' });
+    let kernel = await startKernel({ base, port: kernelPort, programId, opCap, logs: 'kernel.log' });
     procs.push(kernel.proc);
     rec('kernel booted with P0+P1', kernel.proc.exitCode === null, `127.0.0.1:${kernelPort}`);
-    const edgeCap = 'restart-e2e-' + randomBytes(16).toString('hex');
-    // Bind static origin on an OS-assigned port first. Only then reserve the
-    // edge gateway port while the static server is already bound, so the OS
-    // cannot hand the freed edge reservation to the static listen(0) call.
-    const host = await startStaticHost({ port: 0, edgeCap });
+    const host = await startStaticHost({ port: 0, kernelPort, programId });
     staticServer = host.server;
-    const appHost = host.host;
     const appOrigin = host.origin;
-    rec('independent static origin serves shipped admin app', true, appOrigin);
-    const edgePort = await freePort();
-    host.setEdgePort(edgePort);
-    let gw = await startGateway({ dir: join(tmp, 'edge'), port: edgePort, kernelPort, token, edgeCap, logs: 'gateway.log', appHost, appOrigin });
-    procs.push(gw.proc);
-    rec('trusted edge gateway booted', gw.proc.exitCode === null, gw.host);
+    rec('static origin forwards to kernel', true, appOrigin);
 
     // Provision ready history through the real shipped adapter (op 15/9/10).
-    let transport = createBinaryPostTransport(`http://${gw.host}/_skrynia/`, gatewayFetch(gw));
+    let transport = createProgramPostTransport(directEndpoint(kernelPort), programId.toString('hex'));
     const send = async frame => decodeResponse(await transport.post(frame));
     const okOp = async (name, frame, pred = () => true) => {
       const d = await send(frame);
@@ -270,7 +251,7 @@ export async function main() {
     const revA = parseActive(a0.body).revision;
 
     // ---- Drop-after-commit proxy and real Chromium UI ----
-    // Static origin is already listening (bound before gateway start to avoid
+    // Static origin is already listening (bound before kernel restart to avoid
     // freePort() close-then-rebind TOCTOU). Reuse the same host.
 
     const cdpPort = await freePort();
@@ -283,7 +264,7 @@ export async function main() {
     await new Promise((ok, no) => { socket.addEventListener('open', ok, { once: true }); socket.addEventListener('error', no, { once: true }); });
     const { send: cdp, evaluate } = makeCdp(socket);
     await cdp('Page.enable');
-    const session = { endpoint: appOrigin + '/_skrynia/', readCap: app, adminCap: adminCap.toString('hex') };
+    const session = { endpoint: appOrigin + '/_skrynia/', programId: programId.toString('hex'), readCap: app, adminCap: adminCap.toString('hex') };
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__skryniaNativeSession=' + JSON.stringify(session) + ';' });
     await cdp('Page.navigate', { url: appOrigin + '/' });
     await until(evaluate, 'document.readyState==="complete" && !!window.__skryniaV3AdminCapabilities && !!document.getElementById("status")', 'static app loaded');
@@ -364,23 +345,20 @@ export async function main() {
     const beforeState = await hashPrivateState(kernel.us);
     rec('private state has files', Object.keys(beforeState).length > 0, Object.keys(beforeState).length + ' files');
 
-    await stopProc(gw.proc); procs.splice(procs.indexOf(gw.proc), 1);
     await stopProc(kernel.proc); procs.splice(procs.indexOf(kernel.proc), 1);
     await delay(300);
-    rec('stopped kernel and gateway', true);
+    rec('stopped kernel', true);
 
     const kernelPort2 = await freePort();
-    kernel = await startKernel({ base, port: kernelPort2, token, opCap, logs: 'kernel-restart.log' });
+    kernel = await startKernel({ base, port: kernelPort2, programId, opCap, logs: 'kernel-restart.log' });
     procs.push(kernel.proc);
-    const edgePort2 = await freePort();
-    gw = await startGateway({ dir: join(tmp, 'edge-restart'), port: edgePort2, kernelPort: kernelPort2, token, edgeCap, logs: 'gateway-restart.log' });
-    procs.push(gw.proc);
-    rec('restarted on same private state dirs', true, `kernel ${kernelPort2}, gateway ${edgePort2}`);
+    host.setKernelPort(kernelPort2);
+    rec('restarted on same private state dirs', true, `kernel ${kernelPort2}`);
     const afterState = await hashPrivateState(kernel.us);
     rec('restart did NOT reinitialize private state', JSON.stringify(beforeState) === JSON.stringify(afterState),
       JSON.stringify(beforeState) === JSON.stringify(afterState) ? 'all private files byte-identical' : 'PRIVATE STATE CHANGED');
 
-    transport = createBinaryPostTransport(`http://${gw.host}/_skrynia/`, gatewayFetch(gw));
+    transport = createProgramPostTransport(directEndpoint(kernelPort2), programId.toString('hex'));
     const send2 = async frame => decodeResponse(await transport.post(frame));
     const d2 = await send2(getActiveOp(iid));
     const s2 = parseActive(d2.body);
@@ -400,7 +378,7 @@ export async function main() {
       kind: 'web-admin-v3 real-stack lost-reply reconciliation + restart (shipped UI, drop-after-commit)',
       verified_at: new Date().toISOString(),
       node: process.version,
-      p0_frame_pin: P0_FRAME_PIN,
+      p0_frame_protocol: P0_FRAME_PROTOCOL,
       pins: Object.fromEntries(Object.entries(PINS).map(([k, v]) => [k, { path: v.path, sha256: v.sha256 }])),
       private_state_before: beforeState,
       private_state_after: afterState,

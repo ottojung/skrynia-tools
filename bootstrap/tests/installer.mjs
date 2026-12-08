@@ -239,7 +239,7 @@ test('deploy.sh executes with verified SHA256SUMS anchor and exports bundle iden
   // covers exactly those files. The out-of-band anchor is the SHA256SUMS digest.
   const deploySrc = await readFile(new URL('../deploy.sh', import.meta.url));
   await writeFile(join(bdir, 'deploy.sh'), deploySrc, {mode: 0o700});
-  await writeFile(join(bdir, 'install.mjs'), "process.stdout.write(JSON.stringify({bundleId:process.env.SKRYNIA_BOOTSTRAP_BUNDLE_ID||''})+'\\n');\n", {mode: 0o600});
+  await writeFile(join(bdir, 'install.mjs'), "process.stdout.write(JSON.stringify({bundleId:process.env.SKRYNIA_BOOTSTRAP_BUNDLE_ID||'',programId:process.env.SKRYNIA_NATIVE_PROGRAM_ID||''})+'\\n');\n", {mode: 0o600});
   const sums = `${sha(deploySrc)}  deploy.sh\n${sha(await readFile(join(bdir, 'install.mjs')))}  install.mjs\n`;
   await writeFile(join(bdir, 'SHA256SUMS'), sums, {mode: 0o600});
   const anchor = sha(Buffer.from(sums));
@@ -253,6 +253,7 @@ test('deploy.sh executes with verified SHA256SUMS anchor and exports bundle iden
     SKRYNIA_BOOTSTRAP_SOURCE_SHA256: anchor,
     SKRYNIA_ARTIFACT_ROOT: root, SKRYNIA_NGINX_ROOT: nginx, SKRYNIA_PUBLICATION_MAILBOX: mailbox,
     SKRYNIA_ORIGIN_URL: 'https://admin.example.test',
+    SKRYNIA_NATIVE_PROGRAM_ID: hex('6'),
     SKRYNIA_NATIVE_READ_CAP_FILE: join(dir, 'read.cap'), SKRYNIA_NATIVE_ADMIN_CAP_FILE: join(dir, 'admin.cap'),
     SKRYNIA_PUBLISH_HELPER: join(dir, 'pub.sh'), SKRYNIA_VERIFY_HELPER: join(dir, 'ver.sh'),
   };
@@ -260,6 +261,7 @@ test('deploy.sh executes with verified SHA256SUMS anchor and exports bundle iden
   assert.equal(cp.status, 0, cp.stderr || cp.stdout);
   const out = JSON.parse(cp.stdout.trim());
   assert.equal(out.bundleId, anchor);
+  assert.equal(out.programId, hex('6'));
 });
 
 test('sha256sum -c detects a byte mutation of a published JS asset', async t => {

@@ -21,25 +21,27 @@ def path(value):
     return u32(len(value)) + value
 
 
-def request(port, token, payload):
+def request(port, program_id, payload):
     with closing(http.client.HTTPConnection('127.0.0.1', port, timeout=20)) as conn:
-        conn.request('POST', '/', b'\x01' + token + payload)
+        conn.request('POST', '/', program_id + payload)
         reply = conn.getresponse()
         return reply.status, reply.read()
 
 
 def run(args):
-    token = hashlib.sha256(b'disposable callback scope fixture').digest()
+    program_id = hashlib.sha256(b'disposable callback scope fixture').digest()
     with tempfile.TemporaryDirectory(prefix='skrynia-scope-') as directory:
         base = Path(directory)
         operator, user = base / 'operator', base / 'user'
         (operator / 'security').mkdir(parents=True)
         (operator / 'programs').mkdir()
         (user / 'data').mkdir(parents=True)
-        verifier = hashlib.sha256(token).digest()
+        verifier = hashlib.sha256(b'operator-only sentinel').digest()
         guest = args.guest.read_bytes()
         (operator / 'security/program0.sha256').write_bytes(verifier)
         (operator / 'programs/root.wasm').write_bytes(guest)
+        (user / 'p0-programs').mkdir()
+        (user / 'p0-programs' / (program_id.hex() + '.wasm')).write_bytes(guest)
         (user / 'data/allowed').write_bytes(b'allowed user data')
         (user / 'escape').symlink_to(operator / 'security/program0.sha256')
         (user / 'escape-dir').symlink_to(operator / 'security', target_is_directory=True)
@@ -64,7 +66,7 @@ def run(args):
                         time.sleep(0.2)
                 else:
                     raise RuntimeError('fixture kernel did not listen')
-                checks(port, token, operator, user, verifier, guest)
+                checks(port, program_id, operator, user, verifier, guest)
             finally:
                 proc.terminate()
                 try:
@@ -74,9 +76,9 @@ def run(args):
                     proc.wait(timeout=5)
 
 
-def checks(port, token, operator, user, verifier, guest):
+def checks(port, program_id, operator, user, verifier, guest):
     def raw(label, op, payload=b''):
-        status, reply = request(port, token, bytes([op]) + payload)
+        status, reply = request(port, program_id, bytes([op]) + payload)
         assert status == 200 and len(reply) >= 4, (label, status, len(reply))
         code = struct.unpack('<i', reply[:4])[0]
         print(label, code, flush=True)
@@ -147,8 +149,8 @@ def checks(port, token, operator, user, verifier, guest):
     assert (operator / 'security/program0.sha256').read_bytes() == verifier
     allowed()
     status, _ = request(port, bytes(32), b'\x01' + path(b'user/data/allowed') + u32(1))
-    assert status != 200, ('wrong bearer', status)
-    status, _ = request(port, token, b'\xff' + path(b'user/data/allowed') + u32(1))
+    assert status != 200, ('unknown program ID', status)
+    status, _ = request(port, program_id, b'\xff' + path(b'user/data/allowed') + u32(1))
     assert status != 200, ('trap', status)
     allowed()
     print('PASS: compiled P0 callback isolates operator root, including after a trap', flush=True)

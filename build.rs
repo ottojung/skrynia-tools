@@ -12,6 +12,7 @@ fn main() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     source_lints::check(root);
     source_lints::check(&root.join("program0"));
+    source_lints::check(&root.join("program-management"));
     source_lints::check(&root.join("native-service"));
     source_lints::check(&root.join("publication-root"));
     source_lints::check(&root.join("fullchain-integration"));

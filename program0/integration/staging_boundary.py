@@ -5,10 +5,9 @@ import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from dumb_p0_http import free_port, setup
+from program_id_lifecycle import Machine
 
 CAPACITY = 2 * 1024 * 1024 - 1152
-TOKEN = hashlib.sha256(b'P0 staging boundary disposable test').digest()
 
 
 def leb(n):
@@ -62,26 +61,29 @@ def main():
         print(label, hashlib.sha256(path.read_bytes()).hexdigest(), flush=True)
     with TemporaryDirectory(prefix='p0-stage-boundary-') as temp:
         root = Path(temp)
-        fixture = root / 'small.wasm'
-        fixture.write_bytes(SMALL)
-        srv = setup(root / 'stack', free_port(), kernel, p0, fixture, TOKEN)
-        try:
-            guest = srv.base / 'operator/programs/root.wasm'
-            for case, code, want in [
-                ('small', SMALL, 200),
-                ('exact', padded(CAPACITY), 200),
-                ('one-over', padded(CAPACITY + 1), 500),
-                ('recovery', SMALL, 200),
-            ]:
-                guest.write_bytes(code)
-                _, status, body = srv.send(b'', timeout=60)
-                actual = int(status.split()[1])
-                assert actual == want, (case, len(code), status, want)
+        registry = root / 'user/p0-programs'
+        registry.mkdir(parents=True)
+        (root / 'operator').mkdir()
+        # Provision immutable fixtures before serving. Distinct program IDs
+        # prevent an out-of-band file rewrite from bypassing the cache protocol.
+        cases = [
+            ('small', SMALL, 200),
+            ('exact', padded(CAPACITY), 200),
+            ('one-over', padded(CAPACITY + 1), 500),
+            ('recovery', SMALL, 200),
+        ]
+        for case, code, _ in cases:
+            ident = hashlib.sha256(case.encode()).hexdigest()
+            (registry / (ident + '.wasm')).write_bytes(code)
+        machine = Machine(root, kernel, p0)
+        with machine.running():
+            for case, code, want in cases:
+                ident = hashlib.sha256(case.encode()).digest()
+                actual, body = machine.post(ident)
+                assert actual == want, (case, len(code), actual, want)
                 if actual == 200:
                     assert body == b'', (case, len(body))
                 print('PASS', case, len(code), actual, flush=True)
-        finally:
-            srv.stop()
 
 
 if __name__ == '__main__':

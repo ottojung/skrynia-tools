@@ -1,5 +1,13 @@
 # One-time native-v3 trusted-host admin bootstrap
 
+**Program-ID migration:** The native admin session requires
+`SKRYNIA_NATIVE_PROGRAM_ID` (64 lowercase hexadecimal characters, public
+routing ID of the installed native service). Read/admin capabilities are
+unchanged. The browser sends the raw ID followed by the service payload.
+The specialized root-token gateway described in older implementation
+notes is withdrawn; real-stack qualification must use the new dispatcher.
+
+
 This is a one-time operator bootstrap, not a CLI. It publishes the v3 web
 admin assets as immutable static files through the already-provisioned native
 publication path and prints a stable link plus a freshly generated access

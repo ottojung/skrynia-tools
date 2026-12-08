@@ -69,6 +69,7 @@ if (j.action === 'verify') {
     origin: 'https://admin.example.test',
     app: 'admin-v3',
     endpoint: '/_skrynia/',
+    programId: hex('6'),
     readCapFile: readCap,
     adminCapFile: adminCap,
     adminCapsFile: '',
@@ -90,6 +91,8 @@ test('install refuses a missing or invalid bundle identity and unsafe origins/en
 
 test('install refuses invalid native authority files', async t => {
   const {dir, cfg} = await fixture(t);
+  await assert.rejects(install({...cfg, programId: ''}), /program ID/);
+  await assert.rejects(install({...cfg, programId: 'z'.repeat(64)}), /program ID/);
   await writeFile(join(dir, 'bad.cap'), 'not-hex', {mode: 0o600});
   await assert.rejects(install({...cfg, readCapFile: join(dir, 'bad.cap')}), /capability/);
   await writeFile(join(dir, 'bad.json'), JSON.stringify({app: 'root-token', cap: hex('c')}), {mode: 0o600});
@@ -154,7 +157,8 @@ test('vault is scoped, roster is exact and published assets stay public-safe', a
   const vaultBytes = await readFile(join(releaseDir, 'bootstrap.vault.json'));
   const vault = await decryptVault(vaultBytes, result.password, 'browser-admin-authority');
   assert.deepEqual(Object.keys(vault), ['schema', 'native']);
-  assert.deepEqual(Object.keys(vault.native), ['endpoint', 'readCap', 'adminCap', 'adminCaps']);
+  assert.deepEqual(Object.keys(vault.native), ['endpoint', 'programId', 'readCap', 'adminCap', 'adminCaps']);
+  assert.equal(vault.native.programId, hex('6'));
   assert.equal(vault.native.readCap, hex('a'));
   assert.equal(vault.native.endpoint, 'https://admin.example.test/_skrynia/');
   const raw = JSON.stringify(vault).toLowerCase();

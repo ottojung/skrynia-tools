@@ -1,10 +1,9 @@
-// The endpoint is the trusted same-origin gateway, not Program 0 directly.
-// The browser posts opaque bytes; the gateway constructs the pinned Program 0
-// token frame server-side. No root/issuer/write token belongs in public assets,
-// URLs or logs, and this adapter defines no native opcodes.
+// Generic HTTP transport and public Program 0 invocation framing.
+// Program IDs are routing names, not credentials. Application-level
+// credentials are carried only by the selected program's own protocol.
 export function createBinaryPostTransport(endpoint, fetchImpl = globalThis.fetch) {
   if (typeof endpoint !== 'string' || !/^https?:\/\//.test(endpoint)) {
-    throw Error('A valid trusted gateway HTTPS endpoint is required');
+    throw Error('A valid HTTP endpoint is required');
   }
   if (typeof fetchImpl !== 'function') {
     throw Error('Fetch capability is required');
@@ -24,19 +23,41 @@ export function createBinaryPostTransport(endpoint, fetchImpl = globalThis.fetch
           body: bytes,
         });
       } catch {
-        throw Object.assign(Error('Gateway request failed; outcome unknown'), {
+        throw Object.assign(Error('Endpoint request failed; outcome unknown'), {
           code: 'transport_unknown',
         });
       }
       const body = new Uint8Array(await response.arrayBuffer());
-      if (response.status < 200 || response.status >= 300) {
-        throw Object.assign(Error('Gateway rejected request (HTTP ' + response.status + ')'), {
+      if (response.status !== 200) {
+        throw Object.assign(Error('Unexpected endpoint response (HTTP ' + response.status + ')'), {
           code: 'rejected',
           status: response.status,
           body,
         });
       }
       return body;
+    },
+  };
+}
+
+// No opcode, version, authorization or transport metadata in the P0 prefix.
+export function createProgramPostTransport(endpoint, programId, fetchImpl = globalThis.fetch) {
+  if (typeof programId !== 'string' || !/^[0-9a-f]{64}$/.test(programId)) {
+    throw Object.assign(Error('A 32-byte hexadecimal program ID is required'), {code: 'invalid_input'});
+  }
+  const id = Uint8Array.from(programId.match(/../g), part => parseInt(part, 16));
+  const transport = createBinaryPostTransport(endpoint, fetchImpl);
+  return {
+    endpoint: transport.endpoint,
+    async post(bytes) {
+      const payload = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      if (payload.length > 16 * 1024 * 1024 - id.length) {
+        throw Object.assign(Error('Invocation request too large'), {code: 'invalid_input'});
+      }
+      const frame = new Uint8Array(id.length + payload.length);
+      frame.set(id);
+      frame.set(payload, id.length);
+      return transport.post(frame);
     },
   };
 }

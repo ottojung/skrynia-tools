@@ -30,6 +30,14 @@ program must be installed by an operator who trusts installed software.
 
 ## Initial provisioning
 
+The reusable native-components CI artifact `exact-compiled-stack` includes
+`management.wasm`, `SHA256SUMS.management`, and the management hash in
+`COMMIT_MANIFEST.txt`. Verify the exact source and artifact roster using
+`tests/v3_proxy/verify_kit.py`; the compiled lifecycle fixture exercises
+these exact packaged management, dispatcher and kernel bytes before upload.
+Do not use an earlier kit without the management guest.
+
+
 With the instance stopped, provision the ordinary manager guest in
 `user/p0-programs/<64 lowercase hexadecimal ID>.wasm` relative to the
 configured user root (i.e. `p0-programs/<id>.wasm` inside that root).

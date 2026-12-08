@@ -30,7 +30,7 @@ jobs:
       - name: Build ordinary guests
         run: |
           cargo build --locked --release --target wasm32-unknown-unknown -p skrynia-program0 -p skrynia-program-management
-          for fixture in echo_guest marker_guest t10_lock_guest; do
+          for fixture in echo_guest marker_guest t10_lock_guest trap_guest; do
             rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols "program0/integration/guests/${fixture}.rs" -o "$RUNNER_TEMP/${fixture}.wasm"
           done
       - name: Check real program ID lifecycle
@@ -41,6 +41,12 @@ jobs:
             --p0 target/wasm32-unknown-unknown/release/skrynia_program0.wasm \
             --management target/wasm32-unknown-unknown/release/skrynia_program_management.wasm \
             --echo "$RUNNER_TEMP/echo_guest.wasm" --marker "$RUNNER_TEMP/marker_guest.wasm"
+      - name: Public ID echo, trap recovery and concurrent execution
+        run: |
+          python3 program0/integration/target_p0_http.py \
+            --kernel upstream-skrynia/target/release/skrynia-server \
+            --p0 target/wasm32-unknown-unknown/release/skrynia_program0.wasm \
+            --guest "$RUNNER_TEMP/echo_guest.wasm" --trap-guest "$RUNNER_TEMP/trap_guest.wasm"
       - name: Exact executable boundary and shared lease recovery
         run: |
           python3 program0/integration/staging_boundary.py --kernel upstream-skrynia/target/release/skrynia-server --p0 target/wasm32-unknown-unknown/release/skrynia_program0.wasm

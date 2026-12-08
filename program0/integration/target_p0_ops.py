@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse, hashlib, pathlib, shutil, sys, tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from dumb_p0_http import check_sha
+from http_support import check_sha
 from program_id_lifecycle import Machine
 
 PROGRAM_ID = hashlib.sha256(b't2-ops5to10-program-id').digest()

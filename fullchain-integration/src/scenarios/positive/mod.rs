@@ -1,4 +1,4 @@
-//! Real full-chain positive: kernel->P0->P1->trusted edge->sender->HTTPS provider.
+//! Real full-chain positive: kernel->P0->P1->sender->HTTPS provider.
 mod asserts;
 mod ctx;
 mod more;

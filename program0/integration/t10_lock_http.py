@@ -23,7 +23,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from dumb_p0_http import Srv, check_sha, free_port, wait_port
+from http_support import RunningServer, check_sha, free_port, wait_port
 
 PROGRAM_ID = hashlib.sha256(b't10-shared-lease-fixture-id').digest()
 # Guest paths carry the kernel root token; host paths are under the user root.
@@ -49,10 +49,10 @@ def boot(root: pathlib.Path, kernel: pathlib.Path, p0: pathlib.Path, guest: path
     log = open(log_path, 'wb')
     proc = subprocess.Popen([str(kernel)], env=env, stdout=log, stderr=subprocess.STDOUT)
     wait_port(port, proc, log_path)
-    return Srv(root, port, PROGRAM_ID, proc, log), us
+    return RunningServer(port, proc, log), us
 
 
-def post(srv: Srv, role: bytes):
+def post(srv: RunningServer, role: bytes):
     import http.client
     conn = http.client.HTTPConnection('127.0.0.1', srv.port, timeout=90)
     try:

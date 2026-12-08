@@ -1,20 +1,20 @@
 # Security and failure boundaries
 
-> **Migration status:** This document describes the existing implementation. The
-> [current Program 0 intent](intent-records/program-dispatch.md) supersedes its
-> fixed-guest, root-token, specialized gateway and per-guest privilege assumptions.
-> Do not use those legacy design choices as requirements for new development.
-
-The kernel supplies generic execution and delegated resource operations. The
-ordinary native service owns application authentication and storage rules.
-A protocol implemented by a client is not an authority restriction.
+The kernel supplies generic execution and resource operations. Ordinary
+programs own their caller-facing authority. The repository/cache protocol
+relies on trusted installed software, not isolation between such programs.
 
 ## Credentials
 
-- The private root bearer is held by the trusted edge and checked by the
-  operator-supplied Program 0. It is never in browser code, URLs or logs.
-- The edge capability identifies an authorized app-scoped caller. Host and
-  Origin checks are complementary, not independent proof of authority.
+- Public routing IDs are cryptographically random names, not credentials.
+  Program 0 does not authenticate and cannot infer any transport properties.
+- The separate ordinary management program authenticates its own private
+  management credential before mutating the shared repository. Trusted
+  installed programs can access user RAM/disk; do not give arbitrary clients
+  an unrestricted machine-operation interface.
+- The separate publication root uses its own private publication credential.
+  It is not a Program 0 credential and must never appear in browser code,
+  URLs or logs.
 - The ordinary service addresses data by a 32-byte read capability; the
   corresponding write capability hashes to it. The read capability does not
   confer write authority. A write capability authorizes the namespace, not
@@ -48,12 +48,12 @@ for the optional client protocols.
 Private `open_disk` storage is not a static website root. Only the root program
 imports `syscall.publish`/`syscall.unpublish`; evaluated children cannot import
 that namespace. A dedicated generic publication root program is used for the
-publication lifecycle, while Program 0 remains a dumb token-checking proxy with
+publication lifecycle, while Program 0 remains a public program-ID dispatcher with
 no app policy and no mailbox authority. The mailbox remains on the private user root. The K10 migration explicitly
 addresses it as `user/publication-requests/<8 lower hex>`;
 the provider mounts only that directory read-only and nginx never mounts it.
 
-The root authenticates the operator token, accepts a bounded UTF-8 relative
+The publication root authenticates its publication credential, accepts a bounded UTF-8 relative
 path, rejects absolute/traversal/NUL/newline/backslash paths, empty or `.`/`..`
 segments, oversize input and private roots (`security`, `programs`,
 `publication-requests`, `operator`, `private`, `tokens`). Tickets come from
@@ -93,10 +93,10 @@ redirects and bounds native response frames to 16 MiB. Browser reads stream to
 that bound. Browser origin policy still applies.
 
 Static application origins are distinct from the admin origin and each other.
-The edge must not expose the root bearer or create a shared public writer.
-Ordinary guest callback scopes must not permit access to the operator's private
-filesystem or amplify delegated authority. Test these boundaries against compiled
-guests, not only mocked transports.
+An optional ordinary HTTP reverse proxy forwards binary bodies unchanged.
+No shared credential is injected. Ordinary program interfaces must enforce
+their own authority; the supplied callback exposes the user root, not the
+operator root. Test these boundaries against compiled guests.
 
 Publication requires explicit authorization before the provider receives a
 private ticket. The public nginx tree contains only explicit publication

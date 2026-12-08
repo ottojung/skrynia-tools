@@ -13,10 +13,6 @@ pub fn check(root: &Path) {
         }
     }
     for area in [
-        "v3-trusted-edge-gateway/src",
-        "v3-trusted-edge-gateway/tests",
-        "v3-trusted-edge-gateway/examples",
-        "v3-trusted-edge-gateway/benches",
     ] {
         let folder = root.join(area);
         if folder.is_dir() {

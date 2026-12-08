@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 from contextlib import contextmanager
 
-from dumb_p0_http import free_port, wait_port
+from http_support import free_port, wait_port
 
 MANAGER_ID = hashlib.sha256(b"disposable-management-id").digest()
 SECRET = hashlib.sha256(b"disposable-management-credential").digest()

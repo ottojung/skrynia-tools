@@ -13,7 +13,8 @@ const byRel = (a, b) => a.localeCompare(b);
 const WEB_ASSETS = [
   'apps.js', 'apps_ui.js', 'binary_transport.js', 'browser_storage.js',
   'capabilities.js', 'crypto.js', 'index.html', 'main.js', 'native_bootstrap.js',
-  'native_capabilities.js', 'styles.css', 'vault.js',
+  'native_capabilities.js', 'program_management.html', 'program_management.js',
+  'program_management_ui.js', 'styles.css', 'vault.js',
 ];
 
 async function fixture(t) {
@@ -275,7 +276,7 @@ test('sha256sum -c detects a byte mutation of a published JS asset', async t => 
   const check = () => spawnSync('sha256sum', ['-c', 'SHA256SUMS'], {cwd, encoding: 'utf8'});
   const clean = check();
   assert.equal(clean.status, 0, 'unmodified bundle must verify: ' + clean.stderr);
-  assert.equal((clean.stdout.match(/: OK$/gm) || []).length, 17, '17 OK lines');
+  assert.equal((clean.stdout.match(/: OK$/gm) || []).length, WEB_ASSETS.length + 5, 'all manifest entries verified');
   const asset = join(dir, 'web-admin-v3', 'main.js');
   const mutated = Buffer.from(await readFile(asset));
   mutated[0] ^= 0x01; // flip exactly one byte of a published JS asset

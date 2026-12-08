@@ -9,9 +9,12 @@ a9c4331b45668d9ed7d5dddcef673771abfea416c77c553712900f8bef76e6c9  ../web-admin-v
 e0a9ee4179a60fe161be9b4e7a2cafd25f2d8fc421fb63942fb38519c732484d  ../web-admin-v3/browser_storage.js
 671d16c6bc785e04016052feac8140144da025236536bfc0165b8c317c2b310c  ../web-admin-v3/capabilities.js
 63fab1a6ea91c55fed741397aca4c66eff45a662557612b4941c051a6c4b75e3  ../web-admin-v3/crypto.js
-b7277244feb3d115ee7640fb0c0dd26e068636003a42800bb8b5ae9f883b6592  ../web-admin-v3/index.html
 1b7f38ae7faa14f009008dfb5066f93c71091ed6c18da454feefe1c7c6f27584  ../web-admin-v3/main.js
 603ec624dbaef0bb9dbfca9b0c219dfa0bf1cba449da9b2d466ad7a9bbd2366f  ../web-admin-v3/native_bootstrap.js
 7e82188f7c42018f0171d05d8f9dfb9a11242ba57e43012facae77412ca971df  ../web-admin-v3/native_capabilities.js
-573f2a9e7698a80598852655393175cf76cdba99862d7d7745353e54c96b5b4e  ../web-admin-v3/styles.css
+9fdc1484d98038a684dc6d6bdd28bd094d659c64833111c0d219ddda0f067260  ../web-admin-v3/program_management.js
+5a798125106eea349cc46ecaa36afe077170e8fe567de8db8d1f7f51953efdf8  ../web-admin-v3/program_management_ui.js
 5c54e51dc06db7c4bb865d2501c0d749a256ce4579dbed200c07b803599e98d7  ../web-admin-v3/vault.js
+6b522e8e1df1fcf351379843a60eca62a19c8ab804c0125a6f1bc71a1b3d1cca  ../web-admin-v3/index.html
+b7153905b4bea0ad03b7064327fc70f83e0d8f46e32152c4804d2ede39a1d686  ../web-admin-v3/program_management.html
+a3d5b555d959f89672c02bb4fd0f5d7b307f5e68966eef8945a958a918e183ad  ../web-admin-v3/styles.css

@@ -112,6 +112,19 @@ def run(args, base: Path):
         machine.manage(2, second, -102)
         assert not list(registry.glob("*.tmp"))
         print("PASS public dispatch, rejected IDs, management authorization, create/modify/delete")
+        # Exercise the shipped browser adapter, not just a parallel encoder.
+        env = {
+            **os.environ,
+            "SKRYNIA_TEST_ENDPOINT": f"http://127.0.0.1:{machine.port}/",
+            "SKRYNIA_TEST_MANAGER": MANAGER_ID.hex(),
+            "SKRYNIA_TEST_MANAGEMENT_CREDENTIAL": SECRET.hex(),
+            "SKRYNIA_TEST_ECHO": str(args.echo),
+            "SKRYNIA_TEST_MARKER": str(args.marker),
+        }
+        subprocess.run(
+            ["node", str(Path(__file__).with_name("management_browser_adapter.mjs"))],
+            env=env, check=True, timeout=90,
+        )
     with machine.running():
         machine.invoke(first, b"restart", b"marker")
         machine.reject(second + b"deleted")

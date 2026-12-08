@@ -14,9 +14,10 @@ pub fn read_id(input_fd: i32) -> Result<[u8; ID_LEN], i32> {
                 (id.len() - done) as u64,
             )
         };
-        let Ok(n) = usize::try_from(n) else {
-            return Err(ERR_ID);
-        };
+        if n < 0 {
+            return Err(i32::try_from(n).unwrap_or(-3));
+        }
+        let n = usize::try_from(n).map_err(|_| ERR_ID)?;
         if n == 0 || n > id.len() - done {
             return Err(ERR_ID);
         }

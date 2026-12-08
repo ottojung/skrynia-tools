@@ -33,3 +33,13 @@ fn wide_negative_code_read_fails_closed() {
     assert_eq!(repository::load(ram, 0, &id), Err(-3));
     assert_eq!(super::alloc::unlease(ram, 0), 0);
 }
+
+#[test]
+fn id_read_error_is_not_misreported_as_malformed_input() {
+    for (read_error, expected) in [(-7, -7), (-4294967296, -3)] {
+        let (i, o, _) = support::seed(&[0x11; 32], b"guest", b"x");
+        fake::set_read_result(read_error);
+        assert_eq!(super::entry::skrynia_main(i, o), expected);
+        fake::inspect(|s| assert_eq!(s.eval_calls, 0));
+    }
+}

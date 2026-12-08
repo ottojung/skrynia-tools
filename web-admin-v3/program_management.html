@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Skrynia Program Repository</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<main>
+<header>
+<h1>Program repository management</h1>
+<p><a href="./index.html">Application release administration</a></p>
+<p>For trusted operators. This is the separate ordinary management program, not dispatcher authentication. Installing or replacing programs grants them access to the machine facilities.</p>
+</header>
+<section>
+<form id="manager-form" autocomplete="off">
+<label>Management program ID <input id="manager-id" type="text" required minlength="64" maxlength="64" pattern="[0-9a-f]{64}" spellcheck="false"></label>
+<label>Management credential <input id="manager-key" type="password" required minlength="64" maxlength="64" pattern="[0-9a-f]{64}" autocomplete="off" spellcheck="false"></label>
+<label>Operation <select id="manager-op"><option value="create">Create program</option><option value="modify">Replace program</option><option value="delete">Delete program</option></select></label>
+<label id="target-row" hidden>Target program ID <input id="target-id" type="text" minlength="64" maxlength="64" pattern="[0-9a-f]{64}" spellcheck="false"></label>
+<label id="module-row">Trusted WASM file <input id="module-file" type="file" accept=".wasm,application/wasm" required></label>
+<button id="manager-submit" type="submit">Execute operation</button>
+</form>
+<p id="manager-result" role="status" aria-live="polite"></p>
+<button id="manager-reconciled" type="button" hidden>I have independently reconciled the repository</button>
+<p>The credential is entered for each operation and never persisted by this page. Requests go to the same origin only. If a response is lost, verify the actual repository before continuing. An unknown creation may have succeeded without returning its ID. Do not blindly retry.</p>
+</section>
+</main>
+<script type="module" src="./program_management_ui.js"></script>
+</body>
+</html>

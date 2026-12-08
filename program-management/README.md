@@ -59,6 +59,22 @@ rename, then sync the parent directory while holding the repository lease.
 An ambiguous result must be reconciled rather than automatically retried.
 Do not modify registry files out of band while requests are active.
 
+## Browser operator interface
+
+The static administration bundle includes `program_management.html`.
+Serve it only on an operator-reviewed HTTPS origin (or a disposable loopback
+origin) with the same-origin `/_skrynia/` route to the generic dispatcher.
+Enter the public manager ID, the independent management credential and the
+requested operation. The credential is not persisted or added to a URL.
+Creation returns the allocated public ID; replacement preserves the selected
+ID. Only install WASM modules whose authors and behavior you trust.
+
+A lost, malformed or uncertain reply disables further mutations on the page
+until the operator acknowledges independent reconciliation. In particular an
+uncertain creation may have committed without returning its allocated ID:
+quiesce the instance and compare the registry with the intended installation
+before attempting another create. Refreshing the page is not reconciliation.
+
 ## Compiled lifecycle fixture
 
 Build the kernel and the Program 0 and management WASM guests, then run

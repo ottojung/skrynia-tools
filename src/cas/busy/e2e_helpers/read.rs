@@ -14,7 +14,7 @@ pub(super) fn read_req(s: &mut TcpStream, i: usize) -> anyhow::Result<Vec<u8>> {
         }
         anyhow::ensure!(buf.len() <= 65536, "request header too large");
     };
-    let head = std::str::from_utf8(&buf[..head_end])?;
+    let head = std::str::from_utf8(&buf[..head_end])?.to_owned();
     let first = head.lines().next().unwrap_or("");
     anyhow::ensure!(
         first == "POST / HTTP/1.1",

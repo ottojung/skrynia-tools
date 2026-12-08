@@ -1,5 +1,10 @@
 # Skrynia Tools architecture
 
+> **Migration status:** This document describes the existing implementation. The
+> [current Program 0 intent](intent-records/program-dispatch.md) supersedes its
+> fixed-guest, root-token, specialized gateway and per-guest privilege assumptions.
+> Do not use those legacy design choices as requirements for new development.
+
 Skrynia is a generic WASM execution kernel. Application protocols belong to
 ordinary user-supplied programs. Tools provides optional components:
 

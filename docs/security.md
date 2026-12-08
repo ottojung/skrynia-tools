@@ -1,5 +1,10 @@
 # Security and failure boundaries
 
+> **Migration status:** This document describes the existing implementation. The
+> [current Program 0 intent](intent-records/program-dispatch.md) supersedes its
+> fixed-guest, root-token, specialized gateway and per-guest privilege assumptions.
+> Do not use those legacy design choices as requirements for new development.
+
 The kernel supplies generic execution and delegated resource operations. The
 ordinary native service owns application authentication and storage rules.
 A protocol implemented by a client is not an authority restriction.

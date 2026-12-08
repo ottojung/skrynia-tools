@@ -4,6 +4,11 @@ use super::{Kind, S};
 pub unsafe fn seek(fd: i32, shift: i64) -> i64 {
     S.with(|s| {
         let mut b = s.borrow_mut();
+        if shift != 0
+            && let Some(rc) = b.seek_result.take()
+        {
+            return rc;
+        }
         let k = b.get(fd).cloned();
         let (pos, len) = match k {
             Some(Kind::Ram) => (b.fpos[fd as usize], b.ram.len()),

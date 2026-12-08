@@ -1,17 +1,22 @@
 # Program 0 on the target ABI
 
-Derivative design for owner-approved ABI 3.1 (2026-11-27). Program 0 is a
-token verifier and a dumb generic proxy. No application policy, no embedded
-kernel program, no production deployment.
+Derivative design for owner-approved ABI 3.1. Program 0 is a
+transport-agnostic program-ID invocation proxy with a generic descriptor
+callback. No application policy, no embedded kernel program, no production
+deployment. Intent: `docs/intent-records/program-dispatch.md`; repository
+protocol: `docs/program-repository-protocol.md`.
 
 ## Entry and boundaries
 
 The kernel calls the root export `skrynia_main(input_fd, output_fd) -> i32`.
 Fixed imports use `skrynia_v3_1`; u64 buffer pointers address the caller's
-exported linear memory. P0 loads the operator-selected child from
-`operator/programs/root.wasm` directly into its private memory using bulk
-read. It calls one `eval(code, size, invoke_selector, input_handle,
-output_handle)`, with code snapshotted by the kernel before execution.
+exported linear memory. The caller supplies `[32-byte program ID][payload]`.
+P0 reads the opaque ID, loads `user/programs/<64 lowercase hex>.wasm` from
+disk (through the bounded shared-RAM cache) into its private memory using
+bulk read, and calls one `eval(code, size, invoke_selector, input_handle,
+output_handle)` with the payload still unread on the input handle. Code is
+snapshotted by the kernel before execution. There is no token, no
+authentication scheme and no mandatory gateway.
 The child's single import is `p0.invoke(ctx: i32, op: i32, value: i32) -> i64`.
 P0 selects its own callback from its exported indirect table. The context
 and two eval handles remain opaque userland values.
@@ -51,10 +56,11 @@ silently truncating a larger request. A READ transport error other than EOF
 
 ## Per-request isolation and recovery
 
-Every request gets a fresh root instance and private buffers. The only shared
-RAM usage is the 16 one-byte owner tags at offsets 64–79 and the resource
-lease at offset 80. P0 grows RAM to at least 81 bytes if needed, without
-shrinking an already larger object. Owner tags are claimed by CAS and released
+Every request gets a fresh root instance and private buffers. Shared RAM
+usage is the 16 one-byte owner tags at offsets 64–79, the resource lease at
+offset 80, and the bounded program cache at offsets 81–2_096_128 (see
+`docs/program-repository-protocol.md`). P0 grows RAM monotonically to the
+cache bound if needed, without shrinking an already larger object. Owner tags are claimed by CAS and released
 on request exit; the slot index identifies the lease owner, not a scratch
 buffer. Authentication and private code loading occur before owner acquisition.
 

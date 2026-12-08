@@ -2,7 +2,13 @@
 use super::{BUSY, ERR_RANGE, FREE, META_AT, META_END, SLOTS, abi};
 
 pub fn ensure(fd: i32) -> Result<(), i32> {
-    let target = META_END as i64;
+    ensure_to(fd, META_END)
+}
+
+/// Grow the shared RAM object to at least `target` bytes, never shrinking it.
+/// Returns with the stream position restored to zero on success.
+pub fn ensure_to(fd: i32, target: u64) -> Result<(), i32> {
+    let target = target as i64;
     let at = unsafe { abi::seek(fd, target) };
     if at == target {
         return if unsafe { abi::seek(fd, -target) } == 0 {
@@ -14,7 +20,7 @@ pub fn ensure(fd: i32) -> Result<(), i32> {
     if at > 0 && unsafe { abi::seek(fd, -at) } != 0 {
         return Err(ERR_RANGE);
     }
-    if unsafe { abi::truncate(fd, META_END) } != 0 {
+    if unsafe { abi::truncate(fd, target as u64) } != 0 {
         return Err(ERR_RANGE);
     }
     Ok(())

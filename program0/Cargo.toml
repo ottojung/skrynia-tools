@@ -8,3 +8,6 @@ description = "Transport-agnostic program-ID invocation proxy (Program 0) for Sk
 
 [lib]
 crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+skrynia-program-repository = { path = "../program-repository" }

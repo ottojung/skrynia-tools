@@ -1,6 +1,5 @@
 //! This credential belongs solely to the management program.
-pub type ProgramId = [u8; 32];
-pub const MAX_CODE: usize = 2_096_000;
+pub use skrynia_program_repository::{MAX_CODE, ProgramId};
 
 use super::Failure;
 pub enum Operation<'a> {

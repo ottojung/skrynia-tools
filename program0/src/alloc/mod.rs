@@ -11,10 +11,8 @@ pub use slot::*;
 pub const ERR_RANGE: i32 = -6;
 pub const FREE: i32 = 0;
 pub const BUSY: i32 = 1;
-pub const SLOTS: u64 = 16;
-pub const META_AT: u64 = 64;
+pub use skrynia_program_repository::{LOCK_AT, META_AT, SLOTS};
 /// One absolute, slot-independent byte: the generic userland lease owner.
-pub const LOCK_AT: u64 = META_AT + SLOTS;
 pub const META_END: u64 = LOCK_AT + 1;
 /// Non-owner or unheld release attempt, reported as a precise protocol error.
 pub const ERR_NOT_OWNER: i32 = -4;

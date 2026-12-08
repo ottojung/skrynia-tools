@@ -1,5 +1,7 @@
 //! Generic userland resource lease and bounded no-callback nested eval relay.
-use super::{Ctx, INVALID, UNSUPPORTED, alloc, complete, nested, reply};
+use super::{Ctx, INVALID, UNSUPPORTED, abi, alloc, complete, nested, reply, word};
+
+mod ram;
 
 pub fn call(c: &mut Ctx, f: &[u8], at: &mut usize, op: u8) -> Vec<u8> {
     match op {
@@ -17,6 +19,7 @@ pub fn call(c: &mut Ctx, f: &[u8], at: &mut usize, op: u8) -> Vec<u8> {
             reply(alloc::mediated(c.ram, c.slot, op), &[])
         }
         15 => nested::call(c, f, at),
+        16..=19 => ram::call(c, f, at, op),
         _ => reply(UNSUPPORTED, &[]),
     }
 }

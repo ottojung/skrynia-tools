@@ -102,6 +102,9 @@ rename, never in-place writes. No lease spans evaluation.
 ## Generic callback
 
 The existing `p0.invoke` framed callback is preserved (descriptor relay, CAS
-lock ops 12/13, bounded nested eval op 15). The repository needs no new
-callback op: Program 0 accesses shared RAM through its own ABI descriptors
-(`open_ram`, `read`, `write`, `seek`, `cas1`), not through the child callback.
+lock ops 12/13, bounded nested eval op 15). Generic descriptor operations 16–19 expose RAM,
+relative seek, truncate and byte CAS to installed programs through the same
+callback. These are not special management opcodes. Program 0 uses its own
+ordinary ABI descriptors. The pure Rust `skrynia-program-repository` crate
+exports the common path encoding, size bounds and absolute layout constants;
+independent programs may implement the documented protocol without this crate.

@@ -4,15 +4,10 @@ mod cache;
 mod disk;
 mod identity;
 mod ram;
-pub use identity::{ERR_ID, ID_LEN, path, read_id};
-
-pub const ID_AT: u64 = alloc::META_END;
-pub const LEN_AT: u64 = ID_AT + ID_LEN as u64;
-pub const STATE_AT: u64 = LEN_AT + 4;
-pub const CODE_AT: u64 = STATE_AT + 11;
-pub const CACHE_END: u64 = CODE_AT + code::MAX_CODE as u64;
-pub const INVALID: i32 = 0;
-pub const VALID: i32 = 1;
+pub use identity::{ERR_ID, read_id};
+pub use skrynia_program_repository::{
+    CACHE_END, CODE_AT, ID_AT, ID_LEN, INVALID, LEN_AT, STATE_AT, VALID, path,
+};
 
 pub fn ensure(fd: i32) -> Result<(), i32> {
     alloc::ensure_to(fd, CACHE_END)

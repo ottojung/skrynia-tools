@@ -1,5 +1,5 @@
-use super::identity::PATH_LEN;
 use super::{ID_LEN, abi, code, path};
+use skrynia_program_repository::PATH_LEN;
 pub(super) fn disk_read(id: &[u8; ID_LEN]) -> Result<Vec<u8>, i32> {
     let path = path(id);
     let src = unsafe { abi::open_disk(path.as_ptr() as u64, PATH_LEN as u64, 1) };

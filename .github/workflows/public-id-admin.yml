@@ -72,6 +72,35 @@ jobs:
           for fixture in run p1_admin_ops p1_admin_adapter; do
             E2E_EVIDENCE_OUT="$RUNNER_TEMP/direct-$fixture.json" node "tests/web-admin-v3/real_native_e2e/$fixture.mjs"
           done
+      - name: Genuine ENOSPC and restart with public ID
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 tests/v3_proxy/enospc_recovery.py --self-test
+          VOL="$RUNNER_TEMP/direct-enospc-volume"
+          LOGS="$RUNNER_TEMP/direct-enospc-logs"
+          MANIFEST="$RUNNER_TEMP/direct-enospc-manifest.txt"
+          mkdir -p "$VOL" "$LOGS"
+          cleanup() {
+            sudo umount "$VOL" 2>/dev/null || true
+            rmdir "$VOL" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          sudo mount -t tmpfs -o size=8m,nosuid,nodev,noexec tmpfs "$VOL"
+          {
+            echo "kernel=$SKRYNIA_KERNEL_HEAD"
+            echo "kernel_head=$SKRYNIA_KERNEL_HEAD"
+            echo "tools_head=$(git rev-parse HEAD)"
+            echo "sha256_kernel=$SKRYNIA_KERNEL_SHA256"
+            echo "sha256_p0=$SKRYNIA_P0_SHA256"
+            echo "sha256_p1=$SKRYNIA_P1_SHA256"
+            echo "sha256_p2=$SKRYNIA_ECHO_SHA256"
+          } > "$MANIFEST"
+          python3 tests/v3_proxy/enospc_recovery.py \
+            --kernel "$SKRYNIA_KERNEL_BIN" --p0 "$SKRYNIA_P0_WASM" \
+            --p1 "$SKRYNIA_P1_WASM" --guest "$SKRYNIA_ECHO_GUEST" \
+            --volume "$VOL" --log-dir "$LOGS" --manifest "$MANIFEST" \
+            --kernel-head "$SKRYNIA_KERNEL_HEAD" --tools-head "$(git rev-parse HEAD)"
       - name: Install Chromium
         run: |
           npm ci --prefix tests/browser
@@ -98,4 +127,6 @@ jobs:
           path: |
             ${{ runner.temp }}/direct-admin-pins.txt
             ${{ runner.temp }}/direct-*.json
+            ${{ runner.temp }}/direct-enospc-logs/kernel.log
+            ${{ runner.temp }}/direct-enospc-manifest.txt
           if-no-files-found: warn

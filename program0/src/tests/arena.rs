@@ -15,19 +15,20 @@ fn code_accepts_exact_capacity_without_shared_staging() {
         } else {
             assert_eq!(result, Err(alloc::ERR_RANGE));
         }
-        assert_eq!(alloc::unlease(ram, 0), 0);
+        fake::inspect(|s| assert_eq!(s.ram[alloc::LOCK_AT as usize], 0));
     }
 }
 
 #[test]
 fn ensure_never_shrinks_existing_ram() {
     let (_, _, ram) = fake::seed(vec![], vec![]);
-    let beyond = alloc::META_END + 50;
+    let beyond = repository::CACHE_END + 50;
     assert_eq!(unsafe { abi::truncate(ram, beyond + 10) }, 0);
     assert_eq!(unsafe { abi::seek(ram, beyond as i64) }, beyond as i64);
     assert_eq!(unsafe { abi::write1(ram, 0x5A) }, 0);
     assert_eq!(unsafe { abi::seek(ram, -(beyond as i64 + 1)) }, 0);
-    assert_eq!(alloc::ensure(ram), Ok(()));
+    assert_eq!(repository::ensure(ram), Ok(()));
+    fake::inspect(|s| assert_eq!(s.ram.len(), (beyond + 10) as usize));
     assert_eq!(unsafe { abi::seek(ram, beyond as i64) }, beyond as i64);
     assert_eq!(unsafe { abi::read1(ram) }, 0x5A);
 }

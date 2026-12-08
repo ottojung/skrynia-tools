@@ -31,7 +31,7 @@ fn wide_negative_code_read_fails_closed() {
     repository::ensure(ram).expect("cache region");
     fake::set_read_result(-4294967296);
     assert_eq!(repository::load(ram, 0, &id), Err(-3));
-    assert_eq!(super::alloc::unlease(ram, 0), 0);
+    fake::inspect(|s| assert_eq!(s.ram[super::alloc::LOCK_AT as usize], 0));
 }
 
 #[test]

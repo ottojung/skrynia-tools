@@ -56,8 +56,15 @@ Absolute byte offsets in the kernel-provided shared RAM object:
 
 The lease byte keeps its existing semantics: `0` free, `1..=16` owner tag.
 The cache is one bounded entry. Programs beyond the current executable size
-limit are rejected. Program 0 grows the object monotonically
-to 2_096_128 bytes and never shrinks it.
+limit are rejected. Program 0 ensures a region of at least 2_096_128 bytes. The kernel's
+relative seek and truncate operations are not an atomic grow-only primitive.
+During instance startup, complete one invocation (including a rejected
+unknown-ID request) before allowing concurrent invocations of programs that
+resize RAM beyond this region. A cooperating program must preserve the
+reserved prefix and must not truncate it while the dispatcher is active.
+After initialization, a Program 0 request checks for the existing capacity
+and does not truncate a larger RAM object. This is a cooperative protocol
+obligation, not a kernel-enforced restriction on trusted programs.
 
 ## Cache protocol (Program 0, reader)
 
@@ -74,8 +81,8 @@ A crash or failed I/O mid-refill leaves the state invalid (or the previous
 untouched entry), so a half-written entry is never treated as valid. Cache
 read/allocation errors fall back to disk, and a failed advisory cache fill
 does not prevent execution of a successfully loaded durable snapshot.
-Failure to acquire or release valid synchronization metadata remains a
-request failure. If a crashed request left the lease owned, the cache is bypassed
+An error in synchronization metadata initialization, acquisition or release
+remains a request failure; cache entry I/O errors are advisory. If a crashed request left the lease owned, the cache is bypassed
 (disk fallback) until the owner or a quiescing operator clears it; correctness
 never depends on the lease.
 

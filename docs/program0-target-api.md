@@ -61,8 +61,10 @@ memory is per invocation and cannot be the persistent cache. On a miss,
 load the current durable executable and publish the cache entry only
 after initialization. On a hit, copy a valid cached snapshot into the
 evaluator's private linear memory for eval. RAM entries are disposable:
-restart, eviction, allocation failure or cache loss must not lose durable
-programs. Eviction changes no semantics.
+restart, eviction or cache loss must not lose durable programs. Cache-entry
+allocation failures fall back to disk; failure to initialize the shared
+request metadata can reject an invocation without mutating durable code.
+Eviction changes no semantics.
 
 Program 0 and the management program need a coherent registry/cache
 protocol: the implemented single-entry cache uses the cooperative shared lease and

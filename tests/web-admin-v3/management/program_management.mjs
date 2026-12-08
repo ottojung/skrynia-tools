@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createProgramManagement, MAX_CODE} from '../../web-admin-v3/program_management.js';
+import {createProgramManagement, MAX_CODE} from '../../../web-admin-v3/program_management.js';
 
 const endpoint = 'https://admin.example.test/_skrynia/';
 const manager = '10'.repeat(32), credential = '20'.repeat(32), target = '30'.repeat(32);

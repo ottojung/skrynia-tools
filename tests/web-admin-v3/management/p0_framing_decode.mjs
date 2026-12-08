@@ -1,6 +1,6 @@
 // Exercise the actual client transport, not a duplicate server-side parser.
 import assert from 'node:assert/strict';
-import {createProgramPostTransport} from '../../web-admin-v3/binary_transport.js';
+import {createProgramPostTransport} from '../../../web-admin-v3/binary_transport.js';
 
 const id = '00ff'.repeat(16);
 const payload = Uint8Array.from([0, 7, 8, 1, 255]);

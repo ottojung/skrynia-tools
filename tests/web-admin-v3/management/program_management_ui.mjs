@@ -23,7 +23,7 @@ globalThis.fetch = async (url, init) => {
   assert.equal(init.body.length, 97);
   return new Promise((res, rej) => { response = res; reject = rej; });
 };
-await import('../../web-admin-v3/program_management_ui.js');
+await import('../../../web-admin-v3/program_management_ui.js');
 const submit = () => $('manager-form').handlers.submit({preventDefault() {}});
 assert.equal($('module-file').disabled, true);
 await submit();

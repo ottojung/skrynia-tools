@@ -119,7 +119,7 @@ byte inside the service payload belongs to that service. Unknown or truncated
 routing IDs fail before execution. A public routing ID confers no authority
 over an existing capability-protected object.
 
-`tests/web-admin-v3/p0_framing_decode.mjs` checks exact framing and local
+`tests/web-admin-v3/management/p0_framing_decode.mjs` checks exact framing and local
 validation. The real-kernel fixture checks unknown IDs, malformed framing,
 service authorization and byte-exact invocation.
 
@@ -143,7 +143,7 @@ node tests/web-admin-v3/vault/crypto_vault.mjs
 node tests/web-admin-v3/app_history_activation.mjs
 node tests/web-admin-v3/fail_closed.mjs
 node tests/web-admin-v3/vault/browser_vault_lock.mjs
-node tests/web-admin-v3/p0_framing_decode.mjs
+node tests/web-admin-v3/management/p0_framing_decode.mjs
 node tests/web-admin-v3/native_capabilities.mjs
 node tests/web-admin-v3/activation/uncertain_activation.mjs
 ```

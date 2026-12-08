@@ -27,6 +27,7 @@ pub struct State {
     pub ram_write_error_at: Option<usize>,
     pub read_result: Option<i64>,
     pub write_result: Option<i64>,
+    pub seek_result: Option<i64>,
 }
 impl State {
     pub fn new() -> Self {

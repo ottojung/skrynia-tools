@@ -6,21 +6,39 @@ pub fn ensure(fd: i32) -> Result<(), i32> {
     ensure_to(fd, super::META_END)
 }
 
-/// Grow the shared RAM object to at least `target` bytes, never shrinking it.
-/// Returns with the stream position restored to zero on success.
-pub fn ensure_to(fd: i32, target: u64) -> Result<(), i32> {
-    let target = target as i64;
-    let at = unsafe { abi::seek(fd, target) };
-    if at == target {
-        return if unsafe { abi::seek(fd, -target) } == 0 {
-            Ok(())
-        } else {
-            Err(ERR_RANGE)
-        };
-    }
-    if at > 0 && unsafe { abi::seek(fd, -at) } != 0 {
+/// Query the actual cursor and return the descriptor to offset zero.
+fn rewind(fd: i32) -> Result<(), i32> {
+    let pos = unsafe { abi::seek(fd, 0) };
+    if pos < 0 {
         return Err(ERR_RANGE);
     }
+    if pos == 0 || unsafe { abi::seek(fd, -pos) } == 0 {
+        Ok(())
+    } else {
+        Err(ERR_RANGE)
+    }
+}
+
+/// Grow the shared RAM object to at least `target` bytes, never shrinking it.
+/// Returns with the stream position restored to zero on success.
+///
+/// `seek` is relative, so the cursor is queried and rewound before probing.
+/// Truncation follows only an exact range error from a zero-based probe,
+/// which proves the object is shorter than `target` (`-6` ERANGE per the
+/// kernel seek contract). Any other probe error fails closed without a
+/// resize, since it proves nothing about the object size.
+pub fn ensure_to(fd: i32, target: u64) -> Result<(), i32> {
+    let target = i64::try_from(target).map_err(|_| ERR_RANGE)?;
+    rewind(fd)?;
+    let at = unsafe { abi::seek(fd, target) };
+    if at == target {
+        return rewind(fd);
+    }
+    if at != i64::from(ERR_RANGE) {
+        let _ = rewind(fd);
+        return Err(ERR_RANGE);
+    }
+    rewind(fd)?;
     if unsafe { abi::truncate(fd, target as u64) } != 0 {
         return Err(ERR_RANGE);
     }

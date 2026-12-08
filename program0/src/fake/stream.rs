@@ -1,9 +1,20 @@
 //! Relative seek and recorded eval calls for host tests.
 use super::{Kind, S};
 
+/// Fail the next nonzero-shift seek with `rc`. Zero-shift queries stay
+/// truthful so cursor tests still observe the real position.
+pub fn set_seek_result(rc: i64) {
+    S.with(|s| s.borrow_mut().seek_result = Some(rc));
+}
+
 pub unsafe fn seek(fd: i32, shift: i64) -> i64 {
     S.with(|s| {
         let mut b = s.borrow_mut();
+        if shift != 0
+            && let Some(rc) = b.seek_result.take()
+        {
+            return rc;
+        }
         let k = b.get(fd).cloned();
         let (pos, len) = match k {
             Some(Kind::Ram) => (b.fpos[fd as usize], b.ram.len()),

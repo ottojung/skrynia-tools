@@ -15,3 +15,17 @@ impl crate::cap::Disk for CbDisk {
         disk_ls::list(dir)
     }
 }
+
+impl CbDisk {
+    /// Recoverable deletion: even an already-absent entry needs its parent
+    /// synced before a durable transaction can forget the deletion intent.
+    pub fn remove_if_exists(&self, path: &str) -> Result<(), i32> {
+        match disk_rm::remove(path) {
+            Err(-8) => {
+                let (dir, _) = path.rsplit_once('/').ok_or(-3)?;
+                disk_rm::sync_dir(dir)
+            }
+            other => other,
+        }
+    }
+}

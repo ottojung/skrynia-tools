@@ -106,7 +106,14 @@ function callRoot(base, tok, op, rel) {
     const req = mod.request(base, {method: 'POST', headers: {
       'Content-Type': 'application/octet-stream', 'Content-Length': frame.length}}, res => {
       const chunks = []; let total = 0;
-      res.on('data', c => { total += c.length; if (total <= 4) chunks.push(c); else finish({ok: false}); });
+      res.on('data', c => {
+        total += c.length;
+        if (total <= 4) chunks.push(c);
+        else {
+          finish({ok: false});
+          res.destroy(); // Do not leave a rejected unbounded reply open.
+        }
+      });
       res.on('aborted', () => finish({ok: false}));
       res.on('error', () => finish({ok: false}));
       res.on('close', () => {

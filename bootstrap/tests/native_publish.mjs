@@ -28,6 +28,10 @@ async function fixture(t, mode) {
     if (mode === 'incomplete') {
       res.writeHead(200, {'Content-Length':8});
       res.write(Buffer.alloc(4), () => res.destroy());
+    } else if (mode === 'overlong-open') {
+      res.writeHead(200);
+      res.write(Buffer.alloc(5));
+      // Deliberately leave the response open. The helper must close it.
     } else {
       const reply = Buffer.alloc(mode === 'overlong' ? 5 : 4);
       if (mode === 'rejected') reply.writeInt32LE(-3);
@@ -36,14 +40,14 @@ async function fixture(t, mode) {
     }
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
-  t.after(() => new Promise(r => server.close(r)));
+  t.after(() => new Promise(r => { server.close(r); server.closeAllConnections(); }));
   const endpoint = 'http://127.0.0.1:' + server.address().port + '/';
   async function run(action='publish') {
     const child = spawn(process.execPath, [resolve('bootstrap/native-publish.mjs')], {
       env:{...process.env, SKRYNIA_PUBLICATION_URL:endpoint,
         SKRYNIA_PUBLICATION_TOKEN_FILE:token, SKRYNIA_ARTIFACT_ROOT:root,
         SKRYNIA_NGINX_ROOT:root},
-      stdio:['pipe','pipe','pipe'],
+      stdio:['pipe','pipe','pipe'], timeout:5000,
     });
     let out='', err='';
     child.stdout.on('data', c => {out += c});
@@ -73,7 +77,7 @@ test('complete zero reply confirms exact independent publication frame', async t
   }
   assert.equal(frames.length,2);
 });
-for (const mode of ['incomplete','overlong','rejected','http-error']) {
+for (const mode of ['incomplete','overlong','overlong-open','rejected','http-error']) {
   test(mode + ' cannot confirm a mutation or cause replay',async t => {
     const {run,frames} = await fixture(t,mode);
     const result = await run();

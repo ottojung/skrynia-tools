@@ -104,13 +104,14 @@ def main() -> int:
                         # the lease until RESULT appears, so exclusion is
                         # deterministic and not a reflection of CPU speed.
                         (us / GO).write_bytes(b'1')
-                        if wait_file(us / RESULT):
-                            observed = (us / RESULT).read_bytes()
-                        else:
-                            observed = b'NO_RESULT'
+                        # Creation is visible before the guest writes/syncs the
+                        # verdict. Wait for its completed request before reading
+                        # the authoritative file; the CAS preceded file creation.
+                        c_ok, c_raw = contender.result(timeout=120)
+                        observed = (us / RESULT).read_bytes() if (us / RESULT).is_file() else b'NO_RESULT'
                     else:
                         observed = b'NO_CONTENDER_READY'
-                    c_ok, c_raw = contender.result(timeout=120)
+                        c_ok, c_raw = contender.result(timeout=120)
                 else:
                     observed = b'NO_HOLDER_MARKER'
                     c_ok, c_raw = False, b'skipped'

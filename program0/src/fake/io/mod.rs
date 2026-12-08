@@ -1,8 +1,10 @@
 //! Byte-stream fakes: read1 and write1.
 use super::{Kind, S};
 mod bulk;
+mod bulk_write;
 mod write;
 pub use bulk::*;
+pub use bulk_write::*;
 pub use write::*;
 
 pub unsafe fn read1(fd: i32) -> i32 {

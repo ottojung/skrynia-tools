@@ -1,11 +1,11 @@
 //! Real HTTP test: P1 opcodes 20..=23 over the pinned loopback edge.
-use super::cases::{CAP, HOST, ORIGIN, cfg, edge, res};
+use super::cases::{PROGRAM_ID, cfg, edge, res};
 use super::{HttpP1, MockEdge, Reply, Seen};
 
 #[test]
 fn opcodes_20_through_23_over_real_http() {
-    let mock = MockEdge::start(Reply::Ok(res(0, b"ok")), HOST, ORIGIN, CAP, 4);
-    let io = HttpP1::new(edge(mock.port, HOST, ORIGIN, CAP)).unwrap();
+    let mock = MockEdge::start(Reply::Ok(res(0, b"ok")), PROGRAM_ID, 4);
+    let io = HttpP1::new(edge(mock.port, PROGRAM_ID)).unwrap();
     let config = cfg();
     let client = super::Client::new(&config, &io).unwrap();
     client.hint_list().unwrap();
@@ -14,11 +14,14 @@ fn opcodes_20_through_23_over_real_http() {
     client.sub_fetch().unwrap();
     let seen = mock.seen();
     assert_eq!(seen.len(), 4);
-    let ops: Vec<u8> = seen.iter().map(|s| s.body[1]).collect();
+    let ops: Vec<u8> = seen.iter().map(|s| s.body[33]).collect();
     assert_eq!(ops, vec![20, 21, 22, 23]);
-    assert!(seen.iter().all(|s| s.body.first() == Some(&1)));
+    assert!(
+        seen.iter()
+            .all(|s| s.body.starts_with(&PROGRAM_ID) && s.body[32] == 1)
+    );
     for request in &seen {
-        assert_eq!(request.request_line, "POST /_skrynia/ HTTP/1.1");
+        assert_eq!(request.request_line, "POST / HTTP/1.1");
         assert!(!has_root_token_marker(request));
     }
 }
@@ -37,8 +40,8 @@ fn has_root_token_marker(s: &Seen) -> bool {
 
 #[test]
 fn token_leak_detector_is_non_vacuous() {
-    let mock = MockEdge::start(Reply::Ok(res(0, b"ok")), HOST, ORIGIN, CAP, 1);
-    let io = HttpP1::new(edge(mock.port, HOST, ORIGIN, CAP)).unwrap();
+    let mock = MockEdge::start(Reply::Ok(res(0, b"ok")), PROGRAM_ID, 1);
+    let io = HttpP1::new(edge(mock.port, PROGRAM_ID)).unwrap();
     let config = cfg();
     let client = super::Client::new(&config, &io).unwrap();
     client.hint_list().unwrap();

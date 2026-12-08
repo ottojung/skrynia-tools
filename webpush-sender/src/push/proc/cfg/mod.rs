@@ -7,10 +7,10 @@ mod pump;
 mod read;
 use std::path::{Path, PathBuf};
 
-pub(super) use super::{Config, Edge, Error, Result, self_uid};
+pub(super) use super::{Config, Error, ProgramEndpoint, Result, self_uid};
 
 pub struct RuntimeConfig {
-    pub edge: Edge,
+    pub edge: ProgramEndpoint,
     pub pump: Config,
     pub vapid_private_key: [u8; 32],
     pub ledger_dir: PathBuf,

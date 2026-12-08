@@ -1,11 +1,9 @@
-//! Fail-closed config for the external-edge sender bridge.
+//! Fail-closed config for the external program-ID sender bridge.
 use std::path::PathBuf;
 
 pub struct Config {
-    pub edge_port: u16,
-    pub edge_host: String,
-    pub edge_origin: String,
-    pub edge_cap: String,
+    pub kernel_port: u16,
+    pub program_id: [u8; 32],
     pub sender_cap: [u8; 32],
     pub ns: [u8; 32],
     pub key: Vec<u8>,
@@ -32,13 +30,12 @@ pub fn load() -> Config {
     let key = str_field("key").into_bytes();
     assert!(!key.is_empty() && key.len() <= 255, "key length");
     Config {
-        edge_port: v
-            .get("edge_port")
+        kernel_port: v
+            .get("kernel_port")
             .and_then(|x| x.as_u64())
-            .expect("edge_port") as u16,
-        edge_host: str_field("edge_host"),
-        edge_origin: str_field("edge_origin"),
-        edge_cap: str_field("edge_cap"),
+            .and_then(|p| u16::try_from(p).ok())
+            .expect("kernel_port"),
+        program_id: hex32(&v, "program_id"),
         sender_cap: hex32(&v, "sender_cap"),
         ns: hex32(&v, "ns"),
         key,

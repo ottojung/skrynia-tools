@@ -2,8 +2,7 @@
 use super::push_pump::{config, ledger, vapid_key};
 use super::push_setup::{h, setup};
 use crate::{
-    EdgeProc, FakePush, FixedResolver, FixedRng, Kernel, LoopbackPush, ReplyPlan, TestClock,
-    transport,
+    FakePush, FixedResolver, FixedRng, Kernel, LoopbackPush, ReplyPlan, TestClock, transport,
 };
 use std::path::Path;
 use webpush_sender::pump::{Parts, Pump};
@@ -15,8 +14,7 @@ pub fn one(
     plan: ReplyPlan,
 ) -> (webpush_sender::Error, usize) {
     let k = Kernel::start(art, &tmp.join("k")).expect("k");
-    let e = EdgeProc::start(art, &tmp.join("e"), k.port, &k.token).expect("e");
-    let io = transport(&e);
+    let io = transport(&k);
     let admin = h(b"a");
     let sender = h(b"s");
     let key = b"k";

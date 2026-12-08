@@ -1,12 +1,12 @@
-//! Single bounded binary POST to the pinned trusted edge.
+//! Single bounded binary POST to the pinned generic kernel.
 //! No redirects, no proxies, no cookies, hard deadlines, fail-closed statuses.
-use super::{Edge, Error, P1Failure, Result};
+use super::{Error, P1Failure, ProgramEndpoint, Result};
 use reqwest::blocking::{Client, Response};
 use reqwest::{StatusCode, redirect};
 use std::io::Read;
 use std::time::Duration;
 
-pub fn client(edge: &Edge) -> Result<Client> {
+pub fn client(edge: &ProgramEndpoint) -> Result<Client> {
     Client::builder()
         .no_proxy()
         .redirect(redirect::Policy::none())
@@ -15,20 +15,24 @@ pub fn client(edge: &Edge) -> Result<Client> {
         .connect_timeout(Duration::from_millis(edge.timeout_ms))
         .timeout(Duration::from_millis(edge.timeout_ms))
         .build()
-        .map_err(|_| Error::Transport("edge-client"))
+        .map_err(|_| Error::Transport("program-client"))
 }
 
-pub fn post(client: &Client, edge: &Edge, req: &[u8]) -> core::result::Result<Vec<u8>, P1Failure> {
-    if req.is_empty() || req.len() > edge.max_request_bytes {
+pub fn post(
+    client: &Client,
+    edge: &ProgramEndpoint,
+    req: &[u8],
+) -> core::result::Result<Vec<u8>, P1Failure> {
+    if req.is_empty() || req.len() > edge.max_request_bytes.saturating_sub(32) {
         return Err(P1Failure::Io);
     }
+    let mut body = Vec::with_capacity(32 + req.len());
+    body.extend_from_slice(&edge.program_id);
+    body.extend_from_slice(req);
     let response = client
         .post(edge.url())
-        .header("Host", &edge.host)
-        .header("Origin", &edge.origin)
-        .header("X-Skrynia-Edge-Capability", &edge.capability)
         .header("Content-Type", "application/octet-stream")
-        .body(req.to_vec())
+        .body(body)
         .send()
         .map_err(|_| P1Failure::Io)?;
     read(response, edge.max_response_bytes)

@@ -1,7 +1,7 @@
-//! Test-only sender bridge: attach the real sender to an EXTERNAL scoped edge.
-//! No kernel/edge is spawned here; the caller owns the single shared P1 stack.
+//! Test-only sender bridge: attach the real sender to an EXTERNAL program endpoint.
+//! No kernel is spawned here; the caller owns the single shared P1 stack.
 mod config;
-mod edge;
+mod endpoint;
 mod private_output;
 mod pump;
 
@@ -12,7 +12,8 @@ pub fn execute() {
     // Reserve before any sender effects: a conflicting output must not
     // consume/acknowledge the hint needed by the positive test.
     let mut output = private_output::reserve(&cfg.out).expect("reserve private hint output");
-    let io = webpush_sender::p1::HttpP1::new(edge::build(&cfg)).expect("external edge io");
+    let io =
+        webpush_sender::p1::HttpP1::new(endpoint::build(&cfg)).expect("external program endpoint");
     let push = crate::FakePush::start(crate::ReplyPlan::status(201));
     let out = crate::LoopbackPush::new(push.ca_der.clone(), push.addr.port());
     let rep = pump::run(&cfg, &io, &out);

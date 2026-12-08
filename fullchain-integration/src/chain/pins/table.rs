@@ -1,2 +1,2 @@
-//! The complete artifact roster. Pins come from a trusted build manifest.
-pub const NAMES: [&str; 5] = ["kernel", "root.wasm", "service.wasm", "edge", "echo.wasm"];
+//! Exact public-ID fullchain artifact roster.
+pub const NAMES: [&str; 4] = ["kernel", "root.wasm", "service.wasm", "echo.wasm"];

@@ -51,8 +51,10 @@ and fatal errors are logged as redacted static class labels only.
 
 Required JSON fields:
 
-- `edge`: `{ ip, port, host, origin, capability, timeout_ms, max_request_bytes, max_response_bytes }`
-  for the scoped P1 HTTP edge. `edge` is validated by `Edge::validate()`.
+- `endpoint`: `{ ip, port, program_id, timeout_ms, max_request_bytes, max_response_bytes }`
+  for the loopback kernel and public 32-byte program ID (hex). The request
+  body is the ID followed by the ordinary service frame. The request bound
+  includes the 32-byte prefix. No gateway credentials are required.
 - Pump/config: `sender_cap`, `ns`, `key`, `max_payload`, `max_attempts`,
   `base_backoff_ms`, `max_backoff_ms`, `ttl_secs`, `topic`, `vapid_sub`,
   `ledger_epoch` (validated by `Config::validate()`).
@@ -65,7 +67,7 @@ bytes, `topic`: 16 bytes). Do not commit or log real operational config.
 
 ### Failure disposition
 
-Permanent credential rejection (401/403 from the P1 edge or a push service)
+Permanent credential rejection (401/403 from the P1 HTTP endpoint or a push service)
 is a redacted `Error::Auth("edge"|"push")` and stops the process; it is never
 retried or masked as a transient edge I/O error. Other permanent statuses and
 fatal config/wire/quota/uncertain-ledger classes also stop the process. P1(11)

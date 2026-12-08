@@ -101,6 +101,22 @@ jobs:
             --p1 "$SKRYNIA_P1_WASM" --guest "$SKRYNIA_ECHO_GUEST" \
             --volume "$VOL" --log-dir "$LOGS" --manifest "$MANIFEST" \
             --kernel-head "$SKRYNIA_KERNEL_HEAD" --tools-head "$(git rev-parse HEAD)"
+      - name: Real exact-key WebPush chain without trusted gateway
+        shell: bash
+        run: |
+          set -euxo pipefail
+          FC_ARTIFACTS="$RUNNER_TEMP/direct-fullchain"
+          export FC_ARTIFACTS
+          mkdir "$FC_ARTIFACTS"
+          install -m 700 "$SKRYNIA_KERNEL_BIN" "$FC_ARTIFACTS/kernel"
+          cp "$SKRYNIA_P0_WASM" "$FC_ARTIFACTS/root.wasm"
+          cp "$SKRYNIA_P1_WASM" "$FC_ARTIFACTS/service.wasm"
+          cp "$SKRYNIA_ECHO_GUEST" "$FC_ARTIFACTS/echo.wasm"
+          printf '%s  %s\n' "$SKRYNIA_KERNEL_SHA256" kernel "$SKRYNIA_P0_SHA256" root.wasm "$SKRYNIA_P1_SHA256" service.wasm "$SKRYNIA_ECHO_SHA256" echo.wasm > "$FC_ARTIFACTS/SHA256SUMS"
+          (cd "$FC_ARTIFACTS"; sha256sum -c SHA256SUMS)
+          cargo test --manifest-path fullchain-integration/Cargo.toml --locked
+          cargo run --manifest-path fullchain-integration/Cargo.toml --locked 2>&1 | tee "$RUNNER_TEMP/direct-fullchain.log"
+          grep -qx FULLCHAIN_OK "$RUNNER_TEMP/direct-fullchain.log"
       - name: Install Chromium
         run: |
           npm ci --prefix tests/browser
@@ -129,4 +145,5 @@ jobs:
             ${{ runner.temp }}/direct-*.json
             ${{ runner.temp }}/direct-enospc-logs/kernel.log
             ${{ runner.temp }}/direct-enospc-manifest.txt
+            ${{ runner.temp }}/direct-fullchain.log
           if-no-files-found: warn

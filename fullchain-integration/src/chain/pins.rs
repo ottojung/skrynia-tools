@@ -1,14 +1,14 @@
-//! Runtime SHA256 enforcement for the five pinned full-chain artifacts.
+//! Runtime SHA256 enforcement for the four pinned full-chain artifacts.
 //! Every selector verifies bytes on disk before use; a mismatch fails closed.
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::{fs, io};
 
+#[cfg(test)]
+mod manifest_test;
 mod table;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod manifest_test;
 
 pub use self::table::NAMES;
 mod read_manifest;

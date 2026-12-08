@@ -1,9 +1,7 @@
 //! Shared fixtures: no real host, credential or subscriber data.
-use super::{Config, Edge};
+use super::{Config, ProgramEndpoint};
 
-pub const HOST: &str = "long.a.vau.place";
-pub const ORIGIN: &str = "https://long.a.vau.place";
-pub const CAP: &str = "app-scoped-edge-capability-0001";
+pub const PROGRAM_ID: [u8; 32] = [0x23; 32];
 pub const SENTINEL: [u8; 32] = [0xA5; 32];
 
 pub fn cfg() -> Config {
@@ -22,13 +20,11 @@ pub fn cfg() -> Config {
     }
 }
 
-pub fn edge(port: u16, host: &str, origin: &str, cap: &str) -> Edge {
-    Edge {
+pub fn edge(port: u16, program_id: [u8; 32]) -> ProgramEndpoint {
+    ProgramEndpoint {
         ip: "127.0.0.1".parse().unwrap(),
         port,
-        host: host.to_owned(),
-        origin: origin.to_owned(),
-        capability: cap.to_owned(),
+        program_id,
         timeout_ms: 2000,
         max_request_bytes: 8192,
         max_response_bytes: 4096,

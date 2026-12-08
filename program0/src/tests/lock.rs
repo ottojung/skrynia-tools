@@ -36,8 +36,8 @@ fn framed_ops_exclude_other_requests_without_releasing_their_lease() {
 
 #[test]
 fn request_exit_reclaims_a_trapped_owner_lease() {
-    let bearer = [0x66u8; 32];
-    let (i, o, ram) = seed(&bearer, &bearer, b"guest", b"x");
+    let id = [0x66u8; 32];
+    let (i, o, ram) = seed(&id, b"guest", b"x");
     alloc::ensure(ram).expect("arena");
     assert_eq!(alloc::lease(ram, 0), 0);
     fake::set_eval_result(-1);

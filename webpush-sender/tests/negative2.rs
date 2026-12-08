@@ -44,6 +44,7 @@ fn invalid_config_and_frame_fail_closed() {
         cfg.key = k.to_vec();
         assert!(Pump::new(&cfg, &p1, &out, &r, &key, &rng, &clock).is_err());
     }
+    common::exact_key_grammar_copies_agree();
     assert!(webpush_sender::sub::parse_frame(&[1, 0, 0, 0]).is_err());
 }
 

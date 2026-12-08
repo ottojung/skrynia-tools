@@ -491,7 +491,7 @@ export async function main() {
       rec(name + ' denied fail-closed, no secret', r.http >= 400 && noLeak(r.body), `http ${r.http}`);
     }
     await denyOp('public route and read ID do not authorize activation',
-      activateOp(iid, 5, versions[1].hash), ERR.UNAUTH);
+      activateOp(iid, 5, versions[1].hash), ERR.NOTFOUND);
     const liveNeg = parseActive((await send(getActiveOp(iid))).body);
     rec('NEG11 liveness: exact committed state intact after all denials',
       liveNeg.revision === 5 && eqBuf(liveNeg.hash, versions[0].hash), `rev ${liveNeg.revision}`);

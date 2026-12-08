@@ -245,8 +245,10 @@ async function main() {
     const wrongAdmin = randomBytes(32);
     const wrongRegister = decodeResponse(await transport.post(registerOp(randomBytes(32), wrongAdmin, echoWasm)));
     rec('public route does not authorize registration', wrongRegister.status === 1);
-    const wrongWrite = decodeResponse(await transport.post(appPutOp(iid, key, Buffer.from('forged'))));
-    rec('public route and read capability do not authorize write', wrongWrite.status === 1);
+    // Any 32-byte value may name a new, independent write namespace. A read
+    // capability used as a write capability cannot CAS the original object.
+    const wrongWrite = decodeResponse(await transport.post(appCasOp(iid, key, sha256buf(v2), Buffer.from('forged'))));
+    rec('read capability cannot CAS the original object', wrongWrite.status === 1);
     const unchanged = decodeResponse(await transport.post(appGetOp(iid, key)));
     rec('application state unchanged after denied writes', unchanged.status === 0 && unchanged.body.equals(v2));
 

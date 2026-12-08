@@ -28,13 +28,13 @@ protocol and is out of scope here.
 ## Disk layout
 
 ```text
-user/programs/<64 lowercase hex chars>.wasm
+user/p0-programs/<64 lowercase hex chars>.wasm
 ```
 
 - The file name is the lowercase hex encoding of the 32 ID bytes, followed by
   `.wasm` (64 hex + 5 = 69 bytes).
 - Disk is the persistent source of truth. Program bytes are ordinary files.
-- Paths contain only `[0-9a-f/.]`, so the encoding is injective and cannot
+- ID-derived filename characters contain only `[0-9a-f.]`, so the encoding is injective and cannot
   escape the directory.
 - Management writes a complete new file and uses the invalidation protocol
   below; Program 0 only reads.
@@ -55,8 +55,8 @@ Absolute byte offsets in the kernel-provided shared RAM object:
 | 128..2_096_128 | 2_096_000 | cached code bytes (bounded) |
 
 The lease byte keeps its existing semantics: `0` free, `1..=16` owner tag.
-The cache is one bounded entry; a program larger than the bound is never
-cached and is always read from disk. Program 0 grows the object monotonically
+The cache is one bounded entry. Programs beyond the current executable size
+limit are rejected. Program 0 grows the object monotonically
 to 2_096_128 bytes and never shrinks it.
 
 ## Cache protocol (Program 0, reader)
@@ -82,13 +82,14 @@ Before replacing or deleting a program file, management must:
 
 1. Acquire the lease (CAS byte 80).
 2. Set the cache state byte to `0`.
-3. Release the lease.
-4. Only then mutate the disk file.
+3. Atomically publish or delete the disk file, syncing the parent directory.
+4. Release the lease only after the mutation completes or fails.
 
-Invalidating *before* the disk mutation means a crash between steps can only
-leave an invalid cache (safe disk fallback), never a valid cache for replaced
-bytes. Management must not write program files while holding the lease across
-arbitrary work, and must not publish a valid state without full code bytes.
+Invalidation and durable mutation are one lease interval. A cache miss holds
+the lease continuously through disk read and cache fill, so a stale snapshot
+cannot be published after invalidation. Contended readers use atomic disk
+snapshots without filling the cache. Management must publish via same-directory
+rename, never in-place writes. No lease spans evaluation.
 
 ## Bounds and errors
 

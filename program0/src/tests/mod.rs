@@ -47,11 +47,3 @@ fn truncated_id_fails_before_any_eval() {
     assert_eq!(entry::skrynia_main(i, o), repository::ERR_ID);
     fake::inspect(|s| assert_eq!(s.eval_calls, 0));
 }
-
-#[test]
-fn missing_program_fails_before_any_eval() {
-    let id = [0x44u8; 32];
-    let (i, o, _r) = fake::seed([&id[..], b"x"].concat(), vec![]);
-    assert!(entry::skrynia_main(i, o) < 0);
-    fake::inspect(|s| assert_eq!(s.eval_calls, 0));
-}

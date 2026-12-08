@@ -1,8 +1,9 @@
 //! Monotone metadata initialization and per-request owner tags.
-use super::{BUSY, ERR_RANGE, FREE, META_AT, META_END, SLOTS, abi};
+use super::{BUSY, ERR_RANGE, FREE, META_AT, SLOTS, abi};
 
+#[cfg(test)]
 pub fn ensure(fd: i32) -> Result<(), i32> {
-    ensure_to(fd, META_END)
+    ensure_to(fd, super::META_END)
 }
 
 /// Grow the shared RAM object to at least `target` bytes, never shrinking it.

@@ -1,3 +1,4 @@
+use super::{ID, SECRET};
 use crate::ProgramId;
 mod repo;
 use std::cell::{Cell, RefCell};

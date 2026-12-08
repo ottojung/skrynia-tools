@@ -1,8 +1,6 @@
-use super::Fake;
+use super::{Fake, ID, SECRET};
 use crate::{Failure, ProgramId, Repository};
 use sha2::{Digest, Sha256};
-const ID: ProgramId = [9; 32];
-const SECRET: [u8; 32] = [7; 32];
 impl Repository for Fake {
     fn verifier(&self) -> Result<Option<[u8; 32]>, Failure> {
         Ok((!self.bad_verifier.get()).then(|| Sha256::digest(SECRET).into()))

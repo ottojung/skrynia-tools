@@ -18,24 +18,26 @@ fn serve(input_fd: i32, output_fd: i32) -> Result<(), i32> {
         return Err(ram);
     }
     let result = (|| {
-        alloc::ensure(ram)?;
         repository::ensure(ram)?;
         let slot = alloc::acquire(ram)?;
         // The shared lease is released inside load() before any eval.
-        let wasm = repository::load(ram, slot, &id)?;
-        invoke::enter(input_fd, output_fd, ram, slot, input_fd, output_fd);
-        let rc = unsafe {
-            abi::eval(
-                wasm.as_ptr() as u64,
-                wasm.len() as u64,
-                invoke::index(),
-                input_fd,
-                output_fd,
-            )
-        };
-        invoke::leave();
+        let outcome = repository::load(ram, slot, &id).map(|wasm| {
+            invoke::enter(input_fd, output_fd, ram, slot, input_fd, output_fd);
+            let rc = unsafe {
+                abi::eval(
+                    wasm.as_ptr() as u64,
+                    wasm.len() as u64,
+                    invoke::index(),
+                    input_fd,
+                    output_fd,
+                )
+            };
+            invoke::leave();
+            rc
+        });
         alloc::reclaim(ram, slot);
         alloc::release(ram, slot);
+        let rc = outcome?;
         if rc == 0 {
             Ok(())
         } else {

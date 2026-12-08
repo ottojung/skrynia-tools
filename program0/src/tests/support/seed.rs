@@ -1,6 +1,5 @@
 //! Program-ID invocation fixture shared by host-side tests.
-use super::fake;
-use crate::repository;
+use super::{fake, repository};
 
 /// Seed one invocation of `program` under `id`, with `payload` after the ID.
 pub fn seed(id: &[u8; 32], program: &[u8], payload: &[u8]) -> (i32, i32, i32) {

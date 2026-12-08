@@ -1,5 +1,5 @@
 //! Host-only helpers that drive the full PUT/FLUSH/GET relay path.
-use super::{alloc, fake, invoke};
+use super::{alloc, fake, invoke, repository};
 
 pub fn setup(files: Vec<(String, Vec<u8>)>) -> (i32, i32, i32) {
     let (i, o, r) = fake::seed(vec![], files);

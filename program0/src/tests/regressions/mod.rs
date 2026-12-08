@@ -1,6 +1,7 @@
 //! Regression tests for the BUSY-slot leak on rejected input and wide statuses.
+mod coherence;
 mod wide_status;
-use super::{alloc, code, entry, fake, repository, support};
+use super::{alloc, entry, fake, repository, support};
 
 #[test]
 fn malformed_id_never_leaks_a_busy_slot() {

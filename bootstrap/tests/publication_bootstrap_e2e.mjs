@@ -12,6 +12,7 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
 import {install} from '../install.mjs';
+import {exerciseManagementPage} from './management_browser.mjs';
 import {
   PINS, sha256hex, sha256buf, hashFile, exists, freePort, stopProc,
   startKernel, directEndpoint, framed, registerOp, decodeResponse,
@@ -106,13 +107,18 @@ async function main() {
     const iid = sha256buf(adminCap);
     const app = iid.toString('hex'); // native readCap / app id
     const echo = await readFile(PINS.echo.path);
+    const managementWasm = await readFile(required('SKRYNIA_MANAGEMENT_WASM'));
+    rec('exact-management-artifact', sha(managementWasm) === required('SKRYNIA_MANAGEMENT_SHA256'));
+    const managerId = randomBytes(32), managerCredential = randomBytes(32);
 
     const nginxPort = await freePort();
     const origin = `http://127.0.0.1:${nginxPort}`;
 
     const kernelPort = await freePort();
     const kernel = await startKernel({base: join(tmp, 'admin-kernel'), port: kernelPort,
-      programId, opCap, logs: 'kernel.log'});
+      programId, opCap, logs: 'kernel.log', management: {
+        id:managerId, verifier:sha256buf(managerCredential), wasm:managementWasm,
+      }});
     procs.push(kernel.proc);
     rec('admin-kernel-ready', await waitPost(`http://127.0.0.1:${kernelPort}/version`), `127.0.0.1:${kernelPort}`);
 
@@ -157,7 +163,7 @@ async function main() {
     const conf = join(tmp, 'nginx.conf');
     // nginx serves published static files and reverse-proxies /_skrynia/ to the
     // real kernel with an unchanged request body.
-    await writeFile(conf, `worker_processes 1;\nerror_log /dev/null;\npid ${join(nginxWork, 'nginx.pid')};\nevents { worker_connections 64; }\nhttp {\n  types {\n    text/html html;\n    text/css css;\n    text/javascript js mjs;\n    application/json json;\n    application/wasm wasm;\n  }\n  default_type application/octet-stream;\n  access_log off;\n  client_body_temp_path ${join(nginxWork, 'body')};\n  proxy_temp_path ${join(nginxWork, 'proxy')};\n  fastcgi_temp_path ${join(nginxWork, 'fastcgi')};\n  uwsgi_temp_path ${join(nginxWork, 'uwsgi')};\n  scgi_temp_path ${join(nginxWork, 'scgi')};\n  server {\n    listen 127.0.0.1:${nginxPort};\n    server_name localhost;\n    root ${nginxRoot};\n    disable_symlinks on;\n    location = /_skrynia/ {\n      proxy_pass http://127.0.0.1:${kernelPort}/;\n      proxy_set_header Content-Type application/octet-stream;\n    }\n    location /apps/ { disable_symlinks off; try_files $uri =404; }\n    location / { try_files $uri =404; }\n  }\n}\n`);
+    await writeFile(conf, `worker_processes 1;\nerror_log /dev/null;\npid ${join(nginxWork, 'nginx.pid')};\nevents { worker_connections 64; }\nhttp {\n  types {\n    text/html html;\n    text/css css;\n    text/javascript js mjs;\n    application/json json;\n    application/wasm wasm;\n  }\n  default_type application/octet-stream;\n  access_log off;\n  client_body_temp_path ${join(nginxWork, 'body')};\n  proxy_temp_path ${join(nginxWork, 'proxy')};\n  fastcgi_temp_path ${join(nginxWork, 'fastcgi')};\n  uwsgi_temp_path ${join(nginxWork, 'uwsgi')};\n  scgi_temp_path ${join(nginxWork, 'scgi')};\n  server {\n    listen 127.0.0.1:${nginxPort};\n    server_name localhost;\n    root ${nginxRoot};\n    disable_symlinks on;\n    location = /_skrynia/ {\n      client_max_body_size 10m;\n      proxy_pass http://127.0.0.1:${kernelPort}/;\n      proxy_set_header Content-Type application/octet-stream;\n    }\n    location /apps/ { disable_symlinks off; try_files $uri =404; }\n    location / { try_files $uri =404; }\n  }\n}\n`);
     for (const d of ['body','proxy','fastcgi','uwsgi','scgi']) await mkdir(join(nginxWork, d), {recursive: true});
     const check = spawn(NGINX, ['-t', '-p', nginxWork, '-c', conf], {stdio: 'ignore'});
     await new Promise(r => check.on('exit', r));
@@ -277,6 +283,10 @@ async function main() {
     await page.reload({waitUntil: 'load'});
     rec('chromium-reload-relocks', await page.evaluate(() => !globalThis.__skryniaNativeSession
       && !!document.getElementById('unlock-panel')));
+    await exerciseManagementPage({
+      page, origin, repository:join(kernel.us,'p0-programs'), managerId,
+      credential:managerCredential, echo, managementWasm, rec,
+    });
     await browser.close(); browser = null;
 
     console.log('E2E_RELEASE=' + release);

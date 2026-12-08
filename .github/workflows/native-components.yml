@@ -444,6 +444,7 @@ jobs:
           export SKRYNIA_P0_WASM="$A/root.wasm" SKRYNIA_P0_SHA256="$(sha "$A/root.wasm")"
           export SKRYNIA_P1_WASM="$A/service.wasm" SKRYNIA_P1_SHA256="$(sha "$A/service.wasm")"
           export SKRYNIA_ECHO_GUEST="$A/echo.wasm" SKRYNIA_ECHO_SHA256="$(sha "$A/echo.wasm")"
+          export SKRYNIA_MANAGEMENT_WASM="$A/management.wasm" SKRYNIA_MANAGEMENT_SHA256="$(sha "$A/management.wasm")"
           export NGINX_BIN="$(command -v nginx)"
           export SKRYNIA_PLAYWRIGHT_MODULE="$PWD/tests/browser/node_modules/playwright/index.mjs"
           export CHROMIUM_BIN="$(node -e 'const {chromium}=require("./tests/browser/node_modules/playwright"); console.log(chromium.executablePath())')"

@@ -150,7 +150,7 @@ export function badRoutingFrames(programId, payload) {
   ];
 }
 
-export async function startKernel({ base, port, programId, opCap, logs }) {
+export async function startKernel({ base, port, programId, opCap, logs, management }) {
   const op = join(base, 'operator'), us = join(base, 'user');
   const repository = join(us, 'p0-programs');
   assert.equal(programId.length, 32, 'program ID width');
@@ -158,6 +158,7 @@ export async function startKernel({ base, port, programId, opCap, logs }) {
   const capFile = join(us, 'programs', 'operator.cap');
   if (await exists(us)) {
     // Restart means read the existing state, never silently repair it.
+    assert.equal(management, undefined, 'manager provisioning is first boot only');
     assert.equal(await hashFile(file), PINS.service.sha256, 'persisted service pin');
     assert.deepEqual(await readFile(capFile), Buffer.from(opCap));
   } else {
@@ -166,6 +167,17 @@ export async function startKernel({ base, port, programId, opCap, logs }) {
     for (const s of ['active', 'blob', 'ready', 'appdata']) await mkdir(join(us, 'programs', s), { recursive: true });
     await writeFile(file, await readFile(PINS.service.path), { flag: 'wx' });
     await writeFile(capFile, opCap, { mode: 0o600, flag: 'wx' });
+    if (management) {
+      assert.equal(management.id.length, 32);
+      assert.equal(management.verifier.length, 32);
+      assert.notDeepEqual(management.id, programId);
+      const security = join(us, 'security');
+      await mkdir(security, { mode: 0o700 });
+      await writeFile(join(security, 'program-management.sha256'),
+        management.verifier, {mode:0o600,flag:'wx'});
+      await writeFile(join(repository, management.id.toString('hex') + '.wasm'),
+        management.wasm, {mode:0o600,flag:'wx'});
+    }
   }
   const logPath = join(base, logs);
   const fd = fsn.openSync(logPath, 'a');

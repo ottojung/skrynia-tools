@@ -13,6 +13,8 @@ For a local replay, provide:
 - The four ordinary-stack artifact paths and expected hashes documented in
   the workflow (kernel, P0, ordinary P1 and echo guest). The test routes
   by public program ID directly to the generic kernel; no gateway credential.
+- The exact ordinary manager artifact (`SKRYNIA_MANAGEMENT_WASM` and
+  `SKRYNIA_MANAGEMENT_SHA256`) from the same verified compiled stack.
 - `NGINX_BIN`, `CHROMIUM_BIN` and `SKRYNIA_PLAYWRIGHT_MODULE`: explicit paths
   to the local nginx executable, Chromium executable and Playwright module.
 
@@ -26,5 +28,8 @@ The fixture boots the compiled reference provider and a kernel with the
 compiled publication root WASM, runs the shipped `native-publish.mjs` through
 the one-time installer, independently rehashes every served file, then drives
 the published unlock page in real Chromium (wrong password, correct password,
-scoped native session, reload re-lock). Logs and SHA-256 digests are printed
-for the board record.
+scoped native session, reload re-lock). It also uses the published program
+management page against the exact ordinary manager: denied credentials,
+create, replace, verified execution, delete with a deliberately lost reply,
+reload-preserved reconciliation guard and explicit reconciliation. Only
+disposable fixtures and private temporary files are used.

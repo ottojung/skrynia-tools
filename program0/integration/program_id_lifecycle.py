@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Disposable compiled-kernel test of public dispatch and ordinary management."""
+from __future__ import annotations
+import argparse
+import hashlib
+import http.client
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+from contextlib import contextmanager
+
+from dumb_p0_http import free_port, wait_port
+
+MANAGER_ID = hashlib.sha256(b"disposable-management-id").digest()
+SECRET = hashlib.sha256(b"disposable-management-credential").digest()
+UNKNOWN_ID = hashlib.sha256(b"disposable-unknown-id").digest()
+
+
+class Machine:
+    def __init__(self, base: Path, kernel: Path, p0: Path):
+        self.base = base
+        self.kernel = kernel
+        self.p0 = p0
+        self.port = free_port()
+
+    @contextmanager
+    def running(self):
+        env = {
+            **os.environ,
+            "SKRYNIA_ROOT_WASM": str(self.p0),
+            "SKRYNIA_OPERATOR_DIR": str(self.base / "operator"),
+            "SKRYNIA_USER_DIR": str(self.base / "user"),
+            "SKRYNIA_BIND": f"127.0.0.1:{self.port}",
+        }
+        log_path = self.base / "server.log"
+        with log_path.open("ab") as log:
+            proc = subprocess.Popen(
+                [str(self.kernel)], env=env, stdout=log, stderr=subprocess.STDOUT
+            )
+            try:
+                wait_port(self.port, proc, log_path)
+                yield self
+            except BaseException:
+                print(log_path.read_text(errors="replace")[-4000:])
+                raise
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+
+    def post(self, body: bytes) -> tuple[int, bytes]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=45)
+        try:
+            conn.request("POST", "/", body)
+            response = conn.getresponse()
+            return response.status, response.read()
+        finally:
+            conn.close()
+
+    def invoke(self, ident: bytes, payload: bytes, expected: bytes):
+        got = self.post(ident + payload)
+        assert got == (200, expected), (got, expected)
+
+    def reject(self, body: bytes):
+        status, raw = self.post(body)
+        assert status != 200, (status, raw)
+
+    def manage(self, op: int, payload: bytes, expected: int = 0,
+               credential: bytes = SECRET) -> bytes:
+        status, body = self.post(MANAGER_ID + credential + bytes([op]) + payload)
+        assert status == 200, (status, body)
+        assert len(body) >= 4, body
+        assert struct.unpack("<i", body[:4])[0] == expected, body.hex()
+        assert len(body) == (36 if op == 0 and expected == 0 else 4), body.hex()
+        return body[4:]
+
+
+def run(args, base: Path):
+    registry = base / "user/p0-programs"
+    registry.mkdir(parents=True)
+    (base / "operator").mkdir()
+    security = base / "user/security"
+    security.mkdir()
+    (security / "program-management.sha256").write_bytes(hashlib.sha256(SECRET).digest())
+    (registry / (MANAGER_ID.hex() + ".wasm")).write_bytes(args.management.read_bytes())
+    echo, marker = args.echo.read_bytes(), args.marker.read_bytes()
+    machine = Machine(base, args.kernel, args.p0)
+    with machine.running():
+        machine.reject(b"short")
+        for _ in range(32):
+            machine.reject(UNKNOWN_ID + b"unknown")
+        machine.manage(0, echo, -100, credential=bytes(32))
+        assert len(list(registry.glob("*.wasm"))) == 1
+        first = machine.manage(0, echo)
+        second = machine.manage(0, marker)
+        assert len({first, second, MANAGER_ID}) == 3
+        machine.invoke(first, b"opaque\x00\xff", b"opaque\x00\xff")
+        machine.invoke(first, b"cache hit", b"cache hit")
+        machine.invoke(second, b"opaque", b"marker")
+        machine.manage(1, first + marker, -100, credential=bytes(32))
+        machine.invoke(first, b"unchanged", b"unchanged")
+        machine.manage(1, first + marker)
+        machine.invoke(first, b"replaced", b"marker")
+        machine.manage(2, second)
+        machine.reject(second + b"deleted")
+        machine.manage(2, second, -102)
+        assert not list(registry.glob("*.tmp"))
+        print("PASS public dispatch, rejected IDs, management authorization, create/modify/delete")
+    with machine.running():
+        machine.invoke(first, b"restart", b"marker")
+        machine.reject(second + b"deleted")
+        machine.manage(2, first)
+        machine.reject(first + b"deleted")
+        print("PASS durable replacement and deletion across restart")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("kernel", "p0", "management", "echo", "marker"):
+        parser.add_argument("--" + name, required=True, type=Path)
+    args = parser.parse_args()
+    for name in ("kernel", "p0", "management", "echo", "marker"):
+        value = getattr(args, name).resolve(strict=True)
+        setattr(args, name, value)
+        print(name, hashlib.sha256(value.read_bytes()).hexdigest())
+    with tempfile.TemporaryDirectory(prefix="skrynia-program-id-") as directory:
+        run(args, Path(directory))
+
+
+if __name__ == "__main__":
+    main()

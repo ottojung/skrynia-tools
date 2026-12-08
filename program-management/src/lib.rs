@@ -1,5 +1,8 @@
 //! Management is ordinary trusted userland, never part of Program 0.
 mod dispatch;
+#[cfg(target_arch = "wasm32")]
+mod entry;
+pub mod machine;
 mod mutation;
 mod protocol;
 pub use dispatch::handle;

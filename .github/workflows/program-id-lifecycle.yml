@@ -1,0 +1,43 @@
+name: Program ID lifecycle
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compiled-lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: ottojung/Skrynia
+          ref: 2afa7c6a3a450fd8ed510de2ca85e1b5a2b0eb2b
+          path: upstream-skrynia
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.93.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            upstream-skrynia -> target
+      - name: Build generic kernel
+        working-directory: upstream-skrynia
+        run: cargo build --locked --release -p libskrynia --bin skrynia-server
+      - name: Build ordinary guests
+        run: |
+          cargo build --locked --release --target wasm32-unknown-unknown -p skrynia-program0 -p skrynia-program-management
+          for fixture in echo_guest marker_guest; do
+            rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols "program0/integration/guests/${fixture}.rs" -o "$RUNNER_TEMP/${fixture}.wasm"
+          done
+      - name: Check real program ID lifecycle
+        run: |
+          python3 tests/v3_proxy/check_kernel_abi.py --kernel-source upstream-skrynia --kernel-bin upstream-skrynia/target/release/skrynia-server
+          python3 program0/integration/program_id_lifecycle.py \
+            --kernel upstream-skrynia/target/release/skrynia-server \
+            --p0 target/wasm32-unknown-unknown/release/skrynia_program0.wasm \
+            --management target/wasm32-unknown-unknown/release/skrynia_program_management.wasm \
+            --echo "$RUNNER_TEMP/echo_guest.wasm" --marker "$RUNNER_TEMP/marker_guest.wasm"

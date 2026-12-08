@@ -25,8 +25,8 @@ no kernel-side bootstrap.
 ## Operator prerequisites (not created by this script)
 
 - A trusted HTTPS static origin for the admin app, with the same-origin
-  gateway already provisioned (the gateway holds the server-only Program 0
-  token and frames private POST bytes server-side).
+  native endpoint forwarding browser request bytes unchanged to the
+  kernel. The ordinary native service must already have a public program ID.
 - An operator-owned **private artifact root** that already exists as a real
   directory (not a symlink or alias), owned by the invoking uid and private
   (`0700` or stricter). It must be disjoint from the nginx document root and
@@ -48,7 +48,8 @@ no kernel-side bootstrap.
 
 `SKRYNIA_ARTIFACT_ROOT`, `SKRYNIA_NGINX_ROOT`,
 `SKRYNIA_PUBLICATION_MAILBOX`, `SKRYNIA_ORIGIN_URL`,
-`SKRYNIA_NATIVE_READ_CAP_FILE`, `SKRYNIA_NATIVE_ADMIN_CAP_FILE`,
+`SKRYNIA_NATIVE_PROGRAM_ID`, `SKRYNIA_NATIVE_READ_CAP_FILE`,
+`SKRYNIA_NATIVE_ADMIN_CAP_FILE`,
 `SKRYNIA_PUBLISH_HELPER`, `SKRYNIA_VERIFY_HELPER`; optional
 `SKRYNIA_NATIVE_ADMIN_CAPS_FILE`, `SKRYNIA_NATIVE_ENDPOINT`
 (default `/_skrynia/`) and `SKRYNIA_ADMIN_APP` (default `admin-v3`).
@@ -137,8 +138,8 @@ stdout; keep the recovery file private and delete/rotate per operator policy.
 The installer generates a 32-byte random password (base64url, 43 characters).
 It encrypts a vault with `web-admin-v3/crypto.js` (PBKDF2-SHA256, AES-256-GCM,
 310000 rounds, context `browser-admin-authority`). Vault contents are
-whitelist-only: `schema`, `endpoint`, `readCap`, `adminCap`, `adminCaps`.
-No Program 0/root, operator, sender or other server-only token, legacy grant,
+whitelist-only: `schema`, `endpoint`, `programId`, `readCap`, `adminCap`, `adminCaps`.
+No publication/operator/sender or other server-only credential, legacy grant,
 or plaintext secret is ever placed in the vault, any public asset, URL, log or
 manifest. The encrypted vault is published as ciphertext and is served
 publicly; only the unlock page decrypts it in the browser after the operator

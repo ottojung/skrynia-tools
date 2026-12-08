@@ -12,11 +12,18 @@ secrecy. There is no separate Program 0 authentication token, authentication
 scheme, or mandatory specialized trusted gateway. Program 0 must not know or
 assume whether its transport is HTTPS, plain HTTP, or another transport.
 
-Program 0 must provide an interface specifying program creation, invocation
-and deletion. Program 0 caches programs in shared RAM. Disk remains the
-persistent source of program bytes; RAM caching must not change lifecycle
-semantics. Exact API framing and cache algorithms are design choices, not
-additional owner intent.
+Program 0 exposes only public program invocation. Program creation,
+modification and deletion belong to a separate management program, not
+to the public Program 0 interface. Creation must not be available to
+everyone. Program IDs remain non-secret opaque identifiers; the ability
+to invoke a program is distinct from the authority to manage programs.
+The management authorization mechanism is not a Program 0 authentication
+protocol.
+
+Program 0 caches programs in shared RAM. Disk remains the persistent
+source of program bytes; RAM caching must not change lifecycle semantics.
+Exact API framing, management authority delegation, replacement semantics
+and cache algorithms are design choices, not additional owner intent.
 
 Program 0 is a proxy, not an application service. Do not change the generic
 kernel ABI to implement this design. Downstream designs belong here, not in

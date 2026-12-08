@@ -1,64 +1,77 @@
-# Program 0 API — proposed design, not yet approved
+# Program 0 API — proposed design
 
 The owner requirements are in [program dispatch](intent-records/program-dispatch.md).
 This is a candidate userland protocol, not a kernel ABI change. The deployed
 implementation does not yet conform.
 
-## Operations
+## Public invocation
 
-A request begins with a one-byte operation code. Proposed ID representation:
-32 raw cryptographically random bytes. IDs are public-safe opaque names, not
-credentials. A program's code is immutable for its ID.
+Program 0 exposes one operation: invoke. A proposed request format is a
+32-byte cryptographically random target program ID followed by opaque
+payload bytes to end of input. No operation byte, global token, caller
+identity or transport-specific field is needed. The invoked program
+produces the response bytes. IDs are opaque names, not credentials.
 
-| Opcode | Request after opcode | Successful response |
-| --- | --- | --- |
-| 0 | WASM bytes to end of input | newly allocated ID |
-| 1 | ID, then opaque payload to end of input | opaque program output |
-| 2 | ID, then end of input | empty |
+The precise ID width, status/error representation and resource handling
+are design choices. Reject malformed or unknown IDs and never route to
+an unrelated executable.
 
-The concrete status envelope, error codes, and length/resource limits are
-open choices. Reject truncated IDs, trailing deletion bytes, malformed code
-where detectable, and collisions without overwriting existing programs.
-Use the kernel randomness primitive, durable file publication and unique IDs.
-An interrupted create may leave an unreachable program; never silently retry
-a mutation after an uncertain outcome. A deleted ID is never intentionally reused.
+## Separate management program
 
-## Lifetime and authority
+The operator bootstraps a management program with sufficient authority
+to change the persistent program registry. It is invoked through the
+same public interface as other programs. Its own protocol controls
+authorization for creating, replacing and deleting programs.
 
-Create persists immutable WASM under its ID. Invoke resolves the ID, obtains
-the executable bytes and uses generic eval with the userland invoke callback.
-Delete removes the durable entry and invalidates the cache. Concurrent
-invocations already admitted may finish; subsequent invocations must fail.
-Recreation allocates a fresh ID.
+Proposed management operations, not Program 0 request opcodes:
 
-Open decision: if create/delete are exposed on the same unrestricted interface,
-any caller can allocate disk and delete any known ID. This is the straightforward
-consequence of no Program 0 authentication and non-secret IDs. Decide whether
-this is intended or whether management is exposed only through a separately
-controlled interface outside Program 0. Do not silently add a token or treat
-IDs as secrets. The wire format must remain independent of HTTP and TLS.
+- create(code) -> newly generated program ID;
+- modify(id, code) -> success or error;
+- delete(id) -> success or error.
+
+Only the management program (and initial trusted operator provisioning)
+may mutate the program repository and relevant registry metadata. Its ID
+need not be secret. Public invocation does not grant management authority.
+The management program must authorize mutations before performing them.
+Ordinary guests must not acquire registry-write authority via the
+callback or shared RAM access. The bootstrap, exact authorization policy,
+and generic capability-delegation representation are open design choices.
+No privileged program ID is recognized by the kernel.
+
+Use cryptographically secure randomness and collision-safe durable
+publication. Never intentionally reuse a deleted ID or silently replay a
+mutation after an uncertain outcome. An interrupted create may leave an
+unreachable program. Proposed modification semantics: atomically publish
+a complete immutable executable snapshot for the same ID. Whether
+modification retains an ID or allocates another ID remains open.
 
 ## RAM cache
 
-Use shared RAM for immutable program bytes, indexed by ID; private WASM
-memory is per invocation and cannot be the persistent cache. On a miss load
-disk bytes, publish a cache entry only after initialization is complete, and
-copy to the evaluator's private linear memory for eval. On a hit use cached
-bytes. RAM entries are disposable: restart, eviction, allocation failure,
-or cache loss must not lose durable programs. Eviction changes no semantics.
+Use shared RAM for cached executable bytes, indexed by ID; private WASM
+memory is per invocation and cannot be the persistent cache. On a miss,
+load the current durable executable and publish the cache entry only
+after initialization. On a hit, copy a valid cached snapshot into the
+evaluator's private linear memory for eval. RAM entries are disposable:
+restart, eviction, allocation failure or cache loss must not lose durable
+programs. Eviction changes no semantics.
 
-Serialize cache publication and deletion for each ID; prevent a late fill
-from resurrecting a deleted program. Pin a snapshot while copying it so
-eviction/reuse cannot corrupt concurrent eval. Disk and cache are private to
-the proxy's authority boundary; downstream guests must not mutate program
-files or cache metadata. Bound cache memory and evict as needed. No new
-kernel primitive is required; the existing byte CAS, RAM and disk operations
-suffice. Do not choose a cache size or replacement algorithm as owner intent.
+Program 0 and the management program need a coherent registry/cache
+protocol: proposed per-ID serialization and versioned immutable snapshots
+(or a simpler shared invalidation generation). A completed mutation must
+prevent later invocations from observing stale or deleted code. A late
+cache fill must not resurrect old code. Already admitted invocations may
+finish using their selected snapshot (proposed semantics). Eviction must
+not corrupt a concurrent copy. Ordinary guests must not mutate registry
+or cache metadata. Cache sizing, synchronization and replacement are
+implementation choices. The existing byte CAS, RAM and disk primitives
+suffice; no new kernel primitive is required.
 
 ## Tests
 
-Create two different guests, invoke both by ID, verify opaque input/output,
-restart with empty RAM, exercise hits/misses, delete after caching, race
-fill/delete and invoke/delete, test malformed IDs and non-reuse. The proxy
-must never parse transport metadata, require a global token, or route every
-request to a fixed guest. All application semantics stay in invoked programs.
+Invoke multiple distinct guests by ID, verify opaque input/output,
+restart with empty RAM, exercise hits/misses and mutation invalidation,
+race fill/modify/delete and invoke/delete, reject unauthorized management
+mutations, prove ordinary guests cannot mutate the registry or cache,
+test malformed IDs and collisions. The management program is invocable
+without ID secrecy, but invocation alone never authorizes a mutation.
+Program 0 must never parse transport metadata or authentication tokens.

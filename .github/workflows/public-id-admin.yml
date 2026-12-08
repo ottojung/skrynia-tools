@@ -40,7 +40,7 @@ jobs:
         run: |
           cargo build --locked --release --target wasm32-unknown-unknown -p skrynia-program0
           cargo build --locked --release --target wasm32-unknown-unknown -p skrynia-native-service --features cb-guest
-          rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols tests/web-admin-v3/real_native_e2e/guests/p2_echo.rs -o "$RUNNER_TEMP/echo.wasm"
+          rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols tests/web-admin-v3/real_native_e2e/fixtures/p2_echo.rs -o "$RUNNER_TEMP/echo.wasm"
       - name: Verify and record artifact identity
         run: |
           set -eu

@@ -7,7 +7,7 @@ kind: requirement
 Skrynia Tools must not expose any CLI functionality. Remove its
 CLI executable, command parser, installation package, tests and
 documentation. Administration must take place through the web interface,
-which sends opaque binary POST through an operator gateway.
+which sends opaque binary POST requests.
 
 Scope clarification (provenance reconciled 2026/11/25 on the hall board,
 [bootstrap-intent-design]): owner messages 2026-11-17 19:53:50 and

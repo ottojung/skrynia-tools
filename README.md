@@ -1,5 +1,7 @@
 # Skrynia Tools (native v3)
 
+**Current target:** [Program-ID dispatch intent](docs/intent-records/program-dispatch.md) and [proposed Program 0 interface](docs/program0-target-api.md). Program 0 publicly invokes by ID, caches executable bytes in shared RAM, and shares a cooperative disk/RAM protocol with a separate management program. The existing token gate, fixed guest and specialized authentication gateway are withdrawn; the component inventory below describes the implementation awaiting migration, not the desired architecture. Do not qualify or deploy that withdrawn architecture as the target.
+
 Reusable **native** components for [Skrynia](https://github.com/ottojung/Skrynia):
 an optional operator-supplied dumb Program 0 token gate, an ordinary nonzero
 WASM service, a native Rust/WASM client, CLI-free native web administration,

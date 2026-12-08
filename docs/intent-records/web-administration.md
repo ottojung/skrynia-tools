@@ -6,10 +6,10 @@ kind: requirement
 
 The Skrynia Tools administration interface must be a web application, not
 a command-line admin interface. It is served as static assets on a separate
-trusted origin and sends opaque binary POST through an operator gateway. The
-gateway holds the server-only Program 0 token, which never enters public JS,
-URLs or logs. Release identity, history and activation are enforced by the
-ordinary nonzero WASM service behind that gateway, not by a bootstrap step.
+origin and sends opaque binary POST requests. Program 0 dispatches by program
+ID as specified in [program dispatch](program-dispatch.md). Release identity,
+history and activation are enforced by the ordinary WASM service, not by a
+bootstrap step.
 
 Scope clarification (provenance reconciled 2026/11/25 on the hall board,
 [bootstrap-intent-design]): owner messages 2026-11-17 19:53:50 and
@@ -18,7 +18,8 @@ its configuration from the environment or `/dev/tty`, publishes the web admin
 assets through the operator's native publication helper and prints a stable
 link plus a strong random access password. It is not a user-facing CLI and
 grants no browser capability before a successful unlock; it never carries a
-root, Program 0, operator or sender token into public assets, URLs or logs.
+private administrative or sender credentials into public assets, URLs or logs.
+Program IDs are not required to be secret.
 
 Withdrawn 2026/11/24 in f92fbea5: the previous `deploy.sh` / `bootstrap/*`
 transport that carried the then-v2 grant, and the HTTP-based `action/deploy/*`,

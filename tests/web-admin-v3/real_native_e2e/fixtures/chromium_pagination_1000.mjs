@@ -3,11 +3,11 @@
 // versions through the paged native wire (MAX_PAGE=64), with fail-closed
 // checks in the same browser. NO simulator and NO fake adapter for the real
 // stack: the static app is hosted on an independent disposable origin, its
-// /_skrynia/ path is reverse-proxied to the trusted edge gateway, and the UI
+// /_skrynia/ path is reverse-proxied to the kernel, and the UI
 // drives the real pinned kernel + dumb P0 + ordinary paged-index P1 service.
 //
 // Prebuilt compiled artifacts only (no Cargo/WASM build). No host-specific
-// paths or digests are baked in: exactly five artifact path+SHA-256 env pairs
+// paths or digests are baked in: exactly four artifact path+SHA-256 env pairs
 // must be supplied (or a verified local manifest via SKRYNIA_E2E_MANIFEST),
 // together with runner provenance. CI reuses the compiled-stack artifact
 // downloaded by the same workflow; local runs supply the pairs explicitly.
@@ -23,8 +23,8 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import {
-  PINS, P0_FRAME_PIN, sha256buf, hashFile, exists, freePort, stopProc,
-  startKernel, startGateway, decodeResponse, putId, putBlob,
+  PINS, P0_FRAME_PROTOCOL, sha256buf, hashFile, exists, freePort, stopProc,
+  startKernel, decodeResponse, putId, putBlob,
 } from '../run.mjs';
 import {
   startStaticHost, cdpTarget, cdp, until, postNative, stageOp, sealOp, getActiveOp,
@@ -35,14 +35,13 @@ const PAGE_LIMIT = 64;
 const VERSION_COUNT = 1000;
 const sha = b => createHash('sha256').update(Buffer.from(b)).digest();
 
-// The five artifacts are always externally supplied; this proof never selects
+// The four artifacts are always externally supplied; this proof never selects
 // a host-specific binary. run.mjs's PINS read the same env pairs at import.
 const PIN_ENV = {
   kernel: ['SKRYNIA_KERNEL_BIN', 'SKRYNIA_KERNEL_SHA256'],
   p0: ['SKRYNIA_P0_WASM', 'SKRYNIA_P0_SHA256'],
   service: ['SKRYNIA_P1_WASM', 'SKRYNIA_P1_SHA256'],
   echo: ['SKRYNIA_ECHO_GUEST', 'SKRYNIA_ECHO_SHA256'],
-  gateway: ['SKRYNIA_EDGE_GATEWAY_BIN', 'SKRYNIA_EDGE_GATEWAY_SHA256'],
 };
 const SHA256 = /^[0-9a-f]{64}$/;
 
@@ -97,7 +96,7 @@ function rec(name, ok, detail = '') {
 // Extract op + exclusive tail cursor + wire limit from a listing frame,
 // without retaining any capability bytes.
 function parseListingFrame(buf) {
-  const b = Buffer.from(buf);
+  const b = Buffer.from(buf).subarray(32);
   if (b.length < 4 || b[0] !== 1 || (b[1] !== 12 && b[1] !== 13 && b[1] !== 14)) return null;
   let at = 2;
   if (b[1] === 12 || b[1] === 13) at += 2 + b.readUInt16LE(at);
@@ -127,49 +126,34 @@ async function main() {
   let staticServer = null;
   let browser = null;
   try {
-    const token = randomBytes(32);
-    const tokenHex = Buffer.from(token).toString('hex');
-    const verifierHex = sha256hex(token);
+    const programId = randomBytes(32);
     const opCap = sha256buf(Buffer.from('webadmin-v3-1000-operator'));
     const adminCap = sha256buf(Buffer.from('webadmin-v3-1000-admin'));
     const readCap = sha256buf(adminCap);
-    const edgeCap = 'webadmin-v3-1000-' + randomBytes(16).toString('hex');
 
     const kernelPort = await freePort();
     const kernel = await startKernel({base: join(tmp, 'kernel'), port: kernelPort,
-      token, opCap, logs: 'kernel.log'});
+      programId, opCap, logs: 'kernel.log'});
     procs.push(kernel.proc);
     rec('paged-index kernel + dumb P0 + paged-index P1 booted', kernel.proc.exitCode === null,
       `bind 127.0.0.1:${kernelPort}`);
 
-    // Bind the static origin on an OS-assigned port first. Only then reserve the
-    // edge gateway port while the static server is already bound, so the OS
-    // cannot hand the freed edge reservation to the static listen(0) call. The
-    // edge destination is set after reservation; the gateway is started last.
     const listings = [];
     const seen = [];
-    const host = await startStaticHost({port: 0, edgeCap,
+    const host = await startStaticHost({port: 0, kernelPort,
       onRequest: (body, meta) => {
         seen.push(meta);
+        assert.ok(body.subarray(0, 32).equals(programId), 'browser public route');
         const f = parseListingFrame(body);
         if (f) listings.push(f);
       }});
     staticServer = host.server;
-    const appHost = host.host;
     const appOrigin = host.origin;
-    rec('independent disposable static origin serves shipped admin app', true, appOrigin);
-
-    const edgePort = await freePort();
-    host.setEdgePort(edgePort);
-    const gw = await startGateway({dir: join(tmp, 'edge-gw'), port: edgePort, kernelPort,
-      token, edgeCap, logs: 'gateway.log', appHost, appOrigin});
-    procs.push(gw.proc);
-    rec('trusted edge gateway booted with server-only token', gw.proc.exitCode === null,
-      `bind 127.0.0.1:${edgePort}`);
+    rec('static origin forwards directly to kernel', true, appOrigin);
 
     const APP = Buffer.from(readCap).toString('hex');
     const nativeOp = async (frame, label) => {
-      const r = await postNative(appOrigin, frame);
+      const r = await postNative(appOrigin, programId, frame);
       assert.equal(r.http, 200, label + ' http');
       const d = decodeResponse(r.body);
       assert.equal(d.status, 0, label + ' native status err=' + d.body[0]);
@@ -209,7 +193,7 @@ async function main() {
     });
     const {send, evaluate} = cdp(socket);
     await send('Page.enable');
-    const session = {endpoint: appOrigin + '/_skrynia/',
+    const session = {endpoint: appOrigin + '/_skrynia/', programId: programId.toString('hex'),
       readCap: Buffer.from(readCap).toString('hex'),
       adminCap: Buffer.from(adminCap).toString('hex')};
     await send('Page.addScriptToEvaluateOnNewDocument', {
@@ -277,7 +261,7 @@ async function main() {
       + 'const e=new Uint8Array(6+b.length);e[0]=1;'
       + 'new DataView(e.buffer).setUint32(2,b.length,true);e.set(b,6);return e.buffer;};'
       + 'const run=async hs=>{const caps=createNativeCapabilities({'
-      + 'endpoint:"http://127.0.0.1:1/_skrynia/",readCap:"11".repeat(32),'
+      + 'endpoint:"http://127.0.0.1:1/_skrynia/",programId:"33".repeat(32),readCap:"11".repeat(32),'
       + 'adminCap:"22".repeat(32)},async()=>({status:200,'
       + 'arrayBuffer:async()=>frame(hs)}));'
       + 'try{await caps.listApps();return "NO_ERROR";}catch(e){return e.code;}};'
@@ -290,16 +274,13 @@ async function main() {
     const leak = await evaluate('(()=>{const blob=document.documentElement.outerHTML'
       + '+JSON.stringify(Object.entries(localStorage))'
       + '+JSON.stringify(Object.entries(sessionStorage));'
-      + 'return [' + JSON.stringify(tokenHex) + ',' + JSON.stringify(verifierHex) + ','
-      + JSON.stringify(edgeCap) + ',' + JSON.stringify(session.adminCap)
+      + 'return [' + JSON.stringify(opCap.toString('hex')) + ',' + JSON.stringify(session.adminCap)
       + '].some(s=>blob.includes(s));})()');
-    rec('no bearer/verifier/edge/admin secret in DOM or storage', leak === false);
+    rec('no operator/admin secret in DOM or storage', leak === false);
 
-    const active = decodeResponse((await postNative(appOrigin, getActiveOp(readCap))).body).body;
+    const active = decodeResponse((await postNative(appOrigin, programId, getActiveOp(readCap))).body).body;
     rec('active pointer unchanged by 1000-version listing',
       active.subarray(2, 34).toString('hex') === baseHash && active.readBigUInt64LE(34) === 1n);
-    rec('forged-framing pin unchanged',
-      P0_FRAME_PIN === '8a03330da0c9b1235f5866a41f1e2e9d1ef1732770753387521b5db904f7d217');
     socket.close();
 
     const evidence = {
@@ -311,7 +292,7 @@ async function main() {
       chromium: CHROME,
       page_limit: PAGE_LIMIT,
       version_count: VERSION_COUNT,
-      p0_frame_pin: P0_FRAME_PIN,
+      p0_frame_protocol: P0_FRAME_PROTOCOL,
       pins: Object.fromEntries(Object.entries(PINS).map(([k, v]) => [k, {path: v.path, sha256: v.sha256}])),
       static_origin: appOrigin,
       listing_requests: versionListings.length,

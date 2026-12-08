@@ -6,13 +6,13 @@
 //
 // Stack (SHA-256 verified from the exact bytes consumed at startup):
 //   explicit-root K10 kernel db08cbc, compiled by the compiled-stack job
-//   token-gating P0, ordinary P1 service, echo guest and trusted edge gateway
+//   public-ID P0, ordinary P1 service and echo guest
 // Every digest is supplied by that job as an override; there is no legacy
 // artifact default and no fallback to an old-ABI stack.
 //
 // The test drives the dedicated native opcodes STAGE=9/SEAL=10/ACTIVATE=11/
 // GET_ACTIVE=12/LIST_VERSIONS=13 as opaque bytes through the shipped
-// createBinaryPostTransport() adapter -> pinned gateway -> pinned kernel ->
+// createProgramPostTransport() adapter -> pinned kernel ->
 // pinned dumb P0 -> pinned compiled P1. The adapter defines no opcodes and P0
 // decodes none; every release semantic below is enforced by the compiled P1.
 // Opcodes 6/7 (AppPut/AppGet) are NEVER sent.
@@ -24,8 +24,8 @@
 // no history scan in the write path). The wire frame is a fixed 76-byte
 // request and a fixed 42-byte active record, independent of history size.
 //
-// Disposable: fresh random bearer/operator/admin capabilities and stage code
-// per run, 0600 token file, private loopback-only ports, no secret in logs or
+// Disposable: fresh public ID and operator/admin capabilities and stage code
+// per run, private loopback-only ports, no secret in logs or
 // EVIDENCE. No production/TLS/DNS/real data, no merge, no deploy.
 
 import assert from 'node:assert/strict';
@@ -41,7 +41,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 // the runner supplies BOTH the <NAME>_OVERRIDE path and the exact
 // <NAME>_SHA256_OVERRIDE digest. A missing override is a hard failure, never
 // a silent skip or a fallback to a different ABI.
-const KEY = { kernel: 'KERNEL', p0: 'P0', service: 'P1', echo: 'ECHO', gateway: 'EDGE_GATEWAY' };
+const KEY = { kernel: 'KERNEL', p0: 'P0', service: 'P1', echo: 'ECHO' };
 const EXPECTED = Object.fromEntries(Object.keys(KEY).map(n =>
   [n, process.env[`SKRYNIA_${KEY[n]}_SHA256_OVERRIDE`]]));
 for (const [name, digest] of Object.entries(EXPECTED)) {
@@ -50,7 +50,6 @@ for (const [name, digest] of Object.entries(EXPECTED)) {
 }
 const KIT = process.env.SKRYNIA_KIT_DIR || '';
 const ECHO = process.env.SKRYNIA_ECHO_GUEST || '';
-const GATEWAY = process.env.SKRYNIA_EDGE_GATEWAY_BIN || '';
 
 const override = (n, fallback) => process.env[`SKRYNIA_${KEY[n]}_OVERRIDE`] || fallback;
 process.env.SKRYNIA_KERNEL_BIN = override('kernel', join(KIT, 'kernel-release'));
@@ -61,19 +60,17 @@ process.env.SKRYNIA_P1_WASM = override('service', join(KIT, 'service.wasm'));
 process.env.SKRYNIA_P1_SHA256 = EXPECTED.service;
 process.env.SKRYNIA_ECHO_GUEST = override('echo', ECHO);
 process.env.SKRYNIA_ECHO_SHA256 = EXPECTED.echo;
-process.env.SKRYNIA_EDGE_GATEWAY_BIN = override('gateway', GATEWAY);
-process.env.SKRYNIA_EDGE_GATEWAY_SHA256 = EXPECTED.gateway;
 
 // run.mjs is imported dynamically so the pin env above is in effect first.
 const {
-  PINS, P0_FRAME_PIN, putId, putBlob, decodeResponse, rawKernelBody, framed,
-  startKernel, startGateway, gatewayFetch, rawGatewayPost, freePort, stopProc,
+  PINS, P0_FRAME_PROTOCOL, putId, putBlob, decodeResponse, rawKernelBody, badRoutingFrames,
+  startKernel, directEndpoint, freePort, stopProc,
   sha256hex, sha256buf, hashFile, exists,
 } = await import('./real_native_e2e/run.mjs');
 
 const TRANSPORT = new URL('../../web-admin-v3/binary_transport.js', import.meta.url).href;
 const NATIVE = new URL('../../web-admin-v3/native_capabilities.js', import.meta.url).href;
-const { createBinaryPostTransport } = await import(TRANSPORT);
+const { createProgramPostTransport } = await import(TRANSPORT);
 const { createNativeCapabilities } = await import(NATIVE);
 
 const OP = { STAGE: 9, SEAL: 10, ACTIVATE: 11, GET_ACTIVE: 12, LIST_VERSIONS: 13, REGISTER: 15 };
@@ -143,18 +140,18 @@ function diffSnapshots(a, b) {
   return { changed: changed.sort(), added: added.sort(), removed: removed.sort() };
 }
 
-// Loopback drop-after-commit proxy: forwards to the real gateway, lets the
+// Loopback drop-after-commit proxy: forwards to the real kernel, lets the
 // compiled P1 commit ACTIVATE, then returns an untrustworthy empty reply.
-async function startDropProxy({ port, gatewayPort, gwHost, gwOrigin, edgeCap }) {
+async function startDropProxy({ port, kernelPort, programId }) {
   const state = { drop: false, activateCount: 0 };
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks);
-    const isActivate = body.length > 2 && body[0] === 1 && body[1] === OP.ACTIVATE;
+    const isActivate = body.length >= 34 && body.subarray(0, 32).equals(programId) && body[32] === 1 && body[33] === OP.ACTIVATE;
     if (isActivate) state.activateCount += 1;
-    const up = http.request({ hostname: '127.0.0.1', port: gatewayPort, path: '/_skrynia/', method: 'POST',
-      headers: { Host: gwHost, Origin: gwOrigin, 'X-Skrynia-Edge-Capability': edgeCap,
+    const up = http.request({ hostname: '127.0.0.1', port: kernelPort, path: '/', method: 'POST',
+      headers: {
         'Content-Type': 'application/octet-stream', 'Content-Length': body.length } }, upstreamRes => {
       const out = [];
       upstreamRes.on('data', c => out.push(c));
@@ -184,20 +181,20 @@ export async function main() {
   let allOk = false;
   const tmp = await mkdtemp(join(tmpdir(), 'p1-scale-1000-e2e-'));
   const procs = [];
-  let token, edgeCap, transport, iid, iidHex, adminCap, opCap;
+  let programId, transport, iid, iidHex, adminCap, opCap;
   let proxy = null;
   const evidence = {
     kind: 'ordinary P1 1000-historical-version + restart durability acceptance (real compiled stack)',
     node: process.version,
     verified_at: new Date().toISOString(),
     git_head: process.env.SKRYNIA_GIT_HEAD || null,
-    p0_frame_pin: P0_FRAME_PIN,
+    p0_frame_protocol: P0_FRAME_PROTOCOL,
     expected_pins: EXPECTED,
     env_paths: { kernel: PINS.kernel.path, p0: PINS.p0.path, service: PINS.service.path,
-      echo: PINS.echo.path, gateway: PINS.gateway.path },
-    token_policy: 'random 32-byte bearer per run, 0600 temp file, never logged; no secret in EVIDENCE',
+      echo: PINS.echo.path },
+    authority_policy: 'public program ID and private disposable ordinary-service credentials',
     skipped: ['Chromium UI pagination (PAGE_LIMIT=64) - covered at shipped-adapter level here, not browser DOM',
-      'Cargo/Rust tests, any WASM/kernel/gateway build, main/prod/DNS/TLS/deploy'],
+      'Cargo/Rust tests, any WASM/kernel build, main/prod/DNS/TLS/deploy'],
   };
   try {
     // ---- exact pins / boot ----
@@ -207,15 +204,13 @@ export async function main() {
       assert.equal(got, expected, `pinned ${name} sha256 mismatch`);
       evidence[`pin_${name}`] = { path: PINS[name].path, sha256: got };
     }
-    rec('P0 frame contract pin unchanged',
-      P0_FRAME_PIN === '8a03330da0c9b1235f5866a41f1e2e9d1ef1732770753387521b5db904f7d217');
 
-    token = randomBytes(32);
+    programId = randomBytes(32);
     opCap = randomBytes(32);
     adminCap = randomBytes(32);
     iid = sha256buf(adminCap);
     iidHex = iid.toString('hex');
-    const secrets = [token.toString('hex'), sha256hex(token), adminCap.toString('hex'),
+    const secrets = [adminCap.toString('hex'),
       opCap.toString('hex')];
     const noLeak = buf => {
       const hex = Buffer.from(buf).toString('hex');
@@ -225,18 +220,11 @@ export async function main() {
 
     const kernelPort = await freePort();
     const base = join(tmp, 'kernel');
-    let kernel = await startKernel({ base, port: kernelPort, token, opCap, logs: 'kernel.log' });
+    let kernel = await startKernel({ base, port: kernelPort, programId, opCap, logs: 'kernel.log' });
     procs.push(kernel.proc);
     rec('release kernel booted with dumb P0 root + real P1', kernel.proc.exitCode === null, `127.0.0.1:${kernelPort}`);
 
-    const edgePort = await freePort();
-    edgeCap = 'p1-scale-1000-' + randomBytes(16).toString('hex');
-    secrets.push(edgeCap);
-    let gw = await startGateway({ dir: join(tmp, 'edge'), port: edgePort, kernelPort, token, edgeCap, logs: 'gateway.log' });
-    procs.push(gw.proc);
-    rec('trusted edge gateway booted with server-only token', gw.proc.exitCode === null, gw.host);
-
-    transport = createBinaryPostTransport(`http://${gw.host}/_skrynia/`, gatewayFetch(gw));
+    transport = createProgramPostTransport(directEndpoint(kernelPort), programId.toString('hex'));
     const send = async frame => {
       const raw = await transport.post(frame);
       return { ...decodeResponse(raw), leak: !noLeak(raw) };
@@ -377,16 +365,14 @@ export async function main() {
     // shipped adapter: the 1001-version history hits the same platform ceiling;
     // the bounded control proves the shipped pagination code path works below it.
     const caps = createNativeCapabilities(
-      { endpoint: `http://${gw.host}/_skrynia/`, readCap: iidHex, adminCap: adminCap.toString('hex') },
-      gatewayFetch(gw));
+      { endpoint: directEndpoint(kernelPort), programId: programId.toString('hex'), readCap: iidHex, adminCap: adminCap.toString('hex') });
     let adapterScale = null;
     try { adapterScale = await caps.getAppState(iidHex); } catch (e) { adapterScale = { error: e.code || e.message }; }
     rec('ADAPTER-scale shipped adapter paginates 1001 ready versions (acceptance gate)',
       adapterScale && Array.isArray(adapterScale.versions) && adapterScale.versions.length === NVERSIONS + 1,
       adapterScale && adapterScale.versions ? `${adapterScale.versions.length}` : String(adapterScale.error));
     const capsB = createNativeCapabilities(
-      { endpoint: `http://${gw.host}/_skrynia/`, readCap: iidBHex, adminCap: adminCapB.toString('hex') },
-      gatewayFetch(gw));
+      { endpoint: directEndpoint(kernelPort), programId: programId.toString('hex'), readCap: iidBHex, adminCap: adminCapB.toString('hex') });
     const capStateB = await capsB.getAppState(iidBHex);
     rec('ADAPTER-bounded shipped adapter paginates the bounded ready history',
       capStateB.versions.length === 61, `${capStateB.versions.length}`);
@@ -499,30 +485,13 @@ export async function main() {
     await writeFile(join(kernel.us, 'programs', blobRel), blobOriginal);
     rec('COR5 blob restored byte-exact', eqBuf(await readFile(join(kernel.us, 'programs', blobRel)), blobOriginal));
 
-    // forged P0 framing + gateway auth boundary (no secret leaks)
-    const benign = getActiveOp(iid);
-    const badFrames = [
-      ['P0F1 wrong version 0x00', Buffer.concat([Buffer.from([0]), token, benign])],
-      ['P0F2 single-bit wrong token', framed(Buffer.from(Uint8Array.from(token, (v, i) => i ? v : v ^ 1)), benign)],
-      ['P0F3 zero token', framed(new Uint8Array(32), benign)],
-      ['P0F4 digest-as-token', framed(sha256buf(token), benign)],
-      ['P0F5 truncated header (31B)', Buffer.concat([Buffer.from([1]), token.subarray(0, 30)])],
-    ];
-    for (const [name, body] of badFrames) {
+    // The public ID routes only; service mutation authority remains separate.
+    for (const [name, body] of badRoutingFrames(programId, getActiveOp(iid))) {
       const r = await rawKernelBody(kernelPort, body);
-      let denied = r.http >= 400;
-      if (!denied) { try { denied = decodeResponse(r.body).status !== 0; } catch { denied = true; } }
-      rec(name + ' denied fail-closed, no secret', denied && noLeak(r.body), `http ${r.http}`);
+      rec(name + ' denied fail-closed, no secret', r.http >= 400 && noLeak(r.body), `http ${r.http}`);
     }
-    for (const [name, opts, expected] of [
-      ['GW1 wrong edge capability -> 401', { host: gw.host, origin: gw.origin, edgeCap: 'wrong', port: edgePort }, 401],
-      ['GW2 missing edge capability -> 401', { host: gw.host, origin: gw.origin, edgeCap: null, port: edgePort }, 401],
-      ['GW3 wrong origin -> 403', { host: gw.host, origin: 'http://evil.example', edgeCap, port: edgePort }, 403],
-      ['GW4 wrong host -> 403', { host: 'evil.example', origin: gw.origin, edgeCap, port: edgePort }, 403],
-    ]) {
-      const code = await rawGatewayPost({ ...opts, body: benign });
-      rec(name, code === expected, `http ${code}`);
-    }
+    await denyOp('public route and read ID do not authorize activation',
+      activateOp(iid, 5, versions[1].hash), ERR.UNAUTH);
     const liveNeg = parseActive((await send(getActiveOp(iid))).body);
     rec('NEG11 liveness: exact committed state intact after all denials',
       liveNeg.revision === 5 && eqBuf(liveNeg.hash, versions[0].hash), `rev ${liveNeg.revision}`);
@@ -534,21 +503,15 @@ export async function main() {
       active: beforeRestart[activeRel],
       digest_of_all_paths_and_hashes: sha256hex(Buffer.from(JSON.stringify(beforeRestart))),
     };
-    await stopProc(gw.proc); procs.splice(procs.indexOf(gw.proc), 1);
     await stopProc(kernel.proc); procs.splice(procs.indexOf(kernel.proc), 1);
     await delay(300);
-    rec('RST1 killed release kernel + gateway', true);
+    rec('RST1 killed release kernel', true);
 
     const kernelPort2 = await freePort();
-    kernel = await startKernel({ base, port: kernelPort2, token, opCap, logs: 'kernel-restart.log' });
+    kernel = await startKernel({ base, port: kernelPort2, programId, opCap, logs: 'kernel-restart.log' });
     procs.push(kernel.proc);
-    const edgePort2 = await freePort();
-    gw = await startGateway({ dir: join(tmp, 'edge-restart'), port: edgePort2, kernelPort: kernelPort2,
-      token, edgeCap, logs: 'gateway-restart.log' });
-    procs.push(gw.proc);
     rec('RST2 restarted on the same private-state dirs',
-      kernel.proc.exitCode === null && gw.proc.exitCode === null,
-      `kernel ${kernelPort2}, gateway ${edgePort2}`);
+      kernel.proc.exitCode === null, `kernel ${kernelPort2}`);
 
     const afterRestart = await snapshotPrivate(kernel.us);
     rec('RST3 private state byte-identical across kill/restart (2003 files)',
@@ -559,7 +522,7 @@ export async function main() {
       digest_of_all_paths_and_hashes: sha256hex(Buffer.from(JSON.stringify(afterRestart))),
     };
 
-    transport = createBinaryPostTransport(`http://${gw.host}/_skrynia/`, gatewayFetch(gw));
+    transport = createProgramPostTransport(directEndpoint(kernelPort2), programId.toString('hex'));
     const liveR = parseActive((await send(getActiveOp(iid))).body);
     rec('RST4 active pointer resolves to exact committed v0 rev5 after restart',
       liveR.revision === 5 && eqBuf(liveR.hash, versions[0].hash), `rev ${liveR.revision}`);
@@ -585,11 +548,9 @@ export async function main() {
     rec('ACK0 bounded control object survived restart at rev1',
       liveB.revision === 1 && eqBuf(liveB.hash, hA), `rev ${liveB.revision}`);
     const proxyPort = await freePort();
-    proxy = await startDropProxy({ port: proxyPort, gatewayPort: edgePort2, gwHost: gw.host,
-      gwOrigin: gw.origin, edgeCap });
+    proxy = await startDropProxy({ port: proxyPort, kernelPort: kernelPort2, programId });
     const dropCaps = createNativeCapabilities(
-      { endpoint: proxy.origin + '/_skrynia/', readCap: iidBHex, adminCap: adminCapB.toString('hex') },
-      gatewayFetch({ host: proxy.host, origin: proxy.origin, edgeCap }));
+      { endpoint: proxy.origin + '/_skrynia/', programId: programId.toString('hex'), readCap: iidBHex, adminCap: adminCapB.toString('hex') });
     proxy.state.drop = true;
     let uncertain = null;
     try {

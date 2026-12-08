@@ -3,7 +3,7 @@
 // wiring. NO simulator and NO fake adapter in the browser: the shipped static
 // app (index.html + native_bootstrap.js + native_capabilities.js) is hosted as
 // an ordinary independent origin, its /_skrynia/ path is reverse-proxied to the
-// trusted edge gateway with the edge capability injected server-side, and the
+// kernel with no authentication header or body rewrite, and the
 // UI drives the REAL pinned kernel + dumb P0 + ordinary WASM service.
 //
 // Operator session authority (disposable per-run capability bytes) is injected
@@ -23,8 +23,8 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import {
-  PINS, P0_FRAME_PIN, sha256hex, sha256buf, hashFile, exists, freePort, stopProc,
-  startKernel, startGateway, registerOp, putId, putBlob, decodeResponse,
+  PINS, P0_FRAME_PROTOCOL, sha256hex, sha256buf, hashFile, exists, freePort, stopProc,
+  startKernel, framed, registerOp, putId, putBlob, decodeResponse,
 } from './run.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -50,29 +50,19 @@ const SERVED = new Set([
   'browser_storage.js', 'crypto.js', 'vault.js', 'styles.css',
 ]);
 
-// Disposable independent static origin: serves only the shipped static app and
-// reverse-proxies /_skrynia/ to the trusted gateway. The edge capability is
-// added here, server-side; it is never present in public assets or URLs.
-//
-// Bind with port 0 to obtain an OS-assigned port without the freePort()
-// close-then-rebind TOCTOU window. When appHost/appOrigin are omitted, they
-// are derived from the actual bound port so the caller can start the gateway
-// after the static server is already listening.
-//
-// edgePort may be omitted initially and set later via setEdgePort() so the
-// static server can bind first; this prevents the OS from assigning the
-// freed edge reservation to the static listen(0) call.
-export async function startStaticHost({ port, edgePort = null, appHost, appOrigin, edgeCap, onRequest = null }) {
+// Ordinary static origin forwards the exact browser bytes directly to the
+// kernel. It does not authenticate, inject credentials, or rewrite the body.
+export async function startStaticHost({ port, kernelPort = null, appHost, appOrigin, onRequest = null }) {
   const seen = [];
   let proxyHost = appHost;
   let proxyOrigin = appOrigin;
-  let upstreamPort = edgePort;
+  let upstreamPort = kernelPort;
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
     if (u.pathname === '/_skrynia/') {
       seen.push({path: u.pathname, method: req.method});
       if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
-      if (upstreamPort === null) { res.writeHead(502); res.end('edge port not configured'); return; }
+      if (upstreamPort === null) { res.writeHead(502); res.end('kernel port not configured'); return; }
       const chunks = [];
       for await (const c of req) chunks.push(c);
       const body = Buffer.concat(chunks);
@@ -80,11 +70,8 @@ export async function startStaticHost({ port, edgePort = null, appHost, appOrigi
       // to assert the wire page cap); never logs or persists frame bytes.
       if (onRequest) onRequest(body, {path: u.pathname, method: req.method});
       const upstream = http.request({
-        hostname: '127.0.0.1', port: upstreamPort, path: '/_skrynia/', method: 'POST',
+        hostname: '127.0.0.1', port: upstreamPort, path: '/', method: 'POST',
         headers: {
-          Host: proxyHost,
-          Origin: proxyOrigin,
-          'X-Skrynia-Edge-Capability': edgeCap,
           'Content-Type': 'application/octet-stream',
           'Content-Length': body.length,
         },
@@ -119,7 +106,7 @@ export async function startStaticHost({ port, edgePort = null, appHost, appOrigi
   proxyOrigin = proxyOrigin || `http://${proxyHost}`;
   return {
     server, seen, origin: proxyOrigin, host: proxyHost, port: actualPort,
-    setEdgePort(p) { upstreamPort = p; },
+    setKernelPort(p) { upstreamPort = p; },
   };
 }
 
@@ -170,7 +157,8 @@ export async function until(evaluate, expression, label, tries = 200) {
   throw Error('Chromium condition timed out: ' + label + ' (last=' + JSON.stringify(last) + ')');
 }
 
-export async function postNative(origin, bytes) {
+export async function postNative(origin, programId, payload) {
+  const bytes = framed(programId, payload);
   return await new Promise((ok, no) => {
     const req = http.request(origin + '/_skrynia/', {method: 'POST', headers: {
       'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length,
@@ -180,7 +168,7 @@ export async function postNative(origin, bytes) {
       res.on('end', () => ok({http: res.statusCode, body: Buffer.concat(chunks)}));
     });
     req.on('error', no);
-    req.setTimeout(20000, () => req.destroy(Error('gateway timeout')));
+    req.setTimeout(20000, () => req.destroy(Error('kernel timeout')));
     req.end(Buffer.from(bytes));
   });
 }
@@ -203,38 +191,21 @@ async function main() {
   let staticServer = null;
   let browser = null;
   try {
-    const token = randomBytes(32);
-    const tokenHex = Buffer.from(token).toString('hex');
-    const verifierHex = Buffer.from(sha256buf(token)).toString('hex');
-    const verifierHex2 = sha256hex(token);
-    assert.equal(verifierHex, verifierHex2);
+    const programId = randomBytes(32);
     const opCap = sha256buf(Buffer.from('webadmin-v3-chromium-e2e-operator'));
     const adminCap = sha256buf(Buffer.from('webadmin-v3-chromium-e2e-admin'));
     const readCap = sha256buf(adminCap);
-    const edgeCap = 'webadmin-v3-chromium-' + randomBytes(16).toString('hex');
 
     const kernelPort = await freePort();
-    const kernel = await startKernel({base: join(tmp, 'kernel'), port: kernelPort, token, opCap, logs: 'kernel.log'});
+    const kernel = await startKernel({base: join(tmp, 'kernel'), port: kernelPort, programId, opCap, logs: 'kernel.log'});
     procs.push(kernel.proc);
     rec('pinned kernel booted with dumb P0 + ordinary service', kernel.proc.exitCode === null,
       `bind 127.0.0.1:${kernelPort}`);
 
-    // Bind the static origin on an OS-assigned port first. Only then reserve the
-    // edge gateway port while the static server is already bound, so the OS
-    // cannot hand the freed edge reservation to the static listen(0) call.
-    const host = await startStaticHost({port: 0, edgeCap});
+    const host = await startStaticHost({port: 0, kernelPort});
     staticServer = host.server;
-    const appHost = host.host;
     const appOrigin = host.origin;
-    rec('independent static origin serves shipped admin app', true, appOrigin);
-
-    const edgePort = await freePort();
-    host.setEdgePort(edgePort);
-    const gw = await startGateway({dir: join(tmp, 'edge-gw'), port: edgePort, kernelPort,
-      token, edgeCap, logs: 'gateway.log', appHost, appOrigin});
-    procs.push(gw.proc);
-    rec('trusted edge gateway booted with server-only token', gw.proc.exitCode === null,
-      `bind 127.0.0.1:${edgePort}, allow ${appOrigin}`);
+    rec('independent static origin forwards unchanged to kernel', true, appOrigin);
 
     // ---- Provision sealed ready history in the compiled P1 admin service ----
     const APP = Buffer.from(readCap).toString('hex');
@@ -245,7 +216,7 @@ async function main() {
     const B = sha256buf(codeB).toString('hex');
     const C = sha256buf(codeC).toString('hex');
     const nativeOp = async (frame, label) => {
-      const r = await postNative(appOrigin, frame);
+      const r = await postNative(appOrigin, programId, frame);
       assert.equal(r.http, 200, label + ' http');
       const d = decodeResponse(r.body);
       assert.equal(d.status, 0, label + ' native status');
@@ -275,7 +246,7 @@ async function main() {
     });
     const {send, evaluate} = cdp(socket);
     await send('Page.enable');
-    const session = {endpoint: appOrigin + '/_skrynia/',
+    const session = {endpoint: appOrigin + '/_skrynia/', programId: programId.toString('hex'),
       readCap: Buffer.from(readCap).toString('hex'),
       adminCap: Buffer.from(adminCap).toString('hex')};
     await send('Page.addScriptToEvaluateOnNewDocument', {
@@ -369,19 +340,15 @@ async function main() {
       + '+JSON.stringify(Object.entries(localStorage))'
       + '+JSON.stringify(Object.entries(sessionStorage))'
       + '+Object.keys(window).filter(k=>/TOKEN|CAP|SECRET|CREDENTIAL/i.test(k)).join(",");'
-      // session.readCap is the PUBLIC invoke ID that the UI deliberately shows
-      // as the app ID (GET_ACTIVE/LIST_VERSIONS are unauthenticated reads); the
-      // secrets are the bearer token, its verifier, the edge capability and the
-      // private admin capability.
-      + 'return [' + JSON.stringify(tokenHex) + ',' + JSON.stringify(verifierHex) + ','
-      + JSON.stringify(edgeCap) + ',' + JSON.stringify(session.adminCap)
+      // Public IDs are not secrets; check actual service mutation credentials.
+      + 'return [' + JSON.stringify(opCap.toString('hex')) + ',' + JSON.stringify(session.adminCap)
       + '].some(s=>blob.includes(s));})()');
-    rec('no bearer/verifier/edge/admin secret in DOM, storage or window globals', leak === false);
+    rec('no operator/admin secret in DOM, storage or window globals', leak === false);
     const postOnly = host.seen.length > 0 && host.seen.every(s => s.path === '/_skrynia/' && s.method === 'POST');
     rec('all native traffic was POST /_skrynia/ only', postOnly, host.seen.length + ' requests');
 
     // ---- Durable native state verified outside the browser ----
-    const finalRead = await postNative(appOrigin, getActiveOp(readCap));
+    const finalRead = await postNative(appOrigin, programId, getActiveOp(readCap));
     const finalBytes = decodeResponse(finalRead.body).body;
     const finalState = {
       active: Buffer.from(finalBytes.subarray(2, 34)).toString('hex'),
@@ -390,7 +357,6 @@ async function main() {
     rec('native service persisted A-B-A pointer after browser exit',
       finalState.active === A && finalState.pointerVersion === 3,
       JSON.stringify(finalState));
-    rec('forged-framing pin unchanged', P0_FRAME_PIN === '8a03330da0c9b1235f5866a41f1e2e9d1ef1732770753387521b5db904f7d217');
     socket.close();
 
     const evidence = {
@@ -398,11 +364,11 @@ async function main() {
       verified_at: new Date().toISOString(),
       host: hostname(),
       chromium: CHROME,
-      p0_frame_pin: P0_FRAME_PIN,
+      p0_frame_protocol: P0_FRAME_PROTOCOL,
       pins: Object.fromEntries(Object.entries(PINS).map(([k, v]) => [k, {path: v.path, sha256: v.sha256}])),
       static_origin: appOrigin,
       adapter_endpoint: session.endpoint,
-      token_policy: 'disposable 32-byte bearer from run; edge cap injected server-side by static proxy; caps in runtime browser session only; never in public assets, URLs or logs',
+      authority_policy: 'public routing ID; runtime-only private service credentials',
       results,
       ALL_OK: results.every(r => r.ok),
     };
@@ -410,7 +376,7 @@ async function main() {
       await writeFile(process.env.E2E_EVIDENCE_OUT, JSON.stringify(evidence, null, 2) + '\n');
     }
     console.log(evidence.ALL_OK
-      ? 'PASS web-admin-v3 real Chromium E2E: static UI + native adapter + gateway + kernel + P0 + ordinary service, A-B-A CAS and fail-closed verified'
+      ? 'PASS web-admin-v3 real Chromium E2E: static UI + native adapter + kernel + P0 + ordinary service, A-B-A CAS and fail-closed verified'
       : 'FAIL web-admin-v3 real Chromium E2E');
     if (!evidence.ALL_OK) process.exitCode = 1;
   } finally {

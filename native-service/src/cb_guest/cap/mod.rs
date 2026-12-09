@@ -9,5 +9,6 @@ mod disk_write;
 mod lock;
 pub(crate) mod wire;
 pub use disk::CbDisk;
+pub use disk_read::FileReader;
 pub use disk_stage::StagedFile;
 pub use lock::{CbLock, CbRandom};

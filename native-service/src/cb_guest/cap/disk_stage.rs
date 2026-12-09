@@ -53,4 +53,9 @@ impl StagedFile {
         mkdir_p(dir)?;
         rename_sync(staged, path, dir)
     }
+    /// Make a file's directory entry durable before a journal references it.
+    pub fn sync_parent(path: &str) -> Result<(), i32> {
+        let (dir, _) = path.rsplit_once('/').ok_or(-3)?;
+        super::disk_rm::sync_dir(dir)
+    }
 }

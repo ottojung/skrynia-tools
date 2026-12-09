@@ -212,6 +212,38 @@ try {
   assert.equal(denied.code, 1);
   assert.match(denied.stdout, /denied: grant_quota_exceeded/);
 
+  // Subscription operations are the same shared wire, not new operations.
+  const frameOp = raw => {
+    const n = raw.readUInt32LE(32);
+    return JSON.parse(raw.subarray(36, 36 + n).toString('utf8'));
+  };
+  const wireOp = async args => {
+    const before = requests.length;
+    const r = await run(args);
+    assert.equal(r.code, 1, r.stdout + r.stderr);
+    assert.equal(requests.length, before + 1);
+    return frameOp(requests.at(-1));
+  };
+  assert.deepEqual(await wireOp(['vapid', ...base]), {v: 1, op: 'vapid'});
+  assert.deepEqual(
+    await wireOp(['subscribe', ...base, '--token', 'user-token', '--locations', 'apps/*',
+      '--endpoint-url', 'https://push.example/x', '--p256dh', 'pk', '--auth', 'aa', '--events', 'create,modify']),
+    {v: 1, op: 'subscribe', token: 'user-token', locations: 'apps/*',
+      endpoint: 'https://push.example/x', keys: {p256dh: 'pk', auth: 'aa'}, events: ['create', 'modify']});
+  assert.deepEqual(
+    await wireOp(['update-subscription', ...base, '--id', 'ab'.repeat(16), '--capability', 'cap', '--endpoint-url', 'https://push.example/y']),
+    {v: 1, op: 'updateSubscription', id: 'ab'.repeat(16), capability: 'cap', endpoint: 'https://push.example/y'});
+  assert.deepEqual(
+    await wireOp(['unsubscribe', ...base, '--id', 'ab'.repeat(16), '--capability', 'cap']),
+    {v: 1, op: 'unsubscribe', id: 'ab'.repeat(16), capability: 'cap'});
+
+  // Oversized local bodies are refused before reading them into memory.
+  const big = join(work, 'big.bin');
+  await writeFile(big, Buffer.alloc(16 * 1024 * 1024 + 1));
+  const tooBig = await run(['create', ...base, '--token', 'user-token', '--key', 'k', '--file', big]);
+  assert.equal(tooBig.code, 3);
+  assert.match(tooBig.stdout + tooBig.stderr, /16 MiB frame bound/);
+
   // install-web-admin publishes only the grant admin page and its own assets.
   const opOf = raw => {
     const n = raw.readUInt32LE(32);

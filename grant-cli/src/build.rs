@@ -7,7 +7,7 @@ use skrynia_tools::grant::{
 };
 use std::collections::BTreeMap;
 
-type Triple = (Value, Vec<u8>, Option<String>);
+pub(crate) type Triple = (Value, Vec<u8>, Option<String>);
 
 pub fn build(op: &str, a: &BTreeMap<String, String>, body: Vec<u8>) -> anyhow::Result<Triple> {
     let one = |built: anyhow::Result<(Value, Vec<u8>)>| built.map(|(h, b)| (h, b, None));
@@ -36,6 +36,7 @@ pub fn build(op: &str, a: &BTreeMap<String, String>, body: Vec<u8>) -> anyhow::R
         "issue-token" => one(issue_token(&iss()?, &need(a, "id")?)),
         "revoke-token" => one(revoke_token(&iss()?, &need(a, "id")?, &need(a, "user")?)),
         "revoke-grant" => one(revoke_grant(&iss()?, &need(a, "id")?)),
+        "vapid" | "subscribe" | "update-subscription" | "unsubscribe" => super::push::build(op, a),
         _ => anyhow::bail!("unknown operation: {op}"),
     }
 }

@@ -50,7 +50,7 @@ pub fn resolve(flags: &mut BTreeMap<String, String>) -> Result<Vec<u8>, String> 
         }
     }
     match flags.get("file") {
-        Some(path) => std::fs::read(path).map_err(|e| e.to_string()),
+        Some(path) => super::push::read_bounded(std::path::Path::new(path)),
         None => Ok(Vec::new()),
     }
 }

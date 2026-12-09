@@ -38,7 +38,7 @@ pub fn run(
     };
     let mut lines = Vec::new();
     for (source, target) in ASSETS {
-        let bytes = match std::fs::read(Path::new(dir).join(source)) {
+        let bytes = match super::push::read_bounded(&Path::new(dir).join(source)) {
             Ok(v) => v,
             Err(e) => return (3, Output::Text(format!("read {source}: {e}"))),
         };

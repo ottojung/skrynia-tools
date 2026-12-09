@@ -112,6 +112,30 @@ const headerBytes = header => {
   assert.equal(header.v, 1);
 }
 
+// Ordinary grant admin objects above the retired frame ceiling round-trip.
+{
+  const body = new Uint8Array(17 * 1024 * 1024 + 3).fill(71);
+  const meta = {bytes: body.length, sha256: await clientSha(body)};
+  let calls = 0;
+  let lying = false;
+  const client = createGrantClient({endpoint:'https://grants.example.test/',programId,
+    fetchImpl:async(_url, init)=>{
+      calls++;
+      const raw = Buffer.from(init.body);
+      const n = raw.readUInt32LE(32);
+      const h = JSON.parse(raw.subarray(36,36+n).toString());
+      if (h.op === 'get') return new Response(frame({v:1,ok:true,result:meta},body));
+      assert.equal(raw.length-36-n,body.length);
+      return new Response(frame({v:1,ok:true,result:lying ? {...meta,sha256:'0'.repeat(64)} : meta}));
+    }});
+  assert.deepEqual((await client.request(...grantHeaders.create('tok','large',body))).result,meta);
+  assert.equal((await client.request(...grantHeaders.get('large'))).body.length,body.length);
+  lying = true;
+  await assert.rejects(client.request(...grantHeaders.modify('tok','large',meta.sha256,body)),
+    e=>e.code==='transport_unknown');
+  assert.equal(calls,3);
+}
+
 console.log('grant shared request client tests passed');
 
 // The compiled CLI speaks the same shared operations; hermetic smoke below.

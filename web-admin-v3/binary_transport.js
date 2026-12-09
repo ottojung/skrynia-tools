@@ -20,12 +20,12 @@ function endpointUrl(endpoint) {
   return url.href;
 }
 
-async function readBounded(response) {
+async function readBounded(response, maxFrame) {
   // The browser fetch Response always has a ReadableStream or a null body.
   // A minimal injected test transport may instead supply arrayBuffer().
   if (!response.body?.getReader) {
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.length > MAX_FRAME) throw unknown();
+    if (bytes.length > maxFrame) throw unknown();
     return bytes;
   }
   const reader = response.body.getReader();
@@ -35,7 +35,7 @@ async function readBounded(response) {
     while (true) {
       const {done, value} = await reader.read();
       if (done) break;
-      if (!(value instanceof Uint8Array) || value.length > MAX_FRAME - total) {
+      if (!(value instanceof Uint8Array) || value.length > maxFrame - total) {
         // Do not drain an unbounded response or wait for its sender to finish.
         void reader.cancel().catch(() => {});
         throw unknown();
@@ -55,7 +55,7 @@ async function readBounded(response) {
   }
 }
 
-export function createBinaryPostTransport(endpoint, fetchImpl = globalThis.fetch) {
+export function createBinaryPostTransport(endpoint, fetchImpl = globalThis.fetch, maxFrame = MAX_FRAME) {
   const url = endpointUrl(endpoint);
   if (typeof fetchImpl !== 'function') {
     throw Error('Fetch capability is required');
@@ -64,7 +64,7 @@ export function createBinaryPostTransport(endpoint, fetchImpl = globalThis.fetch
     endpoint: url,
     async post(bytes) {
       if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
-      if (bytes.length > MAX_FRAME) {
+      if (bytes.length > maxFrame) {
         throw Object.assign(Error('Invocation request too large'), {code: 'invalid_input'});
       }
       let response;
@@ -87,23 +87,23 @@ export function createBinaryPostTransport(endpoint, fetchImpl = globalThis.fetch
           status: response.status,
         });
       }
-      try { return await readBounded(response); } catch { throw unknown(); }
+      try { return await readBounded(response, maxFrame); } catch { throw unknown(); }
     },
   };
 }
 
 // No opcode, version, authorization or transport metadata in the P0 prefix.
-export function createProgramPostTransport(endpoint, programId, fetchImpl = globalThis.fetch) {
+export function createProgramPostTransport(endpoint, programId, fetchImpl = globalThis.fetch, maxFrame = MAX_FRAME) {
   if (typeof programId !== 'string' || !/^[0-9a-f]{64}$/.test(programId)) {
     throw Object.assign(Error('A 32-byte hexadecimal program ID is required'), {code: 'invalid_input'});
   }
   const id = Uint8Array.from(programId.match(/../g), part => parseInt(part, 16));
-  const transport = createBinaryPostTransport(endpoint, fetchImpl);
+  const transport = createBinaryPostTransport(endpoint, fetchImpl, maxFrame);
   return {
     endpoint: transport.endpoint,
     async post(bytes) {
       const payload = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-      if (payload.length > MAX_FRAME - id.length) {
+      if (payload.length > maxFrame - id.length) {
         throw Object.assign(Error('Invocation request too large'), {code: 'invalid_input'});
       }
       const frame = new Uint8Array(id.length + payload.length);

@@ -21,7 +21,7 @@ function showResult(result, body) {
 async function readBody() {
   const files = $('grant-file').files;
   if (!files || files.length === 0) return new Uint8Array();
-  if (files[0].size > 16 * 1024 * 1024) throw Error('Request body exceeds the 16 MiB frame bound');
+  if (files[0].size > 10_000_000_000) throw Error('Object exceeds 10 GB');
   return new Uint8Array(await files[0].arrayBuffer());
 }
 
@@ -48,7 +48,7 @@ $('grant-form').addEventListener('submit', async event => {
     const key = $('grant-key').value.trim();
     const locations = $('grant-locations').value.trim();
     const id = $('grant-id').value.trim();
-    const body = await readBody();
+    const body = ['create', 'modify'].includes(op) ? await readBody() : new Uint8Array();
     const expect = $('grant-expect').value.trim() || undefined;
     let header;
     let payload = body;
@@ -99,7 +99,7 @@ $('install-form').addEventListener('submit', async event => {
     if (!token) throw Object.assign(Error('A grant user token is required'), {code: 'invalid_input'});
     const files = [];
     for (const file of $('install-files').files) {
-      if (file.size > 16 * 1024 * 1024) throw Error('File exceeds the 16 MiB frame bound: ' + file.name);
+      if (file.size > 10_000_000_000) throw Error('Object exceeds 10 GB: ' + file.name);
       files.push({rel: file.webkitRelativePath || file.name, bytes: new Uint8Array(await file.arrayBuffer())});
     }
     if (files.length === 0) throw Object.assign(Error('Select at least one file'), {code: 'invalid_input'});

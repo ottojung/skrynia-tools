@@ -2,7 +2,7 @@ import {createProgramPostTransport} from './binary_transport.js';
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
-const MAX_FRAME = 16 * 1024 * 1024;
+const MAX_FRAME = 10_000_000_000 + 1024 * 1024;
 const HEX64 = /^[0-9a-f]{64}$/;
 const HEX32 = /^[0-9a-f]{32}$/;
 
@@ -135,7 +135,7 @@ function assertEndpointHost(endpoint) {
 }
 
 export function createGrantClient({endpoint, programId, fetchImpl = globalThis.fetch}) {
-  const transport = createProgramPostTransport(assertEndpointHost(endpoint), programId, fetchImpl);
+  const transport = createProgramPostTransport(assertEndpointHost(endpoint), programId, fetchImpl, MAX_FRAME);
   return {
     endpoint: transport.endpoint,
     async request(header, body = new Uint8Array()) {
@@ -145,10 +145,11 @@ export function createGrantClient({endpoint, programId, fetchImpl = globalThis.f
       if (response.ok === true) {
         const reading = header.op === 'get';
         if (!reading && data.length !== 0) throw unknown('Unexpected trailing bytes');
-        if (reading) {
+        if (reading || header.op === 'create' || header.op === 'modify') {
+          const expected = reading ? data : bytes;
           const meta = response.result;
-          if (!meta || meta.bytes !== data.length || meta.sha256 !== await sha256Hex(data)) {
-            throw unknown('Read digest mismatch');
+          if (!meta || meta.bytes !== expected.length || meta.sha256 !== await sha256Hex(expected)) {
+            throw unknown('Object acknowledgement digest mismatch');
           }
         }
         return {result: response.result, body: data};

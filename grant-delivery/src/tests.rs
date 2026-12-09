@@ -492,6 +492,31 @@ fn stale_ack_does_not_suppress_a_newer_generation() {
 }
 
 #[test]
+fn crypto_failure_is_retry_not_immediate_retire() {
+    let cfg = config(std::path::Path::new("/nonexistent"));
+    let clock = TestClock(Cell::new(1000));
+    let mut bad = record(&"a".repeat(32));
+    bad.keys.p256dh = "AAAA".into();
+    let outcome = deliver(
+        &bad,
+        &pending(1, 0, 0),
+        &vapid_key(&vapid()).unwrap(),
+        &cfg,
+        &public(),
+        &FakeTransport::new(201),
+        &TestRng(3),
+        &clock,
+    );
+    assert_eq!(
+        outcome,
+        Delivery::Retry {
+            attempts: 1,
+            next_at: 2000
+        }
+    );
+}
+
+#[test]
 fn due_respects_deadline_order_and_bound() {
     let mut snap = snapshot(3);
     let b = "b".repeat(32);

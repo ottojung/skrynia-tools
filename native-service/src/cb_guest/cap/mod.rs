@@ -9,4 +9,4 @@ mod storage;
 pub(crate) mod wire;
 pub use disk::CbDisk;
 pub use disk_read::FileReader;
-pub use storage::{CbLock, CbRandom, StagedFile, StagedReader};
+pub use storage::{CbLock, CbRandom, StagedFile};

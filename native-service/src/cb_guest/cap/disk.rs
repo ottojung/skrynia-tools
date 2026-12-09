@@ -1,4 +1,4 @@
-use super::{disk_atom, disk_ls, disk_read, disk_rm};
+use super::{call, disk_atom, disk_ls, disk_read, disk_rm, wire};
 pub struct CbDisk;
 impl crate::cap::Disk for CbDisk {
     type Err = i32;
@@ -17,6 +17,20 @@ impl crate::cap::Disk for CbDisk {
 }
 
 impl CbDisk {
+    /// Report whether a private path currently exists.
+    pub fn exists(&self, path: &str) -> Result<bool, i32> {
+        let mut r = vec![wire::EXISTS];
+        wire::put_bytes(&mut r, path.as_bytes());
+        let (code, body) = call::call(&r)?;
+        if !body.is_empty() {
+            return Err(-3);
+        }
+        if code < 0 {
+            return Err(code);
+        }
+        Ok(code != 0)
+    }
+
     /// Atomic replacement from a separate private staging directory on the
     /// same filesystem. Both rename parents are synced before acknowledgement.
     pub fn write_atomic_staged(&self, path: &str, staging: &str, bytes: &[u8]) -> Result<(), i32> {

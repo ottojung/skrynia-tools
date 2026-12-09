@@ -39,3 +39,10 @@ fn canonical_authority_is_required_at_guard() {
         );
     }
 }
+
+#[test]
+fn non443_target_port_is_preserved() {
+    let mut req = request("push.example.test", global());
+    req.port = 8443;
+    assert!(valid(&req, IpPolicy::GlobalOnly));
+}

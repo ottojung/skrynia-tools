@@ -15,7 +15,7 @@ pub fn valid(req: &PushRequest, policy: IpPolicy) -> bool {
         return false;
     };
     let ok = auth.host == req.host
-        && req.port == 443
+        && req.port != 0
         && req.path.starts_with('/')
         && !req
             .path

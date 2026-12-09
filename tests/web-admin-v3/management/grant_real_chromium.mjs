@@ -1,0 +1,300 @@
+#!/usr/bin/env node
+// Real Chromium proof of the installed grant admin (six static assets only)
+// against an ordinary shared grant guest. No simulator, no special admin WASM.
+// Boots disposable kernel + dumb P0 + compiled grant guest, installs the six
+// assets through ordinary grant operations, serves them as a static origin that
+// reverse-proxies /_skrynia/ to the kernel, then drives the real UI to mint a
+// scoped child credential and install another static app.
+
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createHash, randomBytes} from 'node:crypto';
+import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {createServer} from 'node:net';
+import http from 'node:http';
+import net from 'node:net';
+import {tmpdir} from 'node:os';
+import {dirname, extname, join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, '../../..');
+const WEB = join(ROOT, 'web-admin-v3');
+const CHROME = process.env.CHROME_BIN || 'chromium';
+const sha256 = b => createHash('sha256').update(Buffer.from(b)).digest('hex');
+
+function need(name) {
+  const v = process.env[name];
+  if (!v) return null;
+  return v;
+}
+
+const ASSETS = ['grant.html', 'styles.css', 'binary_transport.js', 'grant.js', 'grant_install.js', 'grant_admin.js'];
+const MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'};
+
+async function freePort() {
+  return await new Promise((ok, no) => {
+    const s = createServer();
+    s.on('error', no);
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(e => e ? no(e) : ok(p)); });
+  });
+}
+async function waitTcp(port, proc, logPath) {
+  for (let i = 0; i < 300; i += 1) {
+    if (proc.exitCode !== null) throw Error('process exited ' + proc.exitCode + ' tail=' + (await readFile(logPath, 'utf8').catch(() => '')).slice(-800));
+    const up = await new Promise(res => { const s = net.createConnection({host: '127.0.0.1', port}, () => { s.destroy(); res(true); }); s.on('error', () => res(false)); s.setTimeout(200, () => { s.destroy(); res(false); }); });
+    if (up) return;
+    await delay(100);
+  }
+  throw Error('timeout waiting for tcp ' + port);
+}
+async function stopProc(proc) {
+  if (!proc || proc.exitCode !== null) return;
+  proc.kill('SIGTERM');
+  for (let i = 0; i < 50; i += 1) { if (proc.exitCode !== null) return; await delay(100); }
+  try { proc.kill('SIGKILL'); } catch {}
+}
+
+function frame(programId, header, body = Buffer.alloc(0)) {
+  const raw = Buffer.from(JSON.stringify(header), 'utf8');
+  const prefix = Buffer.alloc(4);
+  prefix.writeUInt32LE(raw.length, 0);
+  return Buffer.concat([programId, prefix, raw, body]);
+}
+function decode(buf) {
+  const b = Buffer.from(buf);
+  const n = b.readUInt32LE(0);
+  const h = JSON.parse(b.subarray(4, 4 + n).toString('utf8'));
+  return {header: h, body: b.subarray(4 + n)};
+}
+
+async function postProgram(origin, programId, header, body = Buffer.alloc(0)) {
+  const bytes = frame(programId, header, body);
+  return await new Promise((ok, no) => {
+    const req = http.request(origin + '/_skrynia/', {method: 'POST', headers: {'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length}}, res => {
+      const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => ok({http: res.statusCode, raw: Buffer.concat(chunks)}));
+    });
+    req.on('error', no); req.end(bytes);
+  });
+}
+async function call(origin, programId, header, body) {
+  const r = await postProgram(origin, programId, header, body);
+  assert.equal(r.http, 200);
+  const d = decode(r.raw);
+  if (d.header.ok !== true) throw Error('denied: ' + d.header.error);
+  return d;
+}
+
+async function cdpTarget(port) {
+  for (let i = 0; i < 200; i += 1) {
+    try {
+      const r = await fetch('http://127.0.0.1:' + port + '/json/list');
+      const page = (await r.json()).find(p => p.type === 'page' && p.webSocketDebuggerUrl);
+      if (page) return page.webSocketDebuggerUrl;
+    } catch {}
+    await delay(100);
+  }
+  throw Error('Chromium CDP target unavailable');
+}
+function cdp(socket) {
+  let next = 0; const pending = new Map();
+  socket.addEventListener('message', event => {
+    const msg = JSON.parse(event.data);
+    const p = pending.get(msg.id);
+    if (!p) return; pending.delete(msg.id);
+    if (msg.error || msg.result?.exceptionDetails) p.reject(Error(JSON.stringify(msg.error || msg.result.exceptionDetails)));
+    else p.resolve(msg.result?.result?.value);
+  });
+  const send = (method, params = {}) => new Promise((resolveP, reject) => { const id = ++next; pending.set(id, {resolve: resolveP, reject}); socket.send(JSON.stringify({id, method, params})); });
+  const evaluate = expression => send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+  return {send, evaluate};
+}
+async function until(evaluate, expression, label, tries = 250) {
+  let last;
+  for (let i = 0; i < tries; i += 1) { try { last = await evaluate(expression); if (last) return last; } catch (e) { last = String(e); } await delay(100); }
+  throw Error('timeout: ' + label + ' last=' + JSON.stringify(last));
+}
+
+async function main() {
+  const kernelBin = need('SKRYNIA_KERNEL_BIN');
+  const p0Wasm = need('SKRYNIA_P0_WASM');
+  const guestWasm = need('SKRYNIA_GRANT_GUEST_WASM');
+  const workerWasm = need('SKRYNIA_COMPILE_WORKER');
+  const bootstrapBin = need('SKRYNIA_GRANT_BOOTSTRAP');
+  const missing = ['SKRYNIA_KERNEL_BIN','SKRYNIA_P0_WASM','SKRYNIA_GRANT_GUEST_WASM','SKRYNIA_COMPILE_WORKER','SKRYNIA_GRANT_BOOTSTRAP'].filter(n => !process.env[n]);
+  if (missing.length) {
+    console.log('SKIP grant_real_chromium: missing ' + missing.join(', '));
+    return;
+  }
+
+  const tmp = await mkdtemp(join(tmpdir(), 'grant-web-real-'));
+  const procs = [];
+  let staticServer;
+  let browser;
+  try {
+    const user = join(tmp, 'user');
+    const operator = join(tmp, 'operator');
+    const registry = join(user, 'p0-programs');
+    const store = join(user, 'grant-service', 'store');
+    await mkdir(operator, {recursive: true});
+    await mkdir(registry, {recursive: true});
+    await mkdir(store, {recursive: true});
+    const programId = randomBytes(32);
+    await writeFile(join(registry, programId.toString('hex') + '.wasm'), await readFile(guestWasm));
+
+    const init = spawn(bootstrapBin, ['init', user], {stdio: ['ignore', 'pipe', 'pipe']});
+    let initErr = ''; init.stderr.on('data', c => initErr += c);
+    const initCode = await new Promise(ok => init.on('close', ok));
+    assert.equal(initCode, 0, initErr);
+    const rootInfo = JSON.parse((await new Promise((ok, no) => {
+      const p = spawn(bootstrapBin, ['root', user], {stdio: ['ignore', 'pipe', 'pipe']});
+      let out = '', err = ''; p.stdout.on('data', c => out += c); p.stderr.on('data', c => err += c);
+      p.on('close', code => code === 0 ? ok(out) : no(Error(err || String(code))));
+    })).trim());
+    const rootId = rootInfo.id;
+    const rootIssuer = rootInfo.issuerToken;
+
+    const kernelPort = await freePort();
+    const logPath = join(tmp, 'kernel.log');
+    const log = (await import('node:fs')).createWriteStream(logPath);
+    const kernel = spawn(kernelBin, [], {
+      env: {
+        ...process.env,
+        SKRYNIA_ROOT_WASM: p0Wasm,
+        SKRYNIA_OPERATOR_DIR: operator,
+        SKRYNIA_USER_DIR: user,
+        SKRYNIA_BIND: `127.0.0.1:${kernelPort}`,
+        SKRYNIA_COMPILE_WORKER: workerWasm,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    kernel.stdout.pipe(log); kernel.stderr.pipe(log);
+    procs.push(kernel);
+    await waitTcp(kernelPort, kernel, logPath);
+
+    // Serve the six installed assets only and proxy /_skrynia/ to kernel.
+    const appPort = await freePort();
+    const seen = [];
+    const served = new Map();
+    for (const name of ASSETS) {
+      const bytes = await readFile(join(WEB, name));
+      const servedName = name === 'grant.html' ? 'index.html' : name;
+      served.set(servedName, bytes);
+    }
+    staticServer = http.createServer(async (req, res) => {
+      const u = new URL(req.url, 'http://127.0.0.1');
+      if (u.pathname === '/_skrynia/') {
+        seen.push(u.pathname);
+        if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
+        const chunks = []; for await (const c of req) chunks.push(c);
+        const body = Buffer.concat(chunks);
+        const up = http.request({hostname: '127.0.0.1', port: kernelPort, path: '/', method: 'POST', headers: {'Content-Type': 'application/octet-stream', 'Content-Length': body.length}}, upRes => {
+          const out = []; upRes.on('data', c => out.push(c)); upRes.on('end', () => { res.writeHead(upRes.statusCode, {'Content-Type': 'application/octet-stream'}); res.end(Buffer.concat(out)); });
+        });
+        up.on('error', () => { res.writeHead(502); res.end(); });
+        up.end(body);
+        return;
+      }
+      const name = u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname).replace(/^\//, '');
+      const data = served.get(name);
+      if (!data) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, {'Content-Type': MIME[extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-store'});
+      res.end(data);
+    });
+    await new Promise(ok => staticServer.listen(appPort, '127.0.0.1', ok));
+    const appOrigin = `http://127.0.0.1:${appPort}`;
+
+    // Mint root user token through ordinary grant operation (same as CLI/UI bootstrap).
+    const rootUser = (await call(appOrigin, programId, {v: 1, op: 'issueToken', token: rootIssuer, id: rootId})).header.result.userToken;
+    assert.match(rootUser, /^[0-9a-f]{64}$/);
+
+    // Install the six assets through ordinary grant operations as the shipped bundle.
+    for (const [servedName, bytes] of served.entries()) {
+      const key = 'apps/admin/' + servedName;
+      const body = Buffer.from(bytes);
+      const r = await postProgram(appOrigin, programId, {v: 1, op: 'create', token: rootUser, key}, body);
+      assert.equal(r.http, 200);
+      const d = decode(r.raw);
+      assert.equal(d.header.ok, true, JSON.stringify(d.header));
+      assert.equal(d.header.result.sha256, sha256(bytes));
+    }
+
+    // Real Chromium drives the installed page.
+    const cdpPort = await freePort();
+    const profile = join(tmp, 'chrome');
+    await mkdir(profile, {recursive: true});
+    browser = spawn(CHROME, ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run', '--remote-debugging-port=' + cdpPort, '--user-data-dir=' + profile, 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe']});
+    const wsUrl = await cdpTarget(cdpPort);
+    const socket = new WebSocket(wsUrl);
+    await new Promise((ok, no) => { socket.addEventListener('open', ok, {once: true}); socket.addEventListener('error', no, {once: true}); });
+    const {send, evaluate} = cdp(socket);
+    await send('Page.enable');
+    await send('Page.navigate', {url: appOrigin + '/'});
+    await until(evaluate, "document.readyState==='complete' && !!document.getElementById('grant-form')", 'grant admin loaded');
+
+    // Fill endpoint/program and issue a scoped child credential via the real UI.
+    const set = async (id, value) => evaluate(`(() => { const el = document.getElementById(${JSON.stringify(id)}); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', {bubbles:true})); el.dispatchEvent(new Event('change', {bubbles:true})); return true; })()`);
+    await set('grant-endpoint', appOrigin + '/_skrynia/');
+    await set('grant-program', programId.toString('hex'));
+    await set('grant-user', rootUser);
+    await set('grant-locations', 'apps/demo/*');
+    await set('grant-operations', 'create,modify,delete,list');
+    await set('grant-max-bytes', '100000');
+    await set('grant-max-objects', '10');
+    await set('grant-op', 'delegate');
+    await evaluate("document.getElementById('grant-form').requestSubmit(); true");
+    await until(evaluate, "document.getElementById('grant-status').textContent.includes('Acknowledged')", 'delegate acknowledged');
+    const delegated = JSON.parse(await evaluate("document.getElementById('grant-view').textContent"));
+    assert.match(delegated.id, /^[0-9a-f]{32}$/);
+    assert.match(delegated.issuerToken, /^[0-9a-f]{64}$/);
+
+    // Issue the child user token from the delegated issuer token.
+    await set('grant-issuer', delegated.issuerToken);
+    await set('grant-id', delegated.id);
+    await set('grant-op', 'issue-token');
+    await evaluate("document.getElementById('grant-form').requestSubmit(); true");
+    await until(evaluate, "(() => { const t = document.getElementById('grant-status').textContent; const v = document.getElementById('grant-view').textContent; return t.includes('Acknowledged') && v.includes('userToken'); })()", 'issue-token acknowledged');
+    const issued = JSON.parse(await evaluate("document.getElementById('grant-view').textContent"));
+    assert.match(issued.userToken, /^[0-9a-f]{64}$/);
+
+    // Use the issued child token to install another static app through the real UI.
+    await set('grant-user', issued.userToken);
+    await set('install-prefix', 'apps/demo/releases/1');
+    // Create a tiny app bundle in a temp dir and feed file inputs via CDP.
+    const demoDir = join(tmp, 'demo');
+    await mkdir(demoDir, {recursive: true});
+    await writeFile(join(demoDir, 'index.html'), '<!doctype html><h1>demo</h1>\n');
+    await writeFile(join(demoDir, 'app.js'), 'console.log("demo")\n');
+    const {root: domRoot} = await send('DOM.getDocument');
+    const {nodeId} = await send('DOM.querySelector', {nodeId: domRoot.nodeId, selector: '#install-files'});
+    await send('DOM.setFileInputFiles', {files: [join(demoDir, 'index.html'), join(demoDir, 'app.js')], nodeId});
+    await evaluate("document.getElementById('install-form').requestSubmit(); true");
+    await until(evaluate, "document.getElementById('install-status').textContent.includes('Install complete')", 'install complete', 400);
+    const report = JSON.parse(await evaluate("document.getElementById('install-report').textContent"));
+    assert.deepEqual(report.created.sort(), ['apps/demo/releases/1/app.js', 'apps/demo/releases/1/index.html']);
+
+    // Verify through ordinary shared guest reads (public get).
+    const gotIndex = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/releases/1/index.html'});
+    assert.equal(Buffer.from(gotIndex.body).toString('utf8'), '<!doctype html><h1>demo</h1>\n');
+    const gotJs = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/releases/1/app.js'});
+    assert.equal(Buffer.from(gotJs.body).toString('utf8'), 'console.log("demo")\n');
+
+    // The child token must not write outside its scope (ordinary denial).
+    await set('grant-key', 'apps/other/nope.txt');
+    await set('grant-op', 'create');
+    await evaluate("document.getElementById('grant-form').requestSubmit(); true");
+    await until(evaluate, "document.getElementById('grant-status').textContent.includes('denied')", 'out-of-scope denied');
+    const deniedText = await evaluate("document.getElementById('grant-status').textContent");
+    assert.match(deniedText, /location_not_authorized|grant_operation_forbidden|denied/);
+
+    console.log(JSON.stringify({ok: true, installed: report.created, seenProxyRequests: seen.length}));
+  } finally {
+    try { if (browser) await stopProc(browser); } catch {}
+    try { if (staticServer) await new Promise(ok => staticServer.close(ok)); } catch {}
+    for (const p of procs) { try { await stopProc(p); } catch {} }
+    await rm(tmp, {recursive: true, force: true});
+  }
+}
+
+main().catch(e => { console.error(e.stack || String(e)); process.exit(1); });

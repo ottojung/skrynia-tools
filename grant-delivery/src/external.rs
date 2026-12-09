@@ -75,7 +75,9 @@ pub fn valid_fixture(f: &Fixture) -> bool {
         && hex(&f.auth_sha256, 64)
         && !f.allowed_hosts.is_empty()
         && f.allowed_hosts.len() <= 8
-        && f.allowed_hosts.iter().all(|h| host(h))
+        && f.allowed_hosts
+            .iter()
+            .all(|h| host(h) && h == &h.to_ascii_lowercase())
         && f.vapid_subject.starts_with("mailto:")
         && f.vapid_subject.len() <= 256
         && !f
@@ -140,7 +142,11 @@ pub fn due_record(
     }
     let host = endpoint_host(&record.endpoint)
         .ok_or(webpush_sender::Error::Config("external-endpoint"))?;
-    if !fixture.allowed_hosts.iter().any(|h| h == host) {
+    if !fixture
+        .allowed_hosts
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(host))
+    {
         return Err(webpush_sender::Error::Config("external-host"));
     }
     Ok((id.clone(), pending.clone(), record.clone()))

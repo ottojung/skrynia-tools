@@ -583,6 +583,10 @@ fn external_fixture_is_strict_and_carries_no_subscription_secrets() {
         ..good.clone()
     }));
     assert!(!valid_fixture(&Fixture {
+        allowed_hosts: vec!["PUSH.EXAMPLE.COM".into()],
+        ..good.clone()
+    }));
+    assert!(!valid_fixture(&Fixture {
         vapid_subject: "ops@example.invalid".into(),
         ..good.clone()
     }));

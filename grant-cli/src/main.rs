@@ -7,28 +7,27 @@ mod install;
 mod install_write;
 mod output;
 mod push;
+mod timeout;
 use dispatch::dispatch;
 use skrynia_tools::grant::{RealTransport, parse, target};
 
 fn real_main(argv: &[String]) -> i32 {
-    let invocation = match parse(argv) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("{e}");
-            return 3;
-        }
-    };
+    let invocation = parse(argv).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(3);
+    });
     if invocation.op == "init-local" {
         return output::init_local(&invocation.flags);
     }
-    let (endpoint, program) = match target(&invocation) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("invalid input: {e}");
-            return 3;
-        }
-    };
+    let (endpoint, program) = target(&invocation).unwrap_or_else(|e| {
+        eprintln!("invalid input: {e}");
+        std::process::exit(3);
+    });
     let mut flags = invocation.flags.clone();
+    let timeout = timeout::timeout(&flags).unwrap_or_else(|e| {
+        eprintln!("invalid input: {e}");
+        std::process::exit(3);
+    });
     let body = match args::resolve(&mut flags) {
         Ok(v) => v,
         Err(e) => {
@@ -36,7 +35,7 @@ fn real_main(argv: &[String]) -> i32 {
             return 3;
         }
     };
-    let transport = match RealTransport::new() {
+    let transport = match RealTransport::new(timeout) {
         Ok(v) => v,
         Err(e) => {
             eprintln!("unknown outcome: {e}");

@@ -4,13 +4,15 @@ use super::frame;
 use anyhow::Result;
 use std::io::Read;
 
-pub struct RealTransport(reqwest::blocking::Client);
+pub struct RealTransport(reqwest::blocking::Client, Option<std::time::Duration>);
 
 impl RealTransport {
-    pub fn new() -> Result<Self> {
-        let http = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(60));
+    pub fn new(timeout: Option<std::time::Duration>) -> Result<Self> {
+        let limit = timeout.unwrap_or(std::time::Duration::from_secs(60));
+        let http = reqwest::blocking::Client::builder().timeout(limit);
         Ok(Self(
             http.redirect(reqwest::redirect::Policy::none()).build()?,
+            timeout,
         ))
     }
 }
@@ -40,5 +42,8 @@ impl Transport for RealTransport {
             return Err(unknown());
         }
         Ok(bytes)
+    }
+    fn timeout(&self) -> Option<std::time::Duration> {
+        self.1
     }
 }

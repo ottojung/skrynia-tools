@@ -340,6 +340,26 @@ try {
   const closed = await run(['inspect', '--endpoint', 'http://127.0.0.1:1/', '--program-id', programId, '--token', 't', '--id', 'ab'.repeat(16)]);
   assert.equal(closed.code, 2);
   assert.match(closed.stdout + closed.stderr, /unknown outcome/);
+
+  // The operator deadline is configurable; garbage is invalid input.
+  const badTimeout = await run(['get', ...base, '--key', 'a', '--out', join(work, 'o'), '--timeout-secs', 'banana']);
+  assert.equal(badTimeout.code, 3);
+  assert.match(badTimeout.stdout + badTimeout.stderr, /timeout-secs/);
+
+  // A hanging service hits the operator deadline on both paths, never hangs.
+  const hanging = http.createServer(() => {});
+  await new Promise(done => hanging.listen(0, '127.0.0.1', done));
+  try {
+    const slowBase = ['--endpoint', `http://127.0.0.1:${hanging.address().port}/`, '--program-id', programId, '--timeout-secs', '1'];
+    const slowGet = await run(['get', ...slowBase, '--key', 'a', '--out', join(work, 'slow.bin')]);
+    assert.equal(slowGet.code, 2, slowGet.stdout + slowGet.stderr);
+    assert.match(slowGet.stdout, /unknown outcome/);
+    const slowInspect = await run(['inspect', ...slowBase, '--token', 't', '--id', 'ab'.repeat(16)]);
+    assert.equal(slowInspect.code, 2, slowInspect.stdout + slowInspect.stderr);
+    assert.match(slowInspect.stdout, /unknown outcome/);
+  } finally {
+    await new Promise(done => hanging.close(done));
+  }
 } finally {
   await new Promise(done => server.close(done));
   await rm(work, {recursive: true, force: true});

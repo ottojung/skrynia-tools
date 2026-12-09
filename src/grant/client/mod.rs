@@ -8,6 +8,19 @@ pub use http::RealTransport;
 pub use stream::{BodySource, send_stream};
 pub trait Transport {
     fn post(&self, endpoint: &str, program: &str, payload: &[u8]) -> Result<Vec<u8>, String>;
+    fn timeout(&self) -> Option<std::time::Duration> {
+        None
+    }
+    fn send_stream(
+        &self,
+        endpoint: &str,
+        program: &str,
+        header: &serde_json::Value,
+        body: BodySource,
+        out: Option<&str>,
+    ) -> Result<serde_json::Value, Failure> {
+        stream::send_stream(endpoint, program, header, body, out, self.timeout())
+    }
 }
 
 #[cfg(test)]

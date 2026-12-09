@@ -1,6 +1,6 @@
 //! Grant CLI dispatch: transport outcome to exit code and output.
 use super::build::build;
-use skrynia_tools::grant::{BodySource, Failure, Transport, send, send_stream};
+use skrynia_tools::grant::{BodySource, Failure, Transport, send};
 use std::collections::BTreeMap;
 
 pub enum Output {
@@ -31,7 +31,7 @@ pub fn dispatch(
         Ok(v) => v,
     };
     if op == "get" {
-        return report(send_stream(
+        return report(t.send_stream(
             endpoint,
             program,
             &header,
@@ -41,13 +41,7 @@ pub fn dispatch(
     }
     if file.is_some() && matches!(op, "create" | "modify") {
         let body = file.map_or(BodySource::Empty, BodySource::File);
-        return report(send_stream(
-            endpoint,
-            program,
-            &header,
-            body,
-            saved.as_deref(),
-        ));
+        return report(t.send_stream(endpoint, program, &header, body, saved.as_deref()));
     }
     report(send(t, endpoint, program, Ok((header, Vec::new()))).map(|(result, _)| result))
 }

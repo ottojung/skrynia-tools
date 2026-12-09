@@ -34,7 +34,11 @@ from the historical specification).
 `skrynia-grant-cli OP` performs exactly one shared operation per
 invocation and never retries after an unknown outcome. Exit codes:
 0 acknowledged, 1 definitive denial, 2 unknown outcome (reconcile before
-repeating), 3 invalid input. Object `create`, `modify`, `delete`, `get`,
+repeating), 3 invalid input. `--timeout-secs N` sets the operator HTTP
+deadline for the request; without it small operations default to 60
+seconds and streaming transfers have no client-side deadline. Set it
+well above the expected transfer time for multi-gigabyte objects: the
+service enforces its own request and response ceilings independently. Object `create`, `modify`, `delete`, `get`,
 `head` and `list`, plus `delegate`, `inspect`, `issue-token`,
 `revoke-token`, `revoke-grant`, `vapid`, `subscribe`,
 `update-subscription` and `unsubscribe`, are the whole surface.

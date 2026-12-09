@@ -5,6 +5,13 @@
 // assets through ordinary grant operations, serves them as a static origin that
 // reverse-proxies /_skrynia/ to the kernel, then drives the real UI to mint a
 // scoped child credential and install another static app.
+//
+// Run with a durable compiled stack, for example:
+//   SKRYNIA_KERNEL_BIN=<kernel-release> SKRYNIA_P0_WASM=<program0.wasm> \
+//   SKRYNIA_GRANT_GUEST_WASM=<skrynia_grant_guest.wasm> \
+//   SKRYNIA_COMPILE_WORKER=<worker-wrapper> \
+//   SKRYNIA_GRANT_BOOTSTRAP=<grant-bootstrap> CHROME_BIN=chromium \
+//   node tests/web-admin-v3/management/grant_real_chromium.mjs
 
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -104,10 +111,10 @@ function cdp(socket) {
     const p = pending.get(msg.id);
     if (!p) return; pending.delete(msg.id);
     if (msg.error || msg.result?.exceptionDetails) p.reject(Error(JSON.stringify(msg.error || msg.result.exceptionDetails)));
-    else p.resolve(msg.result?.result?.value);
+    else p.resolve(msg.result);
   });
   const send = (method, params = {}) => new Promise((resolveP, reject) => { const id = ++next; pending.set(id, {resolve: resolveP, reject}); socket.send(JSON.stringify({id, method, params})); });
-  const evaluate = expression => send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+  const evaluate = async expression => (await send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true}))?.result?.value;
   return {send, evaluate};
 }
 async function until(evaluate, expression, label, tries = 250) {
@@ -248,6 +255,7 @@ async function main() {
     const delegated = JSON.parse(await evaluate("document.getElementById('grant-view').textContent"));
     assert.match(delegated.id, /^[0-9a-f]{32}$/);
     assert.match(delegated.issuerToken, /^[0-9a-f]{64}$/);
+    console.log('PASS Chromium grant admin delegates a scoped child credential through the shared guest');
 
     // Issue the child user token from the delegated issuer token.
     await set('grant-issuer', delegated.issuerToken);
@@ -257,6 +265,7 @@ async function main() {
     await until(evaluate, "(() => { const t = document.getElementById('grant-status').textContent; const v = document.getElementById('grant-view').textContent; return t.includes('Acknowledged') && v.includes('userToken'); })()", 'issue-token acknowledged');
     const issued = JSON.parse(await evaluate("document.getElementById('grant-view').textContent"));
     assert.match(issued.userToken, /^[0-9a-f]{64}$/);
+    console.log('PASS Chromium grant admin issues the child user token from the delegated issuer token');
 
     // Use the issued child token to install another static app through the real UI.
     await set('grant-user', issued.userToken);
@@ -273,6 +282,7 @@ async function main() {
     await until(evaluate, "document.getElementById('install-status').textContent.includes('Install complete')", 'install complete', 400);
     const report = JSON.parse(await evaluate("document.getElementById('install-report').textContent"));
     assert.deepEqual(report.created.sort(), ['apps/demo/releases/1/app.js', 'apps/demo/releases/1/index.html']);
+    console.log('PASS Chromium grant admin installs another static app with the child token');
 
     // Verify through ordinary shared guest reads (public get).
     const gotIndex = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/releases/1/index.html'});

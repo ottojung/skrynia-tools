@@ -11,7 +11,8 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = []
-cb-guest = []
+cb-io = []
+cb-guest = ["cb-io"]
 
 [dependencies]
 sha2 = "0.10"

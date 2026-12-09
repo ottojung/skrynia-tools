@@ -1,17 +1,17 @@
 use super::disk_read::close;
-use super::disk_rm::rename_sync;
+use super::disk_rm::{rename_sync, sync_dir};
 use super::disk_write::{mkdir_p, write_bytes};
 use super::{call, wire};
-fn hex(b: &[u8]) -> String {
-    const H: &[u8; 16] = b"0123456789abcdef";
-    b.iter()
-        .flat_map(|&x| [H[(x >> 4) as usize], H[(x & 15) as usize]])
-        .map(char::from)
-        .collect()
-}
 pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), i32> {
     let (dir, _) = path.rsplit_once('/').ok_or(-1)?;
+    write_atomic_in(path, dir, bytes)
+}
+pub fn write_atomic_in(path: &str, staging: &str, bytes: &[u8]) -> Result<(), i32> {
+    let (dir, _) = path.rsplit_once('/').ok_or(-1)?;
     mkdir_p(dir)?;
+    if staging != dir {
+        mkdir_p(staging)?;
+    }
     let mut rr = vec![wire::RANDOM];
     wire::put_u32(&mut rr, 128);
     let (n, rnd) = call::call(&rr)?;
@@ -20,7 +20,7 @@ pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), i32> {
     if n != 16 || rnd.len() != 16 {
         return Err(if n < 0 { n } else { -1 });
     }
-    let tmp = format!("{dir}/.{}.tmp", hex(&rnd));
+    let tmp = format!("{staging}/.{}.tmp", wire::hex(&rnd));
     let mut o = vec![wire::OPEN_DISK];
     wire::put_bytes(&mut o, tmp.as_bytes());
     wire::put_u32(&mut o, 15);
@@ -44,5 +44,9 @@ pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), i32> {
         let _ = call::status(&d);
         return Err(e);
     }
-    rename_sync(&tmp, path, dir)
+    rename_sync(&tmp, path, dir)?;
+    if staging != dir {
+        sync_dir(staging)?;
+    }
+    Ok(())
 }

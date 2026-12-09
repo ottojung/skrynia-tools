@@ -13,6 +13,8 @@ pub const TRY_LOCK: u8 = 12;
 pub const RELEASE_LOCK: u8 = 13;
 /// Kernel's explicit ENOENT: only a genuine missing object maps here.
 pub const E_NOENT: i32 = crate::gateway::codes::E_NOENT;
+/// Path existence probe. A positive reply means present; zero means absent.
+pub const EXISTS: u8 = 14;
 /// EBADF, EIO, ENOTSUP and EINVAL are failures, never absence.
 pub fn is_missing(code: i32) -> bool {
     crate::gateway::codes::is_missing(code)
@@ -50,3 +52,6 @@ pub fn status_reply(reply: Result<(i32, Vec<u8>), i32>) -> Result<(), StatusErro
         Err(e) => Err(StatusError::Transport(e)),
     }
 }
+
+mod hex;
+pub(super) use hex::hex;

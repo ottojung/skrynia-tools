@@ -17,6 +17,12 @@ impl crate::cap::Disk for CbDisk {
 }
 
 impl CbDisk {
+    /// Atomic replacement from a separate private staging directory on the
+    /// same filesystem. Both rename parents are synced before acknowledgement.
+    pub fn write_atomic_staged(&self, path: &str, staging: &str, bytes: &[u8]) -> Result<(), i32> {
+        disk_atom::write_atomic_in(path, staging, bytes)
+    }
+
     /// Recoverable deletion: even an already-absent entry needs its parent
     /// synced before a durable transaction can forget the deletion intent.
     pub fn remove_if_exists(&self, path: &str) -> Result<(), i32> {

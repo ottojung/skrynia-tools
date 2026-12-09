@@ -50,3 +50,6 @@ pub fn status_reply(reply: Result<(i32, Vec<u8>), i32>) -> Result<(), StatusErro
         Err(e) => Err(StatusError::Transport(e)),
     }
 }
+
+mod hex;
+pub(super) use hex::hex;

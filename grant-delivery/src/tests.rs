@@ -364,7 +364,7 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
     let cfg = config(std::path::Path::new("/nonexistent"));
     let clock = TestClock(Cell::new(0));
     let loopback = TestResolver(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
-    let blocked = deliver(
+    let no_public = deliver(
         &record(&"a".repeat(32)),
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
@@ -374,7 +374,7 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
         &TestRng(3),
         &clock,
     );
-    assert_eq!(blocked, Delivery::Retire);
+    assert_eq!(no_public, Delivery::Retry { attempts: 1, next_at: 1000 });
     let mixed = TestResolver(vec![IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))]);
     let mixed_outcome = deliver(
         &record(&"a".repeat(32)),

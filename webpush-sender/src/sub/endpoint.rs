@@ -29,18 +29,14 @@ pub fn validate_url(url: &str, resolver: &impl Resolver) -> Result<Target> {
     let answers = resolver
         .resolve(&auth.host)
         .map_err(|_| Error::Transport("dns-io"))?;
-    // Empty success means no usable answer; treat as transient, not unsafe.
-    if answers.is_empty() {
-        return Err(Error::Transport("dns-empty"));
-    }
     // Historical grant endpoint semantics: select a public/global unicast
-    // answer; no public address is a blocked endpoint (per-sub retire), not a
-    // transient DNS failure.
+    // answer. DNS errors and no-public-address are transient (retry); blocked
+    // endpoint/URL structural policy failures are Ssrf (retire).
     let ip = answers
         .iter()
         .copied()
         .find(|ip| ip::is_global(*ip))
-        .ok_or(Error::Ssrf("address"))?;
+        .ok_or(Error::Transport("no-public-address"))?;
     Ok(Target {
         host: auth.host,
         ip,

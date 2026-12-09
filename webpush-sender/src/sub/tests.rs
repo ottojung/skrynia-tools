@@ -24,7 +24,7 @@ fn global_pins_and_iana_special_ranges() {
     }
     for ip in ["192.0.0.1", "100::1", "3fff::1", "64:ff9b:1::1", "64:ff9b::0a00:1", "100:0:0:1::1", "5f00::1"] {
         let r = validate_url("https://a/p", &one("a", ip));
-        assert!(matches!(r, Err(Error::Ssrf(_))), "{ip}");
+        assert!(matches!(r, Err(Error::Transport("no-public-address"))), "{ip}");
     }
 }
 
@@ -37,7 +37,7 @@ fn selects_public_answer_and_allows_non443() {
     let mut blocked = std::collections::HashMap::new();
     blocked.insert("push.example".to_owned(), vec!["127.0.0.1".parse().unwrap(), "::1".parse().unwrap()]);
     let r = validate_url("https://push.example/p", &blocked);
-    assert!(matches!(r, Err(Error::Ssrf("address"))));
+    assert!(matches!(r, Err(Error::Transport("no-public-address"))));
 }
 
 #[test]

@@ -53,3 +53,51 @@ For coordinator integration tests, `grant_delivery::testkit::run_once` accepts
 caller-injected resolver/transport/clock/RNG and returns the sender report;
 `grant_delivery::testkit::list_receipts` reads receipts with the strict
 parser.
+
+## External provider acceptance (opt-in, fixture only)
+
+The existing external Web Push gate in the Apps repository creates a real
+browser `PushManager` subscription, POSTs directly with Node crypto, and waits
+for the browser service worker. The shared grant adaptation keeps its
+fail-closed posture but moves the send to this sender and the subscription to
+the shared guest:
+
+- the shared guest registers the provider subscription in `state.json`;
+- `external_acceptance` binds to that exact due record by SHA-256 of the
+  endpoint, `p256dh` and `auth`;
+- exactly one real HTTPS POST is made with the existing pinned-IP HTTPS transport;
+- the ordinary receipt is written for the guest to fold; `state.json` is never
+  written by the sender.
+
+It is not the legacy native-P1/P2 external harness and does not use those
+paths. No provider subscription is fabricated, and no production endpoint,
+credential or data is used.
+
+Opt-in is mandatory (`GRANT_EXTERNAL_PUSH_ACCEPTANCE=1`). The fixture contains
+only hashes and policy:
+
+```json
+{
+  "schema": "skrynia-grant-external-acceptance/v1",
+  "endpointSha256": "<64 hex>",
+  "p256dhSha256": "<64 hex>",
+  "authSha256": "<64 hex>",
+  "allowedHosts": ["updates.push.services.mozilla.com"],
+  "vapidSubject": "mailto:ops@example.invalid",
+  "ttlSecs": 60,
+  "topic": "<32 hex>",
+  "maxAttempts": 12
+}
+```
+
+Run against a shared guest snapshot and its receipt directory (guest must be
+quiescent for the duration):
+
+    GRANT_EXTERNAL_PUSH_ACCEPTANCE=1 cargo run --example external_acceptance -- \
+        --state /path/state.json --receipts /path/receipts \
+        --fixture /path/fixture.json --evidence /path/evidence.json
+
+Missing opt-in, fixture, due record, identity match, public DNS answer, VAPID
+key or retry headroom fails closed before any send. A provider outcome other
+than `ack` is reported and is not retried in the same run. No provider fixture
+was available in this environment, so only the offline guards were exercised.

@@ -28,6 +28,12 @@ jobs:
           "${RUNNER_TEMP}/skrynia-lint-tests"
       - name: Clippy (zero warnings)
         run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Grant CLI unit tests, binary and hermetic smoke
+        run: |
+          cargo test --locked -p grant-cli
+          cargo clippy --locked -p grant-cli --all-targets -- -D warnings
+          cargo build --locked -p grant-cli
+          node tests/web-admin-v3/management/grant.mjs
 
   native-admin:
     runs-on: ubuntu-latest

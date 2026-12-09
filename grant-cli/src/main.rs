@@ -1,0 +1,51 @@
+//! Minimal grant CLI: same shared operations as every other app.
+//! Credentials arrive via files or flags; only endpoint and program ID persist.
+mod args;
+mod build;
+mod dispatch;
+mod output;
+use dispatch::dispatch;
+use skrynia_tools::grant::{RealTransport, parse, target};
+
+fn real_main(argv: &[String]) -> i32 {
+    let invocation = match parse(argv) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{e}");
+            return 3;
+        }
+    };
+    if invocation.op == "init-local" {
+        return output::init_local(&invocation.flags);
+    }
+    let (endpoint, program) = match target(&invocation) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("invalid input: {e}");
+            return 3;
+        }
+    };
+    let mut flags = invocation.flags.clone();
+    let body = match args::resolve(&mut flags) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("invalid input: {e}");
+            return 3;
+        }
+    };
+    let transport = match RealTransport::new() {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("unknown outcome: {e}");
+            return 2;
+        }
+    };
+    let op = &invocation.op;
+    let outcome = dispatch(&transport, &endpoint, &program, op, &flags, body);
+    output::finish(outcome)
+}
+
+fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    std::process::exit(real_main(&argv));
+}

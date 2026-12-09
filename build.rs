@@ -16,4 +16,5 @@ fn main() {
     source_lints::check(&root.join("native-service"));
     source_lints::check(&root.join("publication-root"));
     source_lints::check(&root.join("fullchain-integration"));
+    source_lints::check(&root.join("grant-cli"));
 }

@@ -23,6 +23,11 @@ this directory contains only the app).
   kernel unchanged. It need not inject credentials or perform authentication.
 - **No v2 compatibility:** no `/store`, `/grants`, GET/HEAD facade or other
   retired HTTP routes are used.
+- **Grant view:** `grant.html` + `grant_admin.js` + `grant.js` form an ordinary
+  static client of the shared grant interface (same operations as every app
+  and the grant CLI). The operator supplies the endpoint, program ID and
+  grant credentials per session; tokens are never persisted. See
+  [grant client](../docs/grant-client.md).
 
 ## Status
 

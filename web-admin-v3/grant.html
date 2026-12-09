@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+<title>Skrynia Grant Administration</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<main>
+<header>
+  <h1>Skrynia Grant Administration</h1>
+  <p>Ordinary client of the shared grant interface: the same public WASM programs and operations as every app. Authority comes from the supplied grant credential, never from this page.</p>
+  <p><a href="./index.html">Native v3 administration</a> · <a href="./program_management.html">Manage installed programs</a></p>
+</header>
+
+<section>
+  <h2>Service and credentials</h2>
+  <form id="grant-form">
+    <label>Endpoint <input id="grant-endpoint" type="text" autocomplete="off" spellcheck="false" placeholder="https://grants.example.test/"></label>
+    <label>Program ID <input id="grant-program" type="text" autocomplete="off" spellcheck="false" placeholder="64 lowercase hex characters"></label>
+    <label>User token <input id="grant-user" type="password" autocomplete="off" spellcheck="false"></label>
+    <label>Issuer token <input id="grant-issuer" type="password" autocomplete="off" spellcheck="false"></label>
+    <label>Operation
+      <select id="grant-op">
+        <option value="get">get (public read)</option>
+        <option value="head">head</option>
+        <option value="create">create</option>
+        <option value="modify">modify</option>
+        <option value="delete">delete</option>
+        <option value="list">list</option>
+        <option value="delegate">delegate</option>
+        <option value="inspect">inspect</option>
+        <option value="issue-token">issue-token</option>
+        <option value="revoke-token">revoke-token</option>
+        <option value="revoke-grant">revoke-grant</option>
+      </select>
+    </label>
+    <label>Key <input id="grant-key" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Locations <input id="grant-locations" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Limit <input id="grant-limit" type="text" autocomplete="off" spellcheck="false" value="1000"></label>
+    <label>After <input id="grant-after" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Grant ID <input id="grant-id" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>User ID <input id="grant-user-id" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Operations (delegate) <input id="grant-operations" type="text" autocomplete="off" spellcheck="false" placeholder="create,modify,delete,list"></label>
+    <label>Max bytes <input id="grant-max-bytes" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Max objects <input id="grant-max-objects" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Expected SHA-256 <input id="grant-expect" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Request body <input id="grant-file" type="file"></label>
+    <button type="submit">Run operation once</button>
+  </form>
+  <p>Reads of known keys are public and need no token. Mutations, listing, inspection and delegation need a user token; credential issuance, revocation and grant revocation need the exact issuer token. Neither token is stored: both live only in these fields and are never written to a URL, a log or this static bundle.</p>
+</section>
+
+<section>
+  <h2>Result</h2>
+  <p id="grant-status" role="status" aria-live="polite"></p>
+  <pre id="grant-view"></pre>
+  <p><a id="grant-download" hidden>Download response bytes</a></p>
+</section>
+
+<section>
+  <h2>Known gaps, not silent redesigns</h2>
+  <ul>
+    <li>The interface offers no grant enumeration: <code>inspect</code> needs the exact grant ID plus a token of that same grant. Track IDs out of band.</li>
+    <li>The root issuer token cannot write objects and the root has no user token until one is issued. Bootstrap the first user credential with <code>issue-token</code>, then use that user token for everything else.</li>
+    <li>Push subscriptions and static application hosting through grant operations remain open integration questions; this view sends only the ordinary object and grant operations above.</li>
+  </ul>
+</section>
+</main>
+<script type="module" src="./grant_admin.js"></script>
+</body>
+</html>

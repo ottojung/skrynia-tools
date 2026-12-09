@@ -1,0 +1,16 @@
+[package]
+name = "grant-cli"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-or-later"
+description = "Minimal CLI for the shared Skrynia grant interface"
+
+[[bin]]
+name = "skrynia-grant-cli"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+skrynia-tools = { path = ".." }

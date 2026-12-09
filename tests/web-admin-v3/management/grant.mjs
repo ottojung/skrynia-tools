@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import http from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
+import {createGrantClient, decodeResponse, encodeFrame, grantHeaders} from '../../../web-admin-v3/grant.js';
+
+const runFile = promisify(execFile);
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const binary = join(root, 'target/debug/skrynia-grant-cli');
+const programId = 'ab'.repeat(32);
+
+const headerBytes = header => {
+  const raw = Buffer.from(JSON.stringify(header), 'utf8');
+  const prefix = Buffer.alloc(4);
+  prefix.writeUInt32LE(raw.length, 0);
+  return Buffer.concat([prefix, raw]);
+};
+
+// Exact shared framing: 32-byte program ID, u32LE JSON length, JSON, body.
+{
+  const seen = [];
+  const fetchImpl = async (url, init) => {
+    seen.push(init.body);
+    return {status: 200, body: null, async arrayBuffer() { return headerBytes({v: 1, ok: true, result: null}); }};
+  };
+  const client = createGrantClient({endpoint: 'https://grants.example.test/', programId, fetchImpl});
+  await client.request(...grantHeaders.get('a/b'));
+  assert.equal(seen.length, 1);
+  const sent = Buffer.from(seen[0]);
+  assert.deepEqual(sent.subarray(0, 32), Buffer.alloc(32, 0xab));
+  assert.deepEqual(sent.subarray(32), Buffer.concat([headerBytes({v: 1, op: 'get', key: 'a/b'}), Buffer.alloc(0)]));
+}
+
+// Definitive denial carries no body and surfaces the server error string.
+{
+  const fetchImpl = async () => ({
+    status: 200,
+    body: null,
+    async arrayBuffer() { return headerBytes({v: 1, ok: false, error: 'grant_quota_exceeded'}); },
+  });
+  const client = createGrantClient({endpoint: 'https://grants.example.test/', programId, fetchImpl});
+  await assert.rejects(client.request(...grantHeaders.create('tok', 'k', new Uint8Array([1]))), error => {
+    assert.equal(error.code, 'denied');
+    assert.equal(error.error, 'grant_quota_exceeded');
+    return true;
+  });
+}
+
+// An error frame with trailing bytes is an unknown outcome, never a denial.
+{
+  const fetchImpl = async () => ({
+    status: 200,
+    body: null,
+    async arrayBuffer() {
+      return Buffer.concat([headerBytes({v: 1, ok: false, error: 'internal'}), Buffer.from([9])]);
+    },
+  });
+  const client = createGrantClient({endpoint: 'https://grants.example.test/', programId, fetchImpl});
+  await assert.rejects(client.request(...grantHeaders.head('k')), error => {
+    assert.equal(error.code, 'transport_unknown');
+    return true;
+  });
+}
+
+// Transport failure is unknown and never replayed: exactly one attempt.
+{
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    throw Error('connection reset');
+  };
+  const client = createGrantClient({endpoint: 'https://grants.example.test/', programId, fetchImpl});
+  await assert.rejects(client.request(...grantHeaders.list('tok', 'apps.*', 10)), error => {
+    assert.equal(error.code, 'transport_unknown');
+    return true;
+  });
+  assert.equal(calls, 1);
+}
+
+// Client-side validation fails before any request bytes leave the browser.
+{
+  assert.throws(() => grantHeaders.get(''), /key/i);
+  assert.throws(() => grantHeaders.delegate('tok', 'a.*', [], 1, 1), /operations/i);
+  assert.throws(() => grantHeaders.inspect('tok', 'zz'), /Grant ID/i);
+}
+
+// Successful reads return parsed metadata with the trailing object bytes.
+{
+  const fetchImpl = async () => ({
+    status: 200,
+    body: null,
+    async arrayBuffer() {
+      return Buffer.concat([headerBytes({v: 1, ok: true, result: {bytes: 5, sha256: 'x'}}), Buffer.from('hello')]);
+    },
+  });
+  const client = createGrantClient({endpoint: 'https://grants.example.test/', programId, fetchImpl});
+  const {result, body} = await client.request(...grantHeaders.get('k'));
+  assert.deepEqual(result, {bytes: 5, sha256: 'x'});
+  assert.deepEqual(Buffer.from(body), Buffer.from('hello'));
+  const {header} = decodeResponse(encodeFrame({v: 1, ok: true, result: null}));
+  assert.equal(header.v, 1);
+}
+
+console.log('grant shared request client tests passed');
+
+// The compiled CLI speaks the same shared operations; hermetic smoke below.
+async function run(args) {
+  try {
+    const {stdout, stderr} = await runFile(binary, args, {timeout: 30000});
+    return {code: 0, stdout, stderr};
+  } catch (error) {
+    return {code: error.code ?? 2, stdout: error.stdout ?? '', stderr: error.stderr ?? ''};
+  }
+}
+
+function frame(header, body = Buffer.alloc(0)) {
+  const raw = Buffer.from(JSON.stringify(header), 'utf8');
+  const prefix = Buffer.alloc(4);
+  prefix.writeUInt32LE(raw.length, 0);
+  return Buffer.concat([prefix, raw, body]);
+}
+
+const requests = [];
+const server = http.createServer((req, res) => {
+  const chunks = [];
+  req.on('data', chunk => chunks.push(chunk));
+  req.on('end', () => {
+    const raw = Buffer.concat(chunks);
+    requests.push(raw);
+    const id = raw.subarray(0, 32);
+    assert.deepEqual(id, Buffer.alloc(32, 0xab));
+    const length = raw.readUInt32LE(32);
+    const header = JSON.parse(raw.subarray(36, 36 + length).toString('utf8'));
+    const body = raw.subarray(36 + length);
+    if (header.op === 'inspect') {
+      res.end(frame({v: 1, ok: true, result: {id: header.id, userCount: 1}}));
+    } else if (header.op === 'create') {
+      assert.deepEqual(body, Buffer.from('hello'));
+      res.end(frame({v: 1, ok: false, error: 'grant_quota_exceeded'}));
+    } else if (header.op === 'get') {
+      res.end(frame({v: 1, ok: true, result: {bytes: 5, sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'}}, Buffer.from('hello')));
+    } else {
+      res.end(frame({v: 1, ok: false, error: 'internal'}));
+    }
+  });
+});
+await new Promise(done => server.listen(0, '127.0.0.1', done));
+const endpoint = `http://127.0.0.1:${server.address().port}/`;
+const base = ['--endpoint', endpoint, '--program-id', programId];
+
+const work = await mkdtemp(join(tmpdir(), 'skrynia-grant-cli-'));
+try {
+  const before = requests.length;
+  const init = await run(['init-local', '--dir', work, '--endpoint', endpoint, '--program-id', programId]);
+  assert.equal(init.code, 0);
+  const config = JSON.parse(await readFile(join(work, 'grant-admin.json'), 'utf8'));
+  assert.deepEqual(config, {endpoint, programId});
+  assert.equal(requests.length, before);
+
+  for (const args of [[], ['frobnicate', ...base], ['get', ...base], ['get', ...base, '--key', 'a'], ['inspect', ...base, '--id', 'ab'.repeat(16)]]) {
+    const probe = await run(args);
+    assert.equal(probe.code, 3, JSON.stringify(args));
+  }
+  assert.equal(requests.length, before);
+  const badScheme = await run(['get', '--endpoint', 'http://example.com/', '--program-id', programId, '--key', 'a', '--out', join(work, 'o')]);
+  assert.equal(badScheme.code, 3);
+
+  const tokenFile = join(work, 'token.txt');
+  await writeFile(tokenFile, 'user-token\n');
+  const inspected = await run(['inspect', ...base, '--token-file', tokenFile, '--id', 'ab'.repeat(16)]);
+  assert.equal(inspected.code, 0);
+  assert.equal(JSON.parse(inspected.stdout).userCount, 1);
+  const outFile = join(work, 'object.bin');
+  const gotten = await run(['get', ...base, '--key', 'a', '--out', outFile]);
+  assert.equal(gotten.code, 0);
+  assert.deepEqual(await readFile(outFile), Buffer.from('hello'));
+  const denied = await run(['create', ...base, '--token', 'user-token', '--key', 'k', '--file', outFile]);
+  assert.equal(denied.code, 1);
+  assert.match(denied.stdout, /denied: grant_quota_exceeded/);
+
+  const closed = await run(['inspect', '--endpoint', 'http://127.0.0.1:1/', '--program-id', programId, '--token', 't', '--id', 'ab'.repeat(16)]);
+  assert.equal(closed.code, 2);
+  assert.match(closed.stdout + closed.stderr, /unknown outcome/);
+} finally {
+  await new Promise(done => server.close(done));
+  await rm(work, {recursive: true, force: true});
+}
+
+console.log('grant CLI hermetic smoke tests passed');

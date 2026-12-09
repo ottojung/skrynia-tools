@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
-import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import http from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {createGrantClient, decodeResponse, encodeFrame, grantHeaders} from '../../../web-admin-v3/grant.js';
+import {assertScope, createGrantClient, decodeResponse, encodeFrame, grantHeaders, sha256Hex as clientSha} from '../../../web-admin-v3/grant.js';
 
 const runFile = promisify(execFile);
 const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -25,7 +25,7 @@ const headerBytes = header => {
   const seen = [];
   const fetchImpl = async (url, init) => {
     seen.push(init.body);
-    return {status: 200, body: null, async arrayBuffer() { return headerBytes({v: 1, ok: true, result: null}); }};
+    return {status: 200, body: null, async arrayBuffer() { return headerBytes({v: 1, ok: true, result: {bytes: 0, sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}}); }};
   };
   const client = createGrantClient({endpoint: 'https://grants.example.test/', programId, fetchImpl});
   await client.request(...grantHeaders.get('a/b'));
@@ -84,7 +84,12 @@ const headerBytes = header => {
 // Client-side validation fails before any request bytes leave the browser.
 {
   assert.throws(() => grantHeaders.get(''), /key/i);
-  assert.throws(() => grantHeaders.delegate('tok', 'a.*', [], 1, 1), /operations/i);
+  assert.doesNotThrow(() => grantHeaders.delegate('tok', 'a.*', [], 1, 1));
+  assert.throws(() => grantHeaders.delegate('tok', 'a.*', [], Number.MAX_SAFE_INTEGER + 1, 1), /limits/i);
+  assert.throws(() => assertScope('a/b/'), /key/i);
+  assert.doesNotThrow(() => assertScope('a/b/*'));
+  assert.throws(() => createGrantClient({endpoint: 'http://localhost.evil/', programId: programId, fetchImpl: async () => { throw Error('no'); }}), /loopback/i);
+  assert.doesNotThrow(() => createGrantClient({endpoint: 'http://127.0.0.1:9/', programId: programId, fetchImpl: async () => { throw Error('no'); }}));
   assert.throws(() => grantHeaders.inspect('tok', 'zz'), /Grant ID/i);
 }
 
@@ -94,12 +99,13 @@ const headerBytes = header => {
     status: 200,
     body: null,
     async arrayBuffer() {
-      return Buffer.concat([headerBytes({v: 1, ok: true, result: {bytes: 5, sha256: 'x'}}), Buffer.from('hello')]);
+      const sha = await clientSha(Buffer.from('hello'));
+      return Buffer.concat([headerBytes({v: 1, ok: true, result: {bytes: 5, sha256: sha}}), Buffer.from('hello')]);
     },
   });
   const client = createGrantClient({endpoint: 'https://grants.example.test/', programId, fetchImpl});
   const {result, body} = await client.request(...grantHeaders.get('k'));
-  assert.deepEqual(result, {bytes: 5, sha256: 'x'});
+  assert.deepEqual(result, {bytes: 5, sha256: await clientSha(Buffer.from('hello'))});
   assert.deepEqual(Buffer.from(body), Buffer.from('hello'));
   const {header} = decodeResponse(encodeFrame({v: 1, ok: true, result: null}));
   assert.equal(header.v, 1);
@@ -125,10 +131,12 @@ function frame(header, body = Buffer.alloc(0)) {
 }
 
 const requests = [];
+const adminStore = new Map();
+let corruptAck = false;
 const server = http.createServer((req, res) => {
   const chunks = [];
   req.on('data', chunk => chunks.push(chunk));
-  req.on('end', () => {
+  req.on('end', async () => {
     const raw = Buffer.concat(chunks);
     requests.push(raw);
     const id = raw.subarray(0, 32);
@@ -136,8 +144,30 @@ const server = http.createServer((req, res) => {
     const length = raw.readUInt32LE(32);
     const header = JSON.parse(raw.subarray(36, 36 + length).toString('utf8'));
     const body = raw.subarray(36 + length);
+    const admin = typeof header.key === 'string' && header.key.startsWith('apps/admin/');
     if (header.op === 'inspect') {
       res.end(frame({v: 1, ok: true, result: {id: header.id, userCount: 1}}));
+    } else if (admin && header.op === 'head') {
+      if (!adminStore.has(header.key)) res.end(frame({v: 1, ok: false, error: 'object_not_found'}));
+      else {
+        const current = adminStore.get(header.key);
+        res.end(frame({v: 1, ok: true, result: {bytes: current.length, sha256: await clientSha(current)}}));
+      }
+    } else if (admin && header.op === 'create') {
+      if (adminStore.has(header.key)) res.end(frame({v: 1, ok: false, error: 'object_exists'}));
+      else {
+        adminStore.set(header.key, body);
+        const sha = corruptAck ? 'f'.repeat(64) : await clientSha(body);
+        res.end(frame({v: 1, ok: true, result: {bytes: body.length, sha256: sha}}));
+      }
+    } else if (admin && header.op === 'modify') {
+      const current = adminStore.get(header.key);
+      if (!current) res.end(frame({v: 1, ok: false, error: 'object_not_found'}));
+      else if (header.ifSha256 !== await clientSha(current)) res.end(frame({v: 1, ok: false, error: 'content_mismatch'}));
+      else {
+        adminStore.set(header.key, body);
+        res.end(frame({v: 1, ok: true, result: {bytes: body.length, sha256: await clientSha(body)}}));
+      }
     } else if (header.op === 'create') {
       assert.deepEqual(body, Buffer.from('hello'));
       res.end(frame({v: 1, ok: false, error: 'grant_quota_exceeded'}));
@@ -182,6 +212,46 @@ try {
   assert.equal(denied.code, 1);
   assert.match(denied.stdout, /denied: grant_quota_exceeded/);
 
+  // install-web-admin publishes only the grant admin page and its own assets.
+  const opOf = raw => {
+    const n = raw.readUInt32LE(32);
+    return JSON.parse(raw.subarray(36, 36 + n).toString('utf8'));
+  };
+  const assets = join(work, 'assets');
+  await mkdir(assets, {recursive: true});
+  const shipped = ['grant.html', 'styles.css', 'binary_transport.js', 'grant.js', 'grant_install.js', 'grant_admin.js'];
+  for (const name of shipped) await writeFile(join(assets, name), await readFile(join(root, 'web-admin-v3', name)));
+  const installBase = [...base, '--assets', assets, '--token', 'user-token'];
+  const first = await run(['install-web-admin', ...installBase]);
+  assert.equal(first.code, 0, first.stdout + first.stderr);
+  const expected = ['binary_transport.js', 'grant.js', 'grant_admin.js', 'grant_install.js', 'index.html', 'styles.css'].map(n => 'apps/admin/' + n).sort();
+  assert.deepEqual([...adminStore.keys()].sort(), expected);
+  assert.ok(!adminStore.has('apps/admin/program_management.html'));
+  assert.ok(!adminStore.has('apps/admin/main.js'));
+  const creates = requests.map(opOf).filter(h => h.op === 'create').length;
+  const second = await run(['install-web-admin', ...installBase]);
+  assert.equal(second.code, 0);
+  assert.match(second.stdout, /unchanged apps\/admin\/index\.html/);
+  assert.equal(requests.map(opOf).filter(h => h.op === 'create').length, creates);
+  assert.equal(requests.map(opOf).filter(h => h.op === 'modify').length, 0);
+
+  const oldSha = await clientSha(await readFile(join(assets, 'grant.js')));
+  await writeFile(join(assets, 'grant.js'), Buffer.from('// changed\n'));
+  const third = await run(['install-web-admin', ...installBase]);
+  assert.equal(third.code, 0);
+  assert.match(third.stdout, /updated apps\/admin\/grant\.js/);
+  assert.equal(adminStore.get('apps/admin/grant.js').toString(), '// changed\n');
+  assert.equal(requests.map(opOf).filter(h => h.op === 'modify').at(-1).ifSha256, oldSha);
+
+  adminStore.clear();
+  corruptAck = true;
+  const mark = requests.length;
+  const mismatch = await run(['install-web-admin', ...installBase]);
+  corruptAck = false;
+  assert.equal(mismatch.code, 2);
+  assert.match(mismatch.stdout, /acknowledged digest mismatch/);
+  assert.deepEqual(requests.slice(mark).map(opOf).map(h => h.key), ['apps/admin/index.html', 'apps/admin/index.html']);
+
   const closed = await run(['inspect', '--endpoint', 'http://127.0.0.1:1/', '--program-id', programId, '--token', 't', '--id', 'ab'.repeat(16)]);
   assert.equal(closed.code, 2);
   assert.match(closed.stdout + closed.stderr, /unknown outcome/);
@@ -193,7 +263,7 @@ try {
 console.log('grant CLI hermetic smoke tests passed');
 
 // Static file installation uses only ordinary create/head/modify operations.
-const {installFiles, installKey, planAfterExists, sha256Hex} = await import(
+const {installFiles, installKey, planAfterExists} = await import(
   new URL('../../../web-admin-v3/grant_install.js', import.meta.url).href);
 
 function fakeGrantService(initial = {}) {
@@ -207,21 +277,21 @@ function fakeGrantService(initial = {}) {
       if (header.op === 'create') {
         if (objects.has(header.key)) throw Object.assign(Error('Denied: object_exists'), {code: 'denied', error: 'object_exists'});
         objects.set(header.key, body.slice());
-        return {result: {bytes: body.length, sha256: await sha256Hex(body)}, body: new Uint8Array()};
+        return {result: {bytes: body.length, sha256: await clientSha(body)}, body: new Uint8Array()};
       }
       if (header.op === 'head') {
         if (!objects.has(header.key)) throw Object.assign(Error('Denied: object_not_found'), {code: 'denied', error: 'object_not_found'});
         const bytes = objects.get(header.key);
-        return {result: {bytes: bytes.length, sha256: await sha256Hex(bytes)}, body: new Uint8Array()};
+        return {result: {bytes: bytes.length, sha256: await clientSha(bytes)}, body: new Uint8Array()};
       }
       if (header.op === 'modify') {
         const current = objects.get(header.key);
         if (!current) throw Object.assign(Error('Denied: object_not_found'), {code: 'denied', error: 'object_not_found'});
-        if (header.ifSha256 !== await sha256Hex(current)) {
+        if (header.ifSha256 !== await clientSha(current)) {
           throw Object.assign(Error('Denied: content_mismatch'), {code: 'denied', error: 'content_mismatch'});
         }
         objects.set(header.key, body.slice());
-        return {result: {bytes: body.length, sha256: await sha256Hex(body)}, body: new Uint8Array()};
+        return {result: {bytes: body.length, sha256: await clientSha(body)}, body: new Uint8Array()};
       }
       throw Error('unexpected operation ' + header.op);
     },
@@ -240,7 +310,7 @@ function fakeGrantService(initial = {}) {
 
 {
   const service = fakeGrantService({'apps/demo/main.js': 'same', 'apps/demo/changed.js': 'old'});
-  const sameSha = await sha256Hex(new TextEncoder().encode('same'));
+  const sameSha = await clientSha(new TextEncoder().encode('same'));
   const report = await installFiles(service, {
     prefix: 'apps/demo',
     token: 'user-token',
@@ -254,7 +324,7 @@ function fakeGrantService(initial = {}) {
   assert.deepEqual(report.unchanged, ['apps/demo/main.js']);
   assert.deepEqual(report.updated, ['apps/demo/changed.js']);
   assert.equal(service.calls.filter(c => c.op === 'modify').length, 1);
-  assert.equal(service.calls.find(c => c.op === 'modify').ifSha256, await sha256Hex(new TextEncoder().encode('old')));
+  assert.equal(service.calls.find(c => c.op === 'modify').ifSha256, await clientSha(new TextEncoder().encode('old')));
   assert.equal(new TextDecoder().decode(service.objects.get('apps/demo/changed.js')), 'new');
   assert.equal(sameSha.length, 64);
 }

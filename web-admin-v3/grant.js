@@ -7,6 +7,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const HEX32 = /^[0-9a-f]{32}$/;
 
 const invalidInput = message => Object.assign(Error(message), {code: 'invalid_input'});
+const unknown = message => Object.assign(Error(message || 'Response failed; outcome unknown'), {code: 'transport_unknown'});
 
 export function assertKey(key) {
   if (typeof key !== 'string' || key.length === 0 || key.length > 255) {
@@ -23,8 +24,9 @@ export function assertScope(locations) {
     throw invalidInput('A location matcher up to 257 bytes is required');
   }
   if (locations === '*' || locations === '') return locations;
-  const inner = locations.endsWith('*') ? locations.slice(0, -1) : locations;
-  assertKey(inner.endsWith('/') ? inner.slice(0, -1) : inner);
+  // A trailing slash belongs only to the prefix form `path/*`.
+  if (locations.endsWith('*')) assertKey(locations.slice(0, -1).replace(/\/$/, ''));
+  else assertKey(locations);
   return locations;
 }
 
@@ -43,10 +45,16 @@ export function assertLimit(limit) {
   return limit;
 }
 
+export async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
 export function encodeFrame(header, body = new Uint8Array()) {
   const raw = textEncoder.encode(JSON.stringify(header));
-  if (raw.length > MAX_FRAME - 4 - body.length) throw invalidInput('Request exceeds frame limit');
-  const out = new Uint8Array(4 + raw.length + body.length);
+  const total = 4 + raw.length + body.length;
+  if (!Number.isSafeInteger(total) || total > MAX_FRAME) throw invalidInput('Request exceeds frame limit');
+  const out = new Uint8Array(total);
   new DataView(out.buffer).setUint32(0, raw.length, true);
   out.set(raw, 4);
   out.set(body, 4 + raw.length);
@@ -55,21 +63,22 @@ export function encodeFrame(header, body = new Uint8Array()) {
 
 export function decodeResponse(frame) {
   const bytes = frame instanceof Uint8Array ? frame : new Uint8Array(frame);
-  if (bytes.length < 4 || bytes.length > MAX_FRAME) {
-    throw Object.assign(Error('Response failed; outcome unknown'), {code: 'transport_unknown'});
-  }
+  if (bytes.length < 4 || bytes.length > MAX_FRAME) throw unknown();
   const end = 4 + new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true);
-  if (end > bytes.length) throw Object.assign(Error('Response failed; outcome unknown'), {code: 'transport_unknown'});
+  if (end > bytes.length) throw unknown();
   let header;
   try {
     header = JSON.parse(textDecoder.decode(bytes.subarray(4, end)));
   } catch {
-    throw Object.assign(Error('Response failed; outcome unknown'), {code: 'transport_unknown'});
+    throw unknown();
   }
-  if (!header || header.v !== 1 || !('ok' in header)) {
-    throw Object.assign(Error('Response failed; outcome unknown'), {code: 'transport_unknown'});
+  if (!header || typeof header !== 'object' || Array.isArray(header)
+      || header.v !== 1 || Object.keys(header).length !== 3) {
+    throw unknown();
   }
-  return {header, body: bytes.slice(end)};
+  if (header.ok === true && 'result' in header) return {header, body: bytes.slice(end)};
+  if (header.ok === false && typeof header.error === 'string') return {header, body: bytes.slice(end)};
+  throw unknown();
 }
 
 export const grantHeaders = {
@@ -97,9 +106,10 @@ export const grantHeaders = {
   },
   inspect: (token, id) => [{v: 1, op: 'inspect', token, id: assertHex(id, 32, 'Grant ID')}, new Uint8Array()],
   delegate: (token, locations, operations, maxBytes, maxObjects) => {
-    if (!Array.isArray(operations) || operations.length === 0) throw invalidInput('Delegation needs operations');
-    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || !Number.isSafeInteger(maxObjects) || maxObjects < 1) {
-      throw invalidInput('Delegation needs positive limits');
+    if (!Array.isArray(operations)) throw invalidInput('Delegation operations must be an array');
+    // An empty operation list is valid: a grant may be narrowed to no operations.
+    if (![maxBytes, maxObjects].every(v => Number.isSafeInteger(v) && v >= 1)) {
+      throw invalidInput('Delegation needs positive safe-integer limits');
     }
     return [{v: 1, op: 'delegate', token, locations: assertScope(locations), operations, maxBytes, maxObjects}, new Uint8Array()];
   },
@@ -111,17 +121,40 @@ export const grantHeaders = {
   revokeGrant: (issuer, id) => [{v: 1, op: 'revokeGrant', token: issuer, id: assertHex(id, 32, 'Grant ID')}, new Uint8Array()],
 };
 
+function assertEndpointHost(endpoint) {
+  let url;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    throw invalidInput('A valid HTTP endpoint is required');
+  }
+  if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]', '::1'].includes(url.hostname)) {
+    throw invalidInput('Plain HTTP is allowed only for exact loopback hosts');
+  }
+  return endpoint;
+}
+
 export function createGrantClient({endpoint, programId, fetchImpl = globalThis.fetch}) {
-  const transport = createProgramPostTransport(endpoint, programId, fetchImpl);
+  const transport = createProgramPostTransport(assertEndpointHost(endpoint), programId, fetchImpl);
   return {
     endpoint: transport.endpoint,
     async request(header, body = new Uint8Array()) {
       const bytes = body instanceof Uint8Array ? body : new Uint8Array(body);
       const reply = await transport.post(encodeFrame(header, bytes));
       const {header: response, body: data} = decodeResponse(reply);
-      if (response.ok === true) return {result: response.result ?? null, body: data};
-      if (data.length !== 0) throw Object.assign(Error('Error frame carries data; outcome unknown'), {code: 'transport_unknown'});
-      throw Object.assign(Error('Denied: ' + (response.error || 'internal')), {code: 'denied', error: response.error || 'internal'});
+      if (response.ok === true) {
+        const reading = header.op === 'get';
+        if (!reading && data.length !== 0) throw unknown('Unexpected trailing bytes');
+        if (reading) {
+          const meta = response.result;
+          if (!meta || meta.bytes !== data.length || meta.sha256 !== await sha256Hex(data)) {
+            throw unknown('Read digest mismatch');
+          }
+        }
+        return {result: response.result, body: data};
+      }
+      if (data.length !== 0) throw unknown('Error frame carries data');
+      throw Object.assign(Error('Denied: ' + response.error), {code: 'denied', error: response.error});
     },
   };
 }

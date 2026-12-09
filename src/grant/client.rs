@@ -12,12 +12,9 @@ pub struct RealTransport(reqwest::blocking::Client);
 
 impl RealTransport {
     pub fn new() -> Result<Self> {
-        let builder =
-            reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(60));
+        let http = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(60));
         Ok(Self(
-            builder
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?,
+            http.redirect(reqwest::redirect::Policy::none()).build()?,
         ))
     }
 }
@@ -47,5 +44,13 @@ impl Transport for RealTransport {
             return Err(unknown());
         }
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn malformed_replies_are_rejected() {
+        assert!(crate::grant::frame::decode_response(b"\0\0\0\0").is_err());
     }
 }

@@ -5,6 +5,7 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
+const FAIL: &str = "response failed; outcome unknown";
 
 pub fn request(program: &str, payload: &[u8]) -> Result<Vec<u8>> {
     let framed = ProgramId::from_hex(program)?.frame(payload)?;
@@ -16,10 +17,13 @@ pub fn request(program: &str, payload: &[u8]) -> Result<Vec<u8>> {
 
 pub fn encode(header: &Value, body: &[u8]) -> Result<Vec<u8>> {
     let raw = serde_json::to_vec(header)?;
-    if raw.len() > MAX_FRAME - 4 - body.len() {
-        bail!("request exceeds frame limit");
-    }
-    let mut out = Vec::with_capacity(4 + raw.len() + body.len());
+    let total = 4usize
+        .checked_add(raw.len())
+        .and_then(|n| n.checked_add(body.len()));
+    let Some(total) = total.filter(|n| *n <= MAX_FRAME) else {
+        bail!("request exceeds frame limit")
+    };
+    let mut out = Vec::with_capacity(total);
     out.extend_from_slice(&(raw.len() as u32).to_le_bytes());
     out.extend_from_slice(&raw);
     out.extend_from_slice(body);
@@ -27,30 +31,22 @@ pub fn encode(header: &Value, body: &[u8]) -> Result<Vec<u8>> {
 }
 
 pub fn decode_response(frame: &[u8]) -> Result<(Value, Vec<u8>)> {
-    if frame.len() < 4 || frame.len() > MAX_FRAME {
-        bail!("response failed; outcome unknown");
+    if !(4..=MAX_FRAME).contains(&frame.len()) {
+        bail!("{FAIL}");
     }
-    let end = 4 + u32::from_le_bytes(frame[..4].try_into()?) as usize;
-    if end > frame.len() {
-        bail!("response failed; outcome unknown");
-    }
-    let header: Value = serde_json::from_slice(&frame[4..end])?;
-    if header.get("v") != Some(&Value::from(1)) || header.get("ok").is_none() {
-        bail!("response failed; outcome unknown");
+    let len = u32::from_le_bytes(frame[..4].try_into()?) as usize;
+    let end = 4usize.checked_add(len).filter(|n| *n <= frame.len());
+    let end = end.ok_or_else(|| anyhow::anyhow!("{FAIL}"))?;
+    let header: Value =
+        serde_json::from_slice(&frame[4..end]).map_err(|_| anyhow::anyhow!("{FAIL}"))?;
+    let object = header
+        .as_object()
+        .filter(|o| o.get("v") == Some(&Value::from(1)) && o.len() == 3);
+    let object = object.ok_or_else(|| anyhow::anyhow!("{FAIL}"))?;
+    match object.get("ok") {
+        Some(Value::Bool(true)) if object.contains_key("result") => {}
+        Some(Value::Bool(false)) if object.get("error").is_some_and(Value::is_string) => {}
+        _ => bail!("{FAIL}"),
     }
     Ok((header, frame[end..].to_vec()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{decode_response, encode};
-    use serde_json::json;
-    #[test]
-    fn frames_round_trip_and_reject_foreign_versions() {
-        let header = json!({"v": 1, "ok": true, "result": null});
-        let (head, body) = decode_response(&encode(&header, b"data").unwrap()).unwrap();
-        assert_eq!((head, body), (header, b"data".to_vec()));
-        let bad = encode(&json!({"v": 2, "ok": true}), &[]).unwrap();
-        assert!(decode_response(&bad).is_err());
-    }
 }

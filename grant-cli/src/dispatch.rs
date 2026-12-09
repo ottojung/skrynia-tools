@@ -20,6 +20,9 @@ pub fn dispatch(
     args: &BTreeMap<String, String>,
     body: Vec<u8>,
 ) -> (i32, Output) {
+    if op == "install-web-admin" {
+        return super::install::run(t, endpoint, program, args);
+    }
     let built = match build(op, args, body) {
         Err(e) => return (3, Output::Text(format!("invalid input: {e}"))),
         Ok(v) => v,

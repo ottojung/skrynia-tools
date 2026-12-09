@@ -3,6 +3,8 @@
 mod args;
 mod build;
 mod dispatch;
+mod install;
+mod install_write;
 mod output;
 use dispatch::dispatch;
 use skrynia_tools::grant::{RealTransport, parse, target};

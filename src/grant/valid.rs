@@ -3,20 +3,18 @@
 use anyhow::{Result, bail};
 
 pub fn key(key: &str) -> Result<()> {
-    if key.is_empty() || key.len() > 255 {
+    let valid = !key.is_empty() && key.len() <= 255 && key.split('/').all(part);
+    if !valid {
         bail!("invalid key");
     }
-    for part in key.split('/') {
-        if part.is_empty() {
-            bail!("invalid key");
-        }
-        for (i, c) in part.bytes().enumerate() {
-            if !(c.is_ascii_alphanumeric() || c == b'_' || c == b'-' || (i > 0 && c == b'.')) {
-                bail!("invalid key");
-            }
-        }
-    }
     Ok(())
+}
+
+fn part(part: &str) -> bool {
+    !part.is_empty()
+        && part.bytes().enumerate().all(|(i, c)| {
+            c.is_ascii_alphanumeric() || c == b'_' || c == b'-' || (i > 0 && c == b'.')
+        })
 }
 
 pub fn scope(locations: &str) -> Result<()> {
@@ -26,8 +24,11 @@ pub fn scope(locations: &str) -> Result<()> {
     if locations == "*" || locations.is_empty() {
         return Ok(());
     }
-    let inner = locations.strip_suffix('*').unwrap_or(locations);
-    key(inner.strip_suffix('/').unwrap_or(inner))
+    // A trailing slash belongs only to the prefix form `path/*`.
+    match locations.strip_suffix('*') {
+        Some(prefix) => key(prefix.strip_suffix('/').unwrap_or(prefix)),
+        None => key(locations),
+    }
 }
 
 fn lower_hex(text: &str, len: usize) -> Result<()> {

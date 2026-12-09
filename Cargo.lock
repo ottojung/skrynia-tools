@@ -280,7 +280,9 @@ name = "grant-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "hex",
  "serde_json",
+ "sha2",
  "skrynia-tools",
 ]
 

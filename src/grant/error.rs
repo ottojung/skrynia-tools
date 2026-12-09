@@ -8,9 +8,7 @@ pub enum GrantError {
     Forbidden,
     NotFound,
     Exists,
-    Mismatch,
     Quota,
-    Page,
     Request,
     Internal,
 }
@@ -21,12 +19,9 @@ impl GrantError {
             "invalid_grant_user_token" | "invalid_grant_issuer_token" => Self::Unauthorized,
             "grant_operation_forbidden" | "location_not_authorized" => Self::Forbidden,
             "object_not_found" | "grant_not_found" | "user_not_found" => Self::NotFound,
-            "object_exists" | "path_conflict" => Self::Exists,
-            "content_mismatch" => Self::Mismatch,
+            "object_exists" | "path_conflict" | "content_mismatch" => Self::Exists,
             "grant_quota_exceeded" => Self::Quota,
-            "invalid_page" => Self::Page,
-            "invalid_key" | "invalid_locations" | "invalid_operations" => Self::Request,
-            "invalid_grant_limits" | "invalid_precondition" | "invalid_request" => Self::Request,
+            _ if name.starts_with("invalid_") => Self::Request,
             _ => Self::Internal,
         }
     }
@@ -46,12 +41,14 @@ pub fn send(t: &dyn Transport, endpoint: &str, program: &str, built: Built) -> R
     let reply = t.post(endpoint, program, &raw).map_err(Failure::Unknown)?;
     let (head, data) =
         frame::decode_response(&reply).map_err(|e| Failure::Unknown(e.to_string()))?;
-    if head.get("ok") == Some(&Value::Bool(true)) {
-        return Ok((head.get("result").cloned().unwrap_or(Value::Null), data));
+    let plain = header.get("op").and_then(Value::as_str) == Some("get") || data.is_empty();
+    match head.get("ok") {
+        Some(Value::Bool(true)) if plain => Ok((head["result"].clone(), data)),
+        Some(Value::Bool(true)) => Err(Failure::Unknown("unexpected trailing bytes".into())),
+        _ if !data.is_empty() => Err(Failure::Unknown("error frame carries data".into())),
+        _ => {
+            let name = head.get("error").and_then(Value::as_str).unwrap_or("");
+            Err(Failure::Denied(GrantError::from_server(name), name.into()))
+        }
     }
-    if !data.is_empty() {
-        return Err(Failure::Unknown("error frame carries data".into()));
-    }
-    let name = head.get("error").and_then(Value::as_str).unwrap_or("");
-    Err(Failure::Denied(GrantError::from_server(name), name.into()))
 }

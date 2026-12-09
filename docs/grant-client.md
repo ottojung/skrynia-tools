@@ -38,6 +38,28 @@ repeating), 3 invalid input. Object `create`, `modify`, `delete`, `get`,
 `head` and `list`, plus `delegate`, `inspect`, `issue-token`,
 `revoke-token` and `revoke-grant`, are the whole surface.
 
+`install-web-admin --assets <web-admin-v3> --token <user-token>` (or
+`--token-file`) publishes only the grant administration bundle:
+
+| served key | local asset |
+| --- | --- |
+| `apps/admin/index.html` | `grant.html` |
+| `apps/admin/styles.css` | `styles.css` |
+| `apps/admin/binary_transport.js` | `binary_transport.js` |
+| `apps/admin/grant.js` | `grant.js` |
+| `apps/admin/grant_install.js` | `grant_install.js` |
+| `apps/admin/grant_admin.js` | `grant_admin.js` |
+
+Each file is written with ordinary `create`, or after a public `head`
+comparison with `modify` plus its `ifSha256` precondition. Acknowledged
+digests must equal the local SHA-256; an unknown outcome stops the run
+without a retry. The former native-admin and program-management assets
+are deliberately excluded from this bundle.
+
+Root bootstrap uses the same userland API: `issue-token --id <root id>
+--issuer <root issuer token>` mints the root user token. The local
+startup hook that creates the root is coordinator-owned.
+
 ## Web administration
 
 `grant.html` is an ordinary static page reusing `binary_transport.js`

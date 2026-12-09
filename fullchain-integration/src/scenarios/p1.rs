@@ -1,4 +1,4 @@
-//! Raw P1 calls through the real trusted edge to the real kernel/P0/P1.
+//! Raw P1 calls through the public-ID dispatcher to the real kernel/P0/P1.
 use webpush_sender::p1::{HttpP1, P1Transport, decode};
 
 #[derive(Debug)]

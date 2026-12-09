@@ -136,7 +136,9 @@ function fakeService(modes = {}) {
     throw Error('unexpected opcode ' + op);
   }
   const fetchImpl = async (_url, init) => {
-    const out = handle(Buffer.from(init.body));
+    const frame = Buffer.from(init.body);
+    assert.deepEqual(frame.subarray(0, 32), Buffer.alloc(32, 0x61));
+    const out = handle(frame.subarray(32));
     if (out && out.networkError) {
       throw Object.assign(Error('socket hang up'), {code: 'ECONNRESET'});
     }
@@ -153,6 +155,7 @@ function fakeService(modes = {}) {
 function capsFor(svc) {
   return createNativeCapabilities({
     endpoint: 'http://127.0.0.1:1/_skrynia/',
+    programId: '61'.repeat(32),
     readCap: app,
     adminCap: admin.toString('hex'),
   }, svc.fetchImpl);
@@ -230,13 +233,13 @@ for (const [name, mode, code] of [
   assert.deepEqual(svc.active, {hash: A, revision: 4, live: true});
 }
 
-// ---- C) gateway semantics: 401/403 definitive, 5xx after commit uncertain ----
+// ---- C) HTTP failures do not prove the mutation outcome ----
 {
   const svc = fakeService({11: 'nohttp403'});
   await assert.rejects(
     capsFor(svc).activateRelease(app, B, {expectedActive: A, expectedPointerVersion: 4}),
-    e => e && e.code === 'unauthorized', 'gateway 403 is a definitive denial');
-  check('gateway 403 stays unauthorized', true);
+    e => e && e.code === 'uncertain', 'HTTP 403 is not proof of a pre-effect rejection');
+  check('HTTP 403 without a native response is uncertain', true);
   assert.equal(svc.attempts[11], 1);
 }
 {

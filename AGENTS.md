@@ -6,7 +6,7 @@ Read README, docs/architecture.md, docs/security.md, and the relevant protocol s
 
 - All side effects go through **injected capabilities**: HTTP transport, secret storage, filesystem, clock, randomness and diagnostics as applicable. Protocol state machines must be testable with deterministic fake capabilities, without ambient I/O.
 - Distinguish Skrynia-enforced storage guarantees, cooperative protocol guarantees, and independently verified reader guarantees. Never claim server-side multi-object atomicity, private reads or enforcement of client-defined protocols.
-- Treat wire data and independently written clients as hostile. Keep root and issuer tokens out of public objects, client bundles, URLs, Git history, public files and logs.
+- Treat wire data and independently written clients as hostile. Keep actual private credentials out of public objects, client bundles, URLs, Git history, public files and logs. Do not impose secrecy on program IDs or treat them as authentication credentials.
 - Make invalid states difficult to represent. Use private constructors, Rust enums/newtypes, precise `Result` failures and boundary validation; avoid ambiguous Boolean switches, generic errors and unchecked casts. Define nominal-type invariants and explain exactly which constructors prove each property.
 - Differentiate conflict, quota rejection, unauthorized access, invalid data and unknown mutation outcomes. Never silently replay a write after an uncertain network response.
 - API docs and code comments explain living contracts, proof obligations and subtle failure modes. Never narrate obsolete code, prompts, workarounds or PR history in source comments.
@@ -33,6 +33,7 @@ Volodyslav convention for GitHub discussion posts: light metaphor or humor where
 
 Skrynia Tools exposes **no CLI executable, command parser, or
 command-line administration interface**. Native web administration
-(`web-admin-v3/`) is served as static assets on a separate trusted origin
-and uses opaque binary POST through an operator gateway. Do not
+(`web-admin-v3/`) is served as static assets and uses opaque binary POST.
+Program 0 follows the current program-dispatch intent; the fixed-guest token
+gate and mandatory specialized gateway are withdrawn. Do not
 reintroduce a CLI, a v2 `/store` facade, or HTTP-based deployment actions.

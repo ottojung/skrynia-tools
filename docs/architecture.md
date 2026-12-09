@@ -3,22 +3,25 @@
 Skrynia is a generic WASM execution kernel. Application protocols belong to
 ordinary user-supplied programs. Tools provides optional components:
 
-- **Program 0:** operator-selected root WASM, authenticating a private token
-  and forwarding opaque bytes. Generic callbacks delegate bounded authority;
-  application storage, code registry and push semantics are not root functions.
+- **Program 0:** operator-selected root WASM, reading a public routing ID,
+  loading executable bytes from disk or advisory shared RAM, and evaluating
+  the selected program with the opaque payload. It has no authentication,
+  application policy or transport awareness.
+- **Program management:** an ordinary program with independent management
+  authorization. It creates, replaces and deletes executable files according
+  to the common [repository protocol](program-repository-protocol.md).
+  Installed programs are trusted software; the protocol is cooperative.
 - **Ordinary native service:** capability-authorized data, immutable sealed code
-  versions, a revision-checked active pointer, and exact-key change hints.
-- **Trusted edge:** authenticates an app-scoped caller and forwards opaque
-  binary requests to the kernel with the private root token.
-- **Native clients:** Rust and browser WASM adapters for the ordinary service.
-  Optional higher-level data protocols have independent correctness assumptions.
-- **Web administration:** static HTML/JS on a separate trusted HTTPS origin;
-  native admin operations, local encrypted vault, version discovery and
-  atomic activation. No command-line administrative interface.
+  versions, revision-checked active pointers and exact-key change hints.
+- **Native clients:** Rust/browser adapters that prefix the public program ID
+  and send the ordinary service payload. Application capabilities remain
+  separate from routing names.
+- **Web administration:** static assets on a separate trusted origin;
+  ordinary service admin operations, local encrypted vault and version CAS.
 - **Publication provider:** separate HTTP syscall service with a private
   ticket mailbox, explicit publish/unpublish and a distinct nginx root.
-- **Web Push sender:** separate process with narrowly authorized hint access and
-  outbound delivery. Durable service state, not notifications, is authoritative.
+- **Web Push sender:** separate process with narrowly authorized hint access
+  and outbound delivery.
 
 The static host is separate from execution. A stable origin and release
 entrypoint preserve each application's navigation and service worker boundary.
@@ -31,10 +34,10 @@ Private disk bytes are never assumed to be nginx-servable. Publication is an
 explicit root-only operation. Only the selected root WASM may import `syscall.publish` and
 `syscall.unpublish`; the kernel rejects those imports in evaluated children.
 A dedicated generic root WASM, `skrynia-publication-root`, makes those imports
-directly. The ordinary Program 0 stays a token-checking proxy with no
+directly. The public Program 0 dispatcher has no
 publication policy, and the native service keeps application semantics.
 
-The publication root authenticates the same operator token, accepts a bounded
+The separate publication root authenticates its own publication credential, accepts a bounded
 framed request containing one relative path, validates only generic path
 grammar and private-root exclusion, writes the path to
 `user/publication-requests/<8 hex>` (the target namespace convention) on its private root-writable disk with a fresh

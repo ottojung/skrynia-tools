@@ -5,7 +5,7 @@ Boots a disposable K10 kernel with the target-ABI Program 0 and a single-import
 role guest. Two requests are forced to overlap with filesystem markers: the
 holder acquires the lease before the contender is sent, so only a genuinely
 shared lease can make the contender see contention. A third scenario traps
-while holding the lease and verifies request-exit recovery. Fake bearer,
+while holding the lease and verifies request-exit recovery. Public fixture program ID,
 bounded temp dirs, no production. The same script run with the pre-fix P0
 prints FAIL for both invariants.
 """
@@ -23,9 +23,9 @@ import tempfile
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from dumb_p0_http import Srv, check_sha, free_port, wait_port
+from http_support import RunningServer, check_sha, free_port, wait_port
 
-TOKEN = hashlib.sha256(b't10-shared-lease-dummy-bearer').digest()
+PROGRAM_ID = hashlib.sha256(b't10-shared-lease-fixture-id').digest()
 # Guest paths carry the kernel root token; host paths are under the user root.
 BASE = pathlib.Path('programs/appdata/t10lock')
 HELD = BASE / 'held.bin'
@@ -37,11 +37,10 @@ GO = BASE / 'go.bin'
 def boot(root: pathlib.Path, kernel: pathlib.Path, p0: pathlib.Path, guest: pathlib.Path):
     root.mkdir(parents=True, exist_ok=True)
     op, us = root / 'operator', root / 'user'
-    (op / 'security').mkdir(parents=True, exist_ok=True)
-    (op / 'programs').mkdir(parents=True, exist_ok=True)
+    op.mkdir(parents=True, exist_ok=True)
+    (us / 'p0-programs').mkdir(parents=True, exist_ok=True)
     (us / BASE).mkdir(parents=True, exist_ok=True)
-    (op / 'security' / 'program0.sha256').write_bytes(hashlib.sha256(TOKEN).digest())
-    (op / 'programs' / 'root.wasm').write_bytes(guest.read_bytes())
+    (us / 'p0-programs' / (PROGRAM_ID.hex() + '.wasm')).write_bytes(guest.read_bytes())
     port = free_port()
     env = {**os.environ, 'SKRYNIA_ROOT_WASM': str(p0),
            'SKRYNIA_OPERATOR_DIR': str(op), 'SKRYNIA_USER_DIR': str(us),
@@ -50,12 +49,18 @@ def boot(root: pathlib.Path, kernel: pathlib.Path, p0: pathlib.Path, guest: path
     log = open(log_path, 'wb')
     proc = subprocess.Popen([str(kernel)], env=env, stdout=log, stderr=subprocess.STDOUT)
     wait_port(port, proc, log_path)
-    return Srv(root, port, TOKEN, proc, log), us
+    return RunningServer(port, proc, log), us
 
 
-def post(srv: Srv, role: bytes):
-    _d, status, raw = srv.send(role, timeout=90)
-    return status.startswith('HTTP/1.1 200'), raw
+def post(srv: RunningServer, role: bytes):
+    import http.client
+    conn = http.client.HTTPConnection('127.0.0.1', srv.port, timeout=90)
+    try:
+        conn.request('POST', '/', PROGRAM_ID + role)
+        response = conn.getresponse()
+        return response.status == 200, response.read()
+    finally:
+        conn.close()
 
 
 def wait_file(path: pathlib.Path, timeout: float = 30.0) -> bool:
@@ -99,13 +104,14 @@ def main() -> int:
                         # the lease until RESULT appears, so exclusion is
                         # deterministic and not a reflection of CPU speed.
                         (us / GO).write_bytes(b'1')
-                        if wait_file(us / RESULT):
-                            observed = (us / RESULT).read_bytes()
-                        else:
-                            observed = b'NO_RESULT'
+                        # Creation is visible before the guest writes/syncs the
+                        # verdict. Wait for its completed request before reading
+                        # the authoritative file; the CAS preceded file creation.
+                        c_ok, c_raw = contender.result(timeout=120)
+                        observed = (us / RESULT).read_bytes() if (us / RESULT).is_file() else b'NO_RESULT'
                     else:
                         observed = b'NO_CONTENDER_READY'
-                    c_ok, c_raw = contender.result(timeout=120)
+                        c_ok, c_raw = contender.result(timeout=120)
                 else:
                     observed = b'NO_HOLDER_MARKER'
                     c_ok, c_raw = False, b'skipped'

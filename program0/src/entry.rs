@@ -1,5 +1,5 @@
-//! Authenticate, reserve a CAS owner tag, and evaluate one private code buffer.
-use super::{abi, alloc, auth, code, invoke};
+//! Invoke one program by opaque 32-byte ID: read ID, load bytes, evaluate.
+use super::{abi, alloc, invoke, repository};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn skrynia_main(input_fd: i32, output_fd: i32) -> i32 {
@@ -12,28 +12,32 @@ pub extern "C" fn skrynia_main(input_fd: i32, output_fd: i32) -> i32 {
 }
 
 fn serve(input_fd: i32, output_fd: i32) -> Result<(), i32> {
-    auth::require(input_fd)?;
-    let wasm = code::load()?;
+    let id = repository::read_id(input_fd)?;
     let ram = unsafe { abi::open_ram() };
     if ram < 0 {
         return Err(ram);
     }
     let result = (|| {
-        alloc::ensure(ram)?;
+        repository::ensure(ram)?;
         let slot = alloc::acquire(ram)?;
-        invoke::enter(input_fd, output_fd, ram, slot, input_fd, output_fd);
-        let rc = unsafe {
-            abi::eval(
-                wasm.as_ptr() as u64,
-                wasm.len() as u64,
-                invoke::index(),
-                input_fd,
-                output_fd,
-            )
-        };
-        invoke::leave();
+        // The shared lease is released inside load() before any eval.
+        let outcome = repository::load(ram, slot, &id).map(|wasm| {
+            invoke::enter(input_fd, output_fd, ram, slot, input_fd, output_fd);
+            let rc = unsafe {
+                abi::eval(
+                    wasm.as_ptr() as u64,
+                    wasm.len() as u64,
+                    invoke::index(),
+                    input_fd,
+                    output_fd,
+                )
+            };
+            invoke::leave();
+            rc
+        });
         alloc::reclaim(ram, slot);
         alloc::release(ram, slot);
+        let rc = outcome?;
         if rc == 0 {
             Ok(())
         } else {

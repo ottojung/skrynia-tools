@@ -149,6 +149,7 @@ function requireInput() {
     origin: env('SKRYNIA_ORIGIN_URL'),
     app: env('SKRYNIA_ADMIN_APP') || 'admin-v3',
     endpoint: env('SKRYNIA_NATIVE_ENDPOINT') || '/_skrynia/',
+    programId: env('SKRYNIA_NATIVE_PROGRAM_ID'),
     readCapFile: env('SKRYNIA_NATIVE_READ_CAP_FILE'),
     adminCapFile: env('SKRYNIA_NATIVE_ADMIN_CAP_FILE'),
     adminCapsFile: env('SKRYNIA_NATIVE_ADMIN_CAPS_FILE'),
@@ -173,6 +174,7 @@ function requireInput() {
 }
 
 async function scopedSession(cfg) {
+  if (!HEX64.test(cfg.programId || '')) throw Error('native program ID must be 32 lowercase hex bytes');
   const readCap = await readScopedCap(cfg.readCapFile, 'native read capability');
   const adminCap = await readScopedCap(cfg.adminCapFile, 'native admin capability');
   let adminCaps = {};
@@ -196,7 +198,7 @@ async function scopedSession(cfg) {
       if (!APP_RE.test(app) || !HEX64.test(cap)) throw Error('invalid scoped admin capability');
     }
   }
-  const session = {schema: 1, native: {endpoint: cfg.endpointUrl, readCap, adminCap, adminCaps}};
+  const session = {schema: 1, native: {endpoint: cfg.endpointUrl, programId: cfg.programId, readCap, adminCap, adminCaps}};
   if (FORBIDDEN.test(JSON.stringify(session.native))) throw Error('vault would contain non-scoped authority');
   return session;
 }
@@ -206,7 +208,7 @@ async function runHelper(bin, payload) {
   const cp = spawnSync(bin, [], {input: JSON.stringify(payload), encoding: 'utf8',
     timeout: 300000, stdio: ['pipe', 'pipe', 'pipe']});
   if (cp.error || cp.status !== 0) {
-    // Never forward helper stderr: it may contain operator token material.
+    // Never forward helper stderr: it may contain private publication credential material.
     throw Error(`publication helper ${bin} failed (exit ${cp.status ?? 'signal'}; stderr withheld)`);
   }
   let parsed;
@@ -319,7 +321,9 @@ export async function install(cfg = requireInput()) {
     let rollback = 'unpublish completed';
     try {
       const undone = await runHelper(cfg.publishHelper, {...payload, action: 'unpublish'});
-      if (undone.action !== 'unpublish') throw Error('unpublish helper result malformed');
+      if (undone.action !== 'unpublish' || undone.release !== release) {
+        throw Error('unpublish helper result malformed');
+      }
     } catch {
       rollback = 'UNPUBLISH FAILED: public state uncertain; operator must reconcile';
     }

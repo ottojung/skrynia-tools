@@ -5,7 +5,7 @@ const PUBLIC: &[u8] = b"apps/hello/releases/r1/index.html";
 #[test]
 fn public_path_grammar_and_private_roots() {
     assert!(path::valid(PUBLIC));
-    let bad: [&[u8]; 15] = [
+    let bad: [&[u8]; 18] = [
         b"",
         b"/apps/a",
         b"apps/a/../b",
@@ -16,6 +16,9 @@ fn public_path_grammar_and_private_roots() {
         b"apps/a\\b",
         b"security/program0.sha256",
         b"programs/root.wasm",
+        b"security/publication-root.sha256",
+        b"p0-programs/example.wasm",
+        b"user/p0-programs/example.wasm",
         b"user/publication-requests/00000001",
         b"user/security/program0.sha256",
         b"user/programs/operator.cap",

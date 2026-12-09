@@ -16,7 +16,6 @@ for (const [p, s] of [
   ['SKRYNIA_P0_WASM', 'SKRYNIA_P0_SHA256'],
   ['SKRYNIA_P1_WASM', 'SKRYNIA_P1_SHA256'],
   ['SKRYNIA_ECHO_GUEST', 'SKRYNIA_ECHO_SHA256'],
-  ['SKRYNIA_EDGE_GATEWAY_BIN', 'SKRYNIA_EDGE_GATEWAY_SHA256'],
 ]) {
   process.env[p] ??= '/dev/null';
   process.env[s] ??= DUMMY;
@@ -44,7 +43,7 @@ async function main() {
     `${ports.length} ports, ${new Set(ports).size} unique`);
 
   // 2) startStaticHost(port 0) binds an OS-assigned port and reports it.
-  const h1 = await startStaticHost({ port: 0, edgePort: 1, edgeCap: 'cap' });
+  const h1 = await startStaticHost({ port: 0, kernelPort: 1 });
   try {
     rec('startStaticHost port 0 returns actual port', Number.isInteger(h1.port) && h1.port > 0,
       String(h1.port));
@@ -56,8 +55,8 @@ async function main() {
   }
 
   // 3) Two static hosts on port 0 get different ports.
-  const a = await startStaticHost({ port: 0, edgePort: 1, edgeCap: 'cap-a' });
-  const b = await startStaticHost({ port: 0, edgePort: 1, edgeCap: 'cap-b' });
+  const a = await startStaticHost({ port: 0, kernelPort: 1 });
+  const b = await startStaticHost({ port: 0, kernelPort: 1 });
   try {
     rec('two port-0 static hosts get different ports', a.port !== b.port, `${a.port} vs ${b.port}`);
   } finally {
@@ -65,19 +64,19 @@ async function main() {
     await close(b.server);
   }
 
-  // 4) Critical ordering: bind static first, reserve edge port while static is
-  // bound, then bind a tiny fake upstream on that edge port and configure the
-  // deferred edge destination. This proves the OS did not assign the static
-  // port to the edge reservation and that requests route to the configured edge.
-  const staticHost = await startStaticHost({ port: 0, edgeCap: 'cap-order' });
-  let fakeEdge = null;
+  // 4) Critical ordering: bind static first, reserve kernel port while static is
+  // bound, then bind a tiny fake upstream on that kernel port and configure the
+  // deferred kernel destination. This proves the OS did not assign the static
+  // port to the kernel reservation and that requests route to the configured edge.
+  const staticHost = await startStaticHost({ port: 0 });
+  let fakeKernel = null;
   try {
-    const edgePort = await freePort();
-    rec('edge reservation differs from already-bound static port',
-      edgePort !== staticHost.port, `static=${staticHost.port} edge=${edgePort}`);
+    const kernelPort = await freePort();
+    rec('kernel reservation differs from already-bound static port',
+      kernelPort !== staticHost.port, `static=${staticHost.port} edge=${kernelPort}`);
 
     const upstreamHits = [];
-    fakeEdge = http.createServer((req, res) => {
+    fakeKernel = http.createServer((req, res) => {
       const chunks = [];
       req.on('data', c => chunks.push(c));
       req.on('end', () => {
@@ -93,10 +92,10 @@ async function main() {
         res.end(Buffer.from([7, 8, 9]));
       });
     });
-    await new Promise((ok, no) => { fakeEdge.on('error', no); fakeEdge.listen(edgePort, '127.0.0.1', ok); });
-    rec('fake edge binds reserved port', fakeEdge.address().port === edgePort, String(fakeEdge.address().port));
+    await new Promise((ok, no) => { fakeKernel.on('error', no); fakeKernel.listen(kernelPort, '127.0.0.1', ok); });
+    rec('fake kernel binds reserved port', fakeKernel.address().port === kernelPort, String(fakeKernel.address().port));
 
-    staticHost.setEdgePort(edgePort);
+    staticHost.setKernelPort(kernelPort);
     const body = Buffer.from([1, 2, 3, 4]);
     const proxied = await new Promise((resolve, reject) => {
       const req = http.request({
@@ -110,24 +109,24 @@ async function main() {
       req.on('error', reject);
       req.end(body);
     });
-    rec('proxy forwards to configured deferred edge port', proxied.status === 200 && proxied.body.equals(Buffer.from([7, 8, 9])),
+    rec('proxy forwards to configured deferred kernel port', proxied.status === 200 && proxied.body.equals(Buffer.from([7, 8, 9])),
       `status=${proxied.status} body=${proxied.body.toString('hex')}`);
-    rec('proxy forwards method/path/headers/body to edge',
+    rec('proxy forwards method/path/headers/body to kernel',
       upstreamHits.length === 1
         && upstreamHits[0].method === 'POST'
-        && upstreamHits[0].path === '/_skrynia/'
-        && upstreamHits[0].host === staticHost.host
-        && upstreamHits[0].origin === staticHost.origin
-        && upstreamHits[0].edgeCap === 'cap-order'
+        && upstreamHits[0].path === '/'
+        && upstreamHits[0].host === `127.0.0.1:${kernelPort}`
+        && upstreamHits[0].origin === undefined
+        && upstreamHits[0].edgeCap === undefined
         && upstreamHits[0].body.equals(body),
       JSON.stringify(upstreamHits[0] && { ...upstreamHits[0], body: upstreamHits[0].body.toString('hex') }));
   } finally {
-    await close(fakeEdge);
+    await close(fakeKernel);
     await close(staticHost.server);
   }
 
-  // 5) Deferred edgePort: before setEdgePort, proxy returns 502 (no wrong route).
-  const deferred = await startStaticHost({ port: 0, edgeCap: 'cap-deferred' });
+  // 5) Deferred kernelPort: before setKernelPort, proxy returns 502 (no wrong route).
+  const deferred = await startStaticHost({ port: 0 });
   try {
     const status = await new Promise((resolve, reject) => {
       const req = http.request({
@@ -137,7 +136,7 @@ async function main() {
       req.on('error', reject);
       req.end(Buffer.from([0]));
     });
-    rec('proxy fails closed before edge port is configured', status === 502, String(status));
+    rec('proxy fails closed before kernel port is configured', status === 502, String(status));
   } finally {
     await close(deferred.server);
   }

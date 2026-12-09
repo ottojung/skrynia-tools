@@ -30,7 +30,7 @@ class Edge(http.server.BaseHTTPRequestHandler):
         with State.lock:
             State.calls += 1
             n = State.calls
-        if self.path != '/_skrynia/' or body[:2] != bytes([1,20]) or length > 4096:
+        if self.path != '/' or body[:34] != bytes.fromhex('23'*32) + bytes([1,20]) or length > 4096:
             State.unexpected = True
             self.send_error(400)
             return
@@ -45,8 +45,7 @@ class Edge(http.server.BaseHTTPRequestHandler):
 
 def config(port, ledger):
     return {
-        'edge': {'ip':'127.0.0.1','port':port,'host':'fixture.example.invalid',
-                 'origin':'https://fixture.example.invalid','capability':'fixture-sender-edge-only-12345',
+        'endpoint': {'ip':'127.0.0.1','port':port,'program_id':'23'*32,
                  'timeout_ms':1000,'max_request_bytes':4096,'max_response_bytes':4096},
         'sender_cap':'11'*32,'ns':'22'*32,'key':'wake-fixture','max_payload':4096,
         'max_attempts':2,'base_backoff_ms':10,'max_backoff_ms':1000,'ttl_secs':60,
@@ -70,7 +69,7 @@ def wait_calls(p, target, log):
 
 def no_leak(log):
     text = log.read_text()
-    for secret in ['fixture-sender-edge-only-12345', '11'*32, '44'*32]:
+    for secret in ['11'*32, '44'*32]:
         assert secret not in text, 'secret leaked into output'
 
 def main():

@@ -9,8 +9,8 @@ mod poll;
 mod run;
 
 pub(super) use super::{
-    Clock, Config, Edge, Error, FileLedgerStore, HttpP1, HttpsTransport, IoFailure, P1Transport,
-    Parts, Pump, Resolver, Result, Rng, VapidKey,
+    Clock, Config, Error, FileLedgerStore, HttpP1, HttpsTransport, IoFailure, P1Transport, Parts,
+    ProgramEndpoint, Pump, Resolver, Result, Rng, VapidKey,
 };
 pub use cfg::RuntimeConfig;
 pub use lock::Lock;

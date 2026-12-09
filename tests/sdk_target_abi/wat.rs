@@ -1,9 +1,7 @@
 use skrynia_tools::sdk::{FFI_MODULE, MODULE};
 
-const P0_CHILD: &str =
-    include_str!("../../v3-trusted-edge-gateway/tests/support/kernel/fixtures/p0_child_echo.wat");
-const P2_ECHO: &str =
-    include_str!("../../v3-trusted-edge-gateway/tests/support/kernel/fixtures/p2_echo.wat");
+const P0_CHILD: &str = include_str!("fixtures/p0_child_echo.wat");
+const P2_ECHO: &str = include_str!("fixtures/p2_echo.wat");
 
 #[test]
 fn hand_authored_child_wat_keeps_only_userland_invoke() {

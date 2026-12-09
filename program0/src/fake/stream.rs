@@ -4,9 +4,14 @@ use super::{Kind, S};
 pub unsafe fn seek(fd: i32, shift: i64) -> i64 {
     S.with(|s| {
         let mut b = s.borrow_mut();
+        if shift != 0
+            && let Some(rc) = b.seek_result.take()
+        {
+            return rc;
+        }
         let k = b.get(fd).cloned();
         let (pos, len) = match k {
-            Some(Kind::Ram) => (b.rpos, b.ram.len()),
+            Some(Kind::Ram) => (b.fpos[fd as usize], b.ram.len()),
             Some(Kind::Input) => (b.inp, b.input.len()),
             Some(Kind::Disk(i)) => (b.fpos[fd as usize], b.files[i].1.len()),
             _ => return -2,
@@ -23,7 +28,7 @@ pub unsafe fn seek(fd: i32, shift: i64) -> i64 {
             _ => next,
         };
         match k {
-            Some(Kind::Ram) => b.rpos = next,
+            Some(Kind::Ram) => b.fpos[fd as usize] = next,
             Some(Kind::Input) => b.inp = next,
             Some(Kind::Disk(_)) => b.fpos[fd as usize] = next,
             _ => {}

@@ -1,0 +1,149 @@
+name: Public program ID admin acceptance
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  SKRYNIA_KERNEL_HEAD: 2afa7c6a3a450fd8ed510de2ca85e1b5a2b0eb2b
+jobs:
+  direct-admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: ottojung/Skrynia
+          ref: ${{ env.SKRYNIA_KERNEL_HEAD }}
+          path: upstream-skrynia
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.93.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            upstream-skrynia -> target
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Port allocation and byte-transparent HTTP forwarding regression
+        run: node tests/web-admin-v3/real_native_e2e/fixtures/port_allocation_regression.mjs
+      - name: Build pinned generic kernel
+        working-directory: upstream-skrynia
+        run: cargo build --locked --release -p libskrynia --bin skrynia-server
+      - name: Build dispatcher and ordinary guests
+        env:
+          RUSTFLAGS: "-C link-arg=--export-table -C opt-level=z -C strip=symbols"
+        run: |
+          cargo build --locked --release --target wasm32-unknown-unknown -p skrynia-program0
+          cargo build --locked --release --target wasm32-unknown-unknown -p skrynia-native-service --features cb-guest
+          rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols tests/web-admin-v3/real_native_e2e/fixtures/p2_echo.rs -o "$RUNNER_TEMP/echo.wasm"
+      - name: Verify and record artifact identity
+        run: |
+          set -eu
+          test "$(git -C upstream-skrynia rev-parse HEAD)" = "$SKRYNIA_KERNEL_HEAD"
+          KERNEL="$PWD/upstream-skrynia/target/release/skrynia-server"
+          P0="$PWD/target/wasm32-unknown-unknown/release/skrynia_program0.wasm"
+          P1="$PWD/target/wasm32-unknown-unknown/release/skrynia_native_service.wasm"
+          ECHO="$RUNNER_TEMP/echo.wasm"
+          python3 tests/v3_proxy/check_kernel_abi.py --kernel-source upstream-skrynia --kernel-bin "$KERNEL"
+          python3 native-service/integration/verify_target_wasm.py "$P1"
+          {
+            echo "tools_head=$(git rev-parse HEAD)"
+            echo "kernel_head=$SKRYNIA_KERNEL_HEAD"
+            sha256sum "$KERNEL" "$P0" "$P1" "$ECHO"
+          } | tee "$RUNNER_TEMP/direct-admin-pins.txt"
+          {
+            echo "SKRYNIA_KERNEL_BIN=$KERNEL"
+            echo "SKRYNIA_KERNEL_SHA256=$(sha256sum "$KERNEL" | cut -d' ' -f1)"
+            echo "SKRYNIA_P0_WASM=$P0"
+            echo "SKRYNIA_P0_SHA256=$(sha256sum "$P0" | cut -d' ' -f1)"
+            echo "SKRYNIA_P1_WASM=$P1"
+            echo "SKRYNIA_P1_SHA256=$(sha256sum "$P1" | cut -d' ' -f1)"
+            echo "SKRYNIA_ECHO_GUEST=$ECHO"
+            echo "SKRYNIA_ECHO_SHA256=$(sha256sum "$ECHO" | cut -d' ' -f1)"
+          } >> "$GITHUB_ENV"
+      - name: Real HTTP, admin opcodes and shipped adapter
+        run: |
+          set -eu
+          for fixture in run p1_admin_ops p1_admin_adapter; do
+            E2E_EVIDENCE_OUT="$RUNNER_TEMP/direct-$fixture.json" node "tests/web-admin-v3/real_native_e2e/$fixture.mjs"
+          done
+      - name: Genuine ENOSPC and restart with public ID
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 tests/v3_proxy/enospc_recovery.py --self-test
+          VOL="$RUNNER_TEMP/direct-enospc-volume"
+          LOGS="$RUNNER_TEMP/direct-enospc-logs"
+          MANIFEST="$RUNNER_TEMP/direct-enospc-manifest.txt"
+          mkdir -p "$VOL" "$LOGS"
+          cleanup() {
+            sudo umount "$VOL" 2>/dev/null || true
+            rmdir "$VOL" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          sudo mount -t tmpfs -o size=8m,nosuid,nodev,noexec tmpfs "$VOL"
+          {
+            echo "kernel=$SKRYNIA_KERNEL_HEAD"
+            echo "kernel_head=$SKRYNIA_KERNEL_HEAD"
+            echo "tools_head=$(git rev-parse HEAD)"
+            echo "sha256_kernel=$SKRYNIA_KERNEL_SHA256"
+            echo "sha256_p0=$SKRYNIA_P0_SHA256"
+            echo "sha256_p1=$SKRYNIA_P1_SHA256"
+            echo "sha256_p2=$SKRYNIA_ECHO_SHA256"
+          } > "$MANIFEST"
+          python3 tests/v3_proxy/enospc_recovery.py \
+            --kernel "$SKRYNIA_KERNEL_BIN" --p0 "$SKRYNIA_P0_WASM" \
+            --p1 "$SKRYNIA_P1_WASM" --guest "$SKRYNIA_ECHO_GUEST" \
+            --volume "$VOL" --log-dir "$LOGS" --manifest "$MANIFEST" \
+            --kernel-head "$SKRYNIA_KERNEL_HEAD" --tools-head "$(git rev-parse HEAD)"
+      - name: Real exact-key WebPush chain without trusted gateway
+        shell: bash
+        run: |
+          set -euxo pipefail
+          FC_ARTIFACTS="$RUNNER_TEMP/direct-fullchain"
+          export FC_ARTIFACTS
+          mkdir "$FC_ARTIFACTS"
+          install -m 700 "$SKRYNIA_KERNEL_BIN" "$FC_ARTIFACTS/kernel"
+          cp "$SKRYNIA_P0_WASM" "$FC_ARTIFACTS/root.wasm"
+          cp "$SKRYNIA_P1_WASM" "$FC_ARTIFACTS/service.wasm"
+          cp "$SKRYNIA_ECHO_GUEST" "$FC_ARTIFACTS/echo.wasm"
+          printf '%s  %s\n' "$SKRYNIA_KERNEL_SHA256" kernel "$SKRYNIA_P0_SHA256" root.wasm "$SKRYNIA_P1_SHA256" service.wasm "$SKRYNIA_ECHO_SHA256" echo.wasm > "$FC_ARTIFACTS/SHA256SUMS"
+          (cd "$FC_ARTIFACTS"; sha256sum -c SHA256SUMS)
+          cargo test --manifest-path fullchain-integration/Cargo.toml --locked
+          cargo run --manifest-path fullchain-integration/Cargo.toml --locked 2>&1 | tee "$RUNNER_TEMP/direct-fullchain.log"
+          grep -qx FULLCHAIN_OK "$RUNNER_TEMP/direct-fullchain.log"
+      - name: Install Chromium
+        run: |
+          npm ci --prefix tests/browser
+          tests/browser/node_modules/.bin/playwright install --with-deps chromium
+          echo "CHROME_BIN=$(node -e 'const {chromium}=require("./tests/browser/node_modules/playwright"); console.log(chromium.executablePath())')" >> "$GITHUB_ENV"
+      - name: Real Chromium admin and lost-response restart recovery
+        run: |
+          set -eu
+          E2E_EVIDENCE_OUT="$RUNNER_TEMP/direct-chromium.json" node tests/web-admin-v3/real_native_e2e/chromium.mjs
+          E2E_EVIDENCE_OUT="$RUNNER_TEMP/direct-restart.json" node tests/web-admin-v3/real_native_e2e/fixtures/restart_reconcile.mjs
+      - name: Real Chromium 1000-version pagination
+        run: E2E_EVIDENCE_OUT="$RUNNER_TEMP/direct-pagination.json" node tests/web-admin-v3/real_native_e2e/fixtures/chromium_pagination_1000.mjs
+      - name: 1000-version durability and uncertain reply
+        run: |
+          export SKRYNIA_KERNEL_OVERRIDE="$SKRYNIA_KERNEL_BIN" SKRYNIA_KERNEL_SHA256_OVERRIDE="$SKRYNIA_KERNEL_SHA256"
+          export SKRYNIA_P0_OVERRIDE="$SKRYNIA_P0_WASM" SKRYNIA_P0_SHA256_OVERRIDE="$SKRYNIA_P0_SHA256"
+          export SKRYNIA_P1_OVERRIDE="$SKRYNIA_P1_WASM" SKRYNIA_P1_SHA256_OVERRIDE="$SKRYNIA_P1_SHA256"
+          export SKRYNIA_ECHO_OVERRIDE="$SKRYNIA_ECHO_GUEST" SKRYNIA_ECHO_SHA256_OVERRIDE="$SKRYNIA_ECHO_SHA256"
+          E2E_EVIDENCE_OUT="$RUNNER_TEMP/direct-scale.json" node tests/web-admin-v3/p1_admin_scale_1000.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-id-admin-evidence
+          path: |
+            ${{ runner.temp }}/direct-admin-pins.txt
+            ${{ runner.temp }}/direct-*.json
+            ${{ runner.temp }}/direct-enospc-logs/kernel.log
+            ${{ runner.temp }}/direct-enospc-manifest.txt
+            ${{ runner.temp }}/direct-fullchain.log
+          if-no-files-found: warn

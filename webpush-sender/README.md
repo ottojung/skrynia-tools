@@ -1,8 +1,7 @@
 # Standalone least-privilege outbound WebPush sender
 
-Scope: **sender only**. Kernel, Program 0, P1, apps, CI/main, real secrets,
-production DNS/TLS and Ivanka are untouched. No v2 routes or legacy push
-endpoints are introduced.
+The independently operated sender consumes ordinary-service hints through
+the public program-ID dispatcher. It has no Program 0 or kernel authority.
 
 ## Contract
 
@@ -51,8 +50,10 @@ and fatal errors are logged as redacted static class labels only.
 
 Required JSON fields:
 
-- `edge`: `{ ip, port, host, origin, capability, timeout_ms, max_request_bytes, max_response_bytes }`
-  for the scoped P1 HTTP edge. `edge` is validated by `Edge::validate()`.
+- `endpoint`: `{ ip, port, program_id, timeout_ms, max_request_bytes, max_response_bytes }`
+  for the loopback kernel and public 32-byte program ID (hex). The request
+  body is the ID followed by the ordinary service frame. The request bound
+  includes the 32-byte prefix. No gateway credentials are required.
 - Pump/config: `sender_cap`, `ns`, `key`, `max_payload`, `max_attempts`,
   `base_backoff_ms`, `max_backoff_ms`, `ttl_secs`, `topic`, `vapid_sub`,
   `ledger_epoch` (validated by `Config::validate()`).
@@ -63,11 +64,25 @@ Required JSON fields:
 Hex fields are hex-encoded bytes (`sender_cap`/`ns`/`vapid_private_key`: 32
 bytes, `topic`: 16 bytes). Do not commit or log real operational config.
 
+### Migration from the retired gateway configuration
+
+Stop the old sender before changing its configuration. Keep its private
+ledger directory and scope binding; do not reset the ledger merely because
+the transport changed. Replace the old gateway endpoint fields with the
+reviewed loopback kernel IP/port and the public ID of the ordinary service.
+The old gateway capability is obsolete; it is not the program ID, sender
+capability or management credential. Preserve the exact namespace/key,
+sender grant, VAPID key and ledger epoch if the destination ordinary-service
+state was migrated with those bindings intact. If they changed, reconcile
+the scope and pending hints before starting the new sender. Verify a
+disposable run and retain the previous configuration privately for rollback.
+No real config belongs in this repository.
+
 ### Failure disposition
 
-Permanent credential rejection (401/403 from the P1 edge or a push service)
-is a redacted `Error::Auth("edge"|"push")` and stops the process; it is never
-retried or masked as a transient edge I/O error. Other permanent statuses and
+Permanent credential rejection (401/403 from the P1 HTTP endpoint or a push service)
+is a redacted authentication error and stops the process; it is never
+retried or masked as a transient transport I/O error. Other permanent statuses and
 fatal config/wire/quota/uncertain-ledger classes also stop the process. P1(11)
 Busy and 404/410 Gone are nonfatal: Busy gets bounded backoff, and Gone is
 terminal for that one subscription only, without pruning endpoints or
@@ -120,9 +135,9 @@ podman run --rm --network=none --read-only \
 ```
 
 Fill the example config with disposable/synthetic values and a locally
-controlled P1 edge; never use real production secrets or public push endpoints.
+controlled P1 endpoint; never use real production secrets or public push endpoints.
 `ledger_dir` inside the container must be `/home/sender/ledgers`. For an
-actual-process qualification with a synthetic loopback P1 edge and exact exit
+actual-process qualification with a synthetic loopback P1 endpoint and exact exit
 codes, use `ci/sender_process_review.py` against a freshly built
 `target/release/webpush-sender` binary (the same script runs as a dedicated CI
 job). It makes no external requests and records the binary SHA256.
@@ -139,7 +154,4 @@ structural lint self-tests. `cargo fmt --all -- --check` and strict clippy
 `LD_LIBRARY_PATH` to include a directory providing `libgcc_s.so.1` (for example
 `/usr/lib/x86_64-linux-gnu`) for the cargo invocation only.
 
-Nothing is deployed, merged or published. No real operational configuration is
-used by tests.
-
-Host: marceline-dev. Issue: `NHARAlNNTdqYZJHJaqdD8I-splash`.
+Tests do not deploy or use real operational configuration.

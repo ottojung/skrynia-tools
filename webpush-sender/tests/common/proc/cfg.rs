@@ -7,7 +7,7 @@ use webpush_sender::push::proc::RuntimeConfig;
 fn body(dir: &Path) -> PathBuf {
     let p = dir.join("cfg.json");
     let text = format!(
-        r#"{{"edge":{{"ip":"127.0.0.1","port":8443,"host":"h","origin":"o","capability":"capability-012345","timeout_ms":5000,"max_request_bytes":4096,"max_response_bytes":4096}},"sender_cap":"{c}","ns":"{c}","key":"notice/arrive","max_payload":4096,"max_attempts":3,"base_backoff_ms":10,"max_backoff_ms":100,"ttl_secs":60,"topic":"{t}","vapid_sub":"mailto:ops@example.invalid","ledger_epoch":0,"vapid_private_key":"{c}","ledger_dir":"{d}","poll_ms":1000}}"#,
+        r#"{{"endpoint":{{"ip":"127.0.0.1","port":8443,"program_id":"{c}","timeout_ms":5000,"max_request_bytes":4096,"max_response_bytes":4096}},"sender_cap":"{c}","ns":"{c}","key":"notice/arrive","max_payload":4096,"max_attempts":3,"base_backoff_ms":10,"max_backoff_ms":100,"ttl_secs":60,"topic":"{t}","vapid_sub":"mailto:ops@example.invalid","ledger_epoch":0,"vapid_private_key":"{c}","ledger_dir":"{d}","poll_ms":1000}}"#,
         c = "11".repeat(32),
         t = "22".repeat(16),
         d = dir.join("ledgers").display()

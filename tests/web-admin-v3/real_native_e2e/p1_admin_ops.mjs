@@ -4,12 +4,12 @@
 // This test does NOT simulate releases with AppPut/AppGet. It sends the dedicated
 // native service opcodes STAGE(9)/SEAL(10)/ACTIVATE(11)/GET_ACTIVE(12)/
 // LIST_VERSIONS(13) as opaque bytes through the shipped web-admin binary POST
-// adapter -> pinned trusted edge gateway -> pinned kernel -> pinned dumb P0 ->
+// adapter -> pinned kernel -> pinned dumb P0 ->
 // pinned ordinary WASM service. The adapter defines no opcodes and P0 decodes
 // none; the semantics are enforced by the compiled P1.
 //
-// Disposable: fresh random bearer/admin/operator capabilities and stage bytes per
-// run, private temp dirs, 0600 token file, nothing secret logged or written to
+// Disposable: fresh public ID and admin/operator capabilities and stage bytes per
+// run, private temp dirs, nothing secret logged or written to
 // EVIDENCE. No CLI, no Cargo/Podman/WASM build, no network beyond 127.0.0.1,
 // no production/TLS/DNS/real data.
 
@@ -22,32 +22,17 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import {
-  PINS, P0_FRAME_PIN, putId, putBlob, decodeResponse, rawKernelBody, framed,
-  startKernel, startGateway, gatewayFetch, rawGatewayPost, freePort, stopProc,
+  PINS, P0_FRAME_PROTOCOL, putId, putBlob, decodeResponse, rawKernelBody, badRoutingFrames,
+  startKernel, directEndpoint, freePort, stopProc,
   sha256hex, sha256buf, hashFile, exists,
 } from './run.mjs';
 
 const ADAPTER = new URL('../../../web-admin-v3/binary_transport.js', import.meta.url).href;
-const { createBinaryPostTransport } = await import(ADAPTER);
+const { createProgramPostTransport } = await import(ADAPTER);
 
 const OP = { STAGE: 9, SEAL: 10, ACTIVATE: 11, GET_ACTIVE: 12, LIST_VERSIONS: 13 };
 const ERR = { BADREQ: 1, IO: 7, NOTFOUND: 8, UNAUTH: 9, CONFLICT: 10 };
 
-// Exact-byte allowlist for the ordinary P1 service role. The PR58 default is the
-// old aa6333a pin; the PR55 acceptance pin is also admitted. Any other byte
-// substitution fails the SHA-256 gate below. CI exact-head runs may supply
-// SKRYNIA_P1_SHA256 for the freshly built service artifact.
-const P1_PINS = {
-  d3686527bbf290704bf967b2e97f37dda8ff487b7d9f58db28d2a806712f4dd2:
-    'old aa6333a cb-guest export-table P1 (PR58 run.mjs default)',
-  '83a65a2f655ec466f94e57daf25163de60ecf8793bfc6e1be2e0608075b1d80a':
-    'PR55 ordinary P1 acceptance pin (source aa6ffd56 lineage)',
-  ...(process.env.SKRYNIA_P1_SHA256
-    ? {[process.env.SKRYNIA_P1_SHA256.toLowerCase()]: `exact-head P1 override ${process.env.SKRYNIA_P1_SHA256.toLowerCase().slice(0, 12)}`}
-    : {}),
-};
-
-// ---- dedicated admin request encoders (mirror native-service wire ABI) ----
 const stageOp = (admin, code) =>
   Buffer.concat([Buffer.from([1, OP.STAGE]), putId(admin), putBlob(code)]);
 const sealOp = (admin, hash) =>
@@ -91,21 +76,19 @@ export async function main() {
   let allOk = false;
   const tmp = await mkdtemp(join(tmpdir(), 'p1-admin-ops-e2e-'));
   const procs = [];
-  let token, tokenHex, verifierHex, edgeCap;
+
   try {
     // Pins are verified from bytes actually consumed, not from path names.
     for (const [name, a] of Object.entries(PINS)) {
       const got = (await exists(a.path)) ? await hashFile(a.path) : 'MISSING';
-      const expected = name === 'service' && P1_PINS[got] ? got : a.sha256;
-      const note = name === 'service' && P1_PINS[got] ? P1_PINS[got] : a.note;
+      const expected = a.sha256;
+      const note = a.note;
       verifiedPins[name] = { path: a.path, sha256: got, note };
       rec(`pin ${name} sha256 ${expected.slice(0, 12)}`, got === expected, note);
       assert.equal(got, expected, `pinned ${name} sha256 mismatch`);
     }
 
-    token = randomBytes(32);
-    tokenHex = token.toString('hex');
-    verifierHex = sha256hex(token);
+    const programId = randomBytes(32);
     const opCap = randomBytes(32);
     const adminCap = randomBytes(32);
     const iid = sha256buf(adminCap);
@@ -114,18 +97,13 @@ export async function main() {
     const hA = codeHash(echo);
 
     const kernelPort = await freePort();
-    const kernel = await startKernel({ base: join(tmp, 'kernel'), port: kernelPort, token, opCap, logs: 'kernel.log' });
+    const kernel = await startKernel({ base: join(tmp, 'kernel'), port: kernelPort, programId, opCap, logs: 'kernel.log' });
     procs.push(kernel.proc);
     rec('pinned kernel booted with P0 root + real P1', kernel.proc.exitCode === null, `127.0.0.1:${kernelPort}`);
 
-    const edgePort = await freePort();
-    edgeCap = 'p1-admin-e2e-' + randomBytes(16).toString('hex');
-    const gw = await startGateway({ dir: join(tmp, 'edge'), port: edgePort, kernelPort, token, edgeCap, logs: 'gateway.log' });
-    procs.push(gw.proc);
-    rec('trusted edge gateway booted with server-only token', gw.proc.exitCode === null, gw.host);
-
-    const transport = createBinaryPostTransport(`http://${gw.host}/_skrynia/`, gatewayFetch(gw));
-    const secrets = [tokenHex, verifierHex, adminCap.toString('hex'), opCap.toString('hex'), edgeCap];
+    const endpoint = directEndpoint(kernelPort);
+    const transport = createProgramPostTransport(endpoint, programId.toString('hex'));
+    const secrets = [adminCap.toString('hex'), opCap.toString('hex')];
     const noLeak = buf => {
       const hex = Buffer.from(buf).toString('hex');
       const s = Buffer.from(buf).toString('utf8');
@@ -226,38 +204,12 @@ export async function main() {
     await denyOp('M3 stage with 31-byte admin cap denied (bad auth frame)',
       Buffer.concat([Buffer.from([1, OP.STAGE]), putId(adminCap.subarray(0, 31)), putBlob(codeB)]), ERR.UNAUTH);
 
-    // ---- fail-closed gateway credential / origin negatives ----
-    const benign = getActiveOp(iid);
-    const gwNeg = [
-      ['G1 wrong edge capability -> 401', { host: gw.host, origin: gw.origin, edgeCap: 'wrong', port: edgePort }, 401],
-      ['G2 missing edge capability -> 401', { host: gw.host, origin: gw.origin, edgeCap: null, port: edgePort }, 401],
-      ['G3 wrong origin -> 403', { host: gw.host, origin: 'http://evil.example', edgeCap, port: edgePort }, 403],
-      ['G4 wrong host -> 403', { host: 'evil.example', origin: gw.origin, edgeCap, port: edgePort }, 403],
-    ];
-    for (const [name, opts, expected] of gwNeg) {
-      const code = await rawGatewayPost({ ...opts, body: benign });
-      rec(name, code === expected, `http ${code}`);
-    }
-
-    // ---- forged P0 framing denied by the real pinned P0; no secret leaked ----
-    const payload = benign;
-    const badFrames = [
-      ['P1 wrong version 0x00', Buffer.concat([Buffer.from([0]), token, payload])],
-      ['P2 wrong version 0x02', Buffer.concat([Buffer.from([2]), token, payload])],
-      ['P3 wrong version 0xff', Buffer.concat([Buffer.from([0xff]), token, payload])],
-      ['P4 single-bit wrong token', framed(Buffer.from(Uint8Array.from(token, (v, i) => i ? v : v ^ 1)), payload)],
-      ['P5 zero token', framed(new Uint8Array(32), payload)],
-      ['P6 digest-as-token', framed(sha256buf(token), payload)],
-      ['P7 empty frame', Buffer.alloc(0)],
-      ['P8 1-byte frame', Buffer.from([1])],
-      ['P9 31-byte truncated header', Buffer.concat([Buffer.from([1]), token.subarray(0, 30)])],
-      ['P10 32-byte truncated header', Buffer.concat([Buffer.from([1]), token.subarray(0, 31)])],
-    ];
-    for (const [name, body] of badFrames) {
+    // Public routing grants no application authority.
+    await denyOp('public ID does not authorize admin mutation',
+      activateOp(iid, revC, hB));
+    for (const [name, body] of badRoutingFrames(programId, getActiveOp(iid))) {
       const r = await rawKernelBody(kernelPort, body);
-      let denied = r.http >= 400;
-      if (!denied) { try { denied = decodeResponse(r.body).status !== 0; } catch { denied = true; } }
-      rec(name + ' denied', denied && noLeak(r.body), `http ${r.http}${noLeak(r.body) ? '' : ' SECRET LEAK'}`);
+      rec(name + ' denied', r.http >= 400 && noLeak(r.body), `http ${r.http}`);
     }
 
     // ---- liveness / unchanged durable state after all denials ----
@@ -267,14 +219,14 @@ export async function main() {
 
     const evidence = {
       kind: 'ordinary P1 native admin opcode E2E (raw dedicated opcodes 9/10/11/12/13)',
-      p0_frame_pin: P0_FRAME_PIN,
+      p0_frame_protocol: P0_FRAME_PROTOCOL,
       verified_at: new Date().toISOString(),
       node: process.version,
       git_head: process.env.SKRYNIA_GIT_HEAD || null,
       pins: verifiedPins,
       adapter: ADAPTER,
-      adapter_endpoint: `http://${gw.host}/_skrynia/`,
-      token_policy: 'random 32-byte bearer per run, 0600 temp file, never logged; no token/verifier/admin/edge capability in EVIDENCE',
+      adapter_endpoint: endpoint,
+      authority_policy: 'public routing ID; disposable private service capabilities',
       result_count: results.length,
       results,
       ALL_OK: results.every(r => r.ok),
@@ -285,7 +237,7 @@ export async function main() {
     console.log(JSON.stringify(evidence, null, 2));
     allOk = evidence.ALL_OK;
     console.log(allOk
-      ? 'PASS P1 native admin opcodes: list-all-ready + A/B/A CAS + stale/ABA/unsealed denials over real gateway+kernel+P0+P1'
+      ? 'PASS P1 native admin opcodes: list-all-ready + A/B/A CAS + stale/ABA/unsealed denials over real kernel+P0+P1'
       : 'FAIL P1 native admin opcode E2E');
     if (!allOk) process.exitCode = 1;
   } finally {

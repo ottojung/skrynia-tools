@@ -23,3 +23,9 @@ pub fn request(bytes: Vec<u8>) -> (i32, i32) {
         (b.fd(Kind::Input), b.fd(Kind::Output))
     })
 }
+
+/// Fail the next nonzero-shift seek with `rc`. Zero-shift queries stay
+/// truthful so cursor tests still observe the real position.
+pub fn set_seek_result(rc: i64) {
+    S.with(|s| s.borrow_mut().seek_result = Some(rc));
+}

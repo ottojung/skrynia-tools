@@ -25,12 +25,13 @@ pub fn send(
         return Err(unknown("invalid program ID"));
     }
     let (reader, total, progress) = stage(body, id, &raw)?;
-    let mut builder =
-        reqwest::blocking::Client::builder().redirect(reqwest::redirect::Policy::none());
-    if let Some(secs) = timeout {
-        builder = builder.timeout(secs);
-    }
-    let client = builder.build().map_err(|e| unknown(&e.to_string()))?;
+    // reqwest's blocking client implicitly defaults to 30 seconds.
+    // Use the full-size stage budget unless the operator sets another limit.
+    let client = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(timeout.unwrap_or(std::time::Duration::from_secs(4 * 3600)))
+        .build()
+        .map_err(|e| unknown(&e.to_string()))?;
     let response = client
         .post(endpoint)
         .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")

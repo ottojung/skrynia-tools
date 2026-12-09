@@ -345,6 +345,9 @@ try {
   const badTimeout = await run(['get', ...base, '--key', 'a', '--out', join(work, 'o'), '--timeout-secs', 'banana']);
   assert.equal(badTimeout.code, 3);
   assert.match(badTimeout.stdout + badTimeout.stderr, /timeout-secs/);
+  const zeroTimeout = await run(['get', ...base, '--key', 'a', '--out', join(work, 'o'), '--timeout-secs', '0']);
+  assert.equal(zeroTimeout.code, 3);
+  assert.match(zeroTimeout.stdout + zeroTimeout.stderr, /timeout-secs/);
 
   // A hanging service hits the operator deadline on both paths, never hangs.
   const hanging = http.createServer(() => {});

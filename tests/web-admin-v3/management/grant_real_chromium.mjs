@@ -9,7 +9,6 @@
 // Run with a durable compiled stack, for example:
 //   SKRYNIA_KERNEL_BIN=<kernel-release> SKRYNIA_P0_WASM=<program0.wasm> \
 //   SKRYNIA_GRANT_GUEST_WASM=<skrynia_grant_guest.wasm> \
-//   SKRYNIA_COMPILE_WORKER=<worker-wrapper> \
 //   SKRYNIA_GRANT_BOOTSTRAP=<grant-bootstrap> CHROME_BIN=chromium \
 //   node tests/web-admin-v3/management/grant_real_chromium.mjs
 
@@ -127,9 +126,8 @@ async function main() {
   const kernelBin = need('SKRYNIA_KERNEL_BIN');
   const p0Wasm = need('SKRYNIA_P0_WASM');
   const guestWasm = need('SKRYNIA_GRANT_GUEST_WASM');
-  const workerWasm = need('SKRYNIA_COMPILE_WORKER');
   const bootstrapBin = need('SKRYNIA_GRANT_BOOTSTRAP');
-  const missing = ['SKRYNIA_KERNEL_BIN','SKRYNIA_P0_WASM','SKRYNIA_GRANT_GUEST_WASM','SKRYNIA_COMPILE_WORKER','SKRYNIA_GRANT_BOOTSTRAP'].filter(n => !process.env[n]);
+  const missing = ['SKRYNIA_KERNEL_BIN','SKRYNIA_P0_WASM','SKRYNIA_GRANT_GUEST_WASM','SKRYNIA_GRANT_BOOTSTRAP'].filter(n => !process.env[n]);
   if (missing.length) {
     console.log('SKIP grant_real_chromium: missing ' + missing.join(', '));
     return;
@@ -172,7 +170,6 @@ async function main() {
         SKRYNIA_OPERATOR_DIR: operator,
         SKRYNIA_USER_DIR: user,
         SKRYNIA_BIND: `127.0.0.1:${kernelPort}`,
-        SKRYNIA_COMPILE_WORKER: workerWasm,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

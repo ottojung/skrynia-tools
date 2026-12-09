@@ -96,10 +96,13 @@ pub fn deliver(
     match mapped(record, pending, key, cfg, resolver, transport, rng, clock) {
         Ok(outcome) => outcome,
         Err(Error::Ssrf(_)) => Delivery::Retire,
-        // Malformed per-sub material cannot become deliverable without a state
-        // change; retire it so one bad record does not poison the cycle.
-        Err(Error::Crypto(_)) | Err(Error::Wire(_)) => Delivery::Retire,
-        // DNS/transport/auth/other transient or ambiguous failures retry.
+        // Malformed snapshot material is structural; retire it.
+        Err(Error::Wire(_)) => Delivery::Retire,
+        // Historical contract: crypto failures (including recipient key
+        // material and injected-RNG failures) are retryable, not immediate
+        // retirement. DNS/transport/auth failures are likewise transient or
+        // ambiguous. Exhaustion is converted to an explicit retire receipt by
+        // the caller.
         Err(_) => retry(pending, clock.now_ms()),
     }
 }

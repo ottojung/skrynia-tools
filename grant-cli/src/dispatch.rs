@@ -30,7 +30,16 @@ pub fn dispatch(
         Err(e) => return (3, Output::Text(format!("invalid input: {e}"))),
         Ok(v) => v,
     };
-    if op == "get" || (file.is_some() && matches!(op, "create" | "modify")) {
+    if op == "get" {
+        return report(send_stream(
+            endpoint,
+            program,
+            &header,
+            BodySource::Empty,
+            saved.as_deref(),
+        ));
+    }
+    if file.is_some() && matches!(op, "create" | "modify") {
         let body = file.map_or(BodySource::Empty, BodySource::File);
         return report(send_stream(
             endpoint,

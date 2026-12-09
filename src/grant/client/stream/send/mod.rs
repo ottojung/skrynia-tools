@@ -1,9 +1,10 @@
 //! One request whose body may be a file, sent with exact framing.
 mod body;
+mod hash;
 mod prefix;
-use self::body::open;
-use self::prefix::Prefix;
-use super::receive::receive;
+use self::body::stage;
+use self::hash::finish;
+use super::receive::{receive, verify_upload};
 use super::{BodySource, Failure, frame::MAX_FRAME};
 use serde_json::Value;
 
@@ -23,15 +24,7 @@ pub fn send(
     if id.len() != 32 {
         return Err(unknown("invalid program ID"));
     }
-    let mut prefix = id;
-    prefix.extend_from_slice(&(raw.len() as u32).to_le_bytes());
-    prefix.extend_from_slice(&raw);
-    let (body, size) = open(body)?;
-    let total = prefix.len() as u64 + size;
-    let reader = Prefix {
-        head: std::io::Cursor::new(prefix),
-        body,
-    };
+    let (reader, total, progress) = stage(body, id, &raw)?;
     let client = reqwest::blocking::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -48,5 +41,12 @@ pub fn send(
             response.status()
         )));
     }
-    receive(response, out)
+    let result = receive(response, out)?;
+    if out.is_none()
+        && let Some(shared) = progress
+    {
+        let (count, digest) = finish(&shared);
+        verify_upload(&result, count, &digest)?;
+    }
+    Ok(result)
 }

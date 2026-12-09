@@ -33,6 +33,16 @@ pub fn receive(mut r: impl Read, out: Option<&str>) -> Result<Value, Failure> {
     }
 }
 
+pub fn verify_upload(result: &Value, count: u64, digest: &str) -> Result<(), Failure> {
+    let ack_len = result.get("bytes").and_then(Value::as_u64);
+    let ack_sha = result.get("sha256").and_then(Value::as_str);
+    if ack_len == Some(count) && ack_sha == Some(digest) {
+        Ok(())
+    } else {
+        Err(Failure::Unknown("upload digest mismatch".into()))
+    }
+}
+
 fn empty(r: &mut impl Read) -> Result<(), Failure> {
     let mut byte = [0u8; 1];
     match r.read(&mut byte) {

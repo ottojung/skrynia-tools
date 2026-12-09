@@ -1,6 +1,8 @@
-//! Subscription operations and bounded body reads for the grant CLI.
+//! Subscription operations and chunked file hashing for the grant CLI.
+mod hash;
 use super::args::{need, opt};
 use super::build::Triple;
+pub use hash::hash_file;
 use skrynia_tools::grant::{UserToken, subscribe, unsubscribe, update_subscription, vapid};
 use std::collections::BTreeMap;
 
@@ -37,15 +39,4 @@ pub fn build(op: &str, a: &BTreeMap<String, String>) -> anyhow::Result<Triple> {
         "unsubscribe" => one(unsubscribe(&need(a, "id")?, &need(a, "capability")?)),
         _ => anyhow::bail!("unknown operation: {op}"),
     }
-}
-
-const MAX_BODY: u64 = 16 * 1024 * 1024;
-pub fn read_bounded(path: &std::path::Path) -> Result<Vec<u8>, String> {
-    if std::fs::metadata(path)
-        .map(|m| m.len() > MAX_BODY)
-        .unwrap_or(false)
-    {
-        return Err("file exceeds 16 MiB frame bound".into());
-    }
-    std::fs::read(path).map_err(|e| e.to_string())
 }

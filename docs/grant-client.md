@@ -43,11 +43,13 @@ repeating), 3 invalid input. Object `create`, `modify`, `delete`, `get`,
 request or response file over HTTP in place instead of buffering it, so
 object size is bounded by the service, not by client memory. The framing
 is unchanged: 32-byte program ID, `u32` little-endian JSON-header
-length, header, then body. A streamed `get` writes to a temporary file,
-verifies the acknowledged byte count and SHA-256, and only then renames
-it to `--out`; a mismatch is an unknown outcome, never a saved object.
-The static web admin still buffers in the browser and is limited to what
-the browser can hold in memory.
+length, header, then body. A streamed upload hashes the exact bytes sent
+and rejects the acknowledgement unless its byte count and SHA-256 match;
+a streamed `get` writes to a temporary file, verifies the acknowledged
+byte count and SHA-256, and only then renames it to `--out`. Any mismatch
+is an unknown outcome, never a saved object. The static web admin still
+buffers in the browser and is limited to what the browser can hold in
+memory.
 
 `install-web-admin --assets <web-admin-v3> --token <user-token>` (or
 `--token-file`) publishes only the grant administration bundle:
@@ -61,11 +63,12 @@ the browser can hold in memory.
 | `apps/admin/grant_install.js` | `grant_install.js` |
 | `apps/admin/grant_admin.js` | `grant_admin.js` |
 
-Each file is written with ordinary `create`, or after a public `head`
-comparison with `modify` plus its `ifSha256` precondition. Acknowledged
-digests must equal the local SHA-256; an unknown outcome stops the run
-without a retry. The former native-admin and program-management assets
-are deliberately excluded from this bundle.
+Each file is hashed in bounded-memory chunks, then written with an
+ordinary streamed `create`, or after a public `head` comparison with a
+streamed `modify` plus its `ifSha256` precondition. The acknowledgement
+must match both the streamed bytes and the local SHA-256; an unknown
+outcome stops the run without a retry. The former native-admin and
+program-management assets are deliberately excluded from this bundle.
 
 Root bootstrap uses the same userland API: `issue-token --id <root id>
 --issuer <root issuer token>` mints the root user token. The local

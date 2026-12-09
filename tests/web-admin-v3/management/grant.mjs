@@ -134,6 +134,7 @@ function frame(header, body = Buffer.alloc(0)) {
 const requests = [];
 const adminStore = new Map();
 const bigStore = new Map();
+const liarStore = new Map();
 let corruptAck = false;
 const server = http.createServer((req, res) => {
   const chunks = [];
@@ -173,6 +174,9 @@ const server = http.createServer((req, res) => {
     } else if (header.op === 'create' && header.key === 'big') {
       bigStore.set('big', body);
       res.end(frame({v: 1, ok: true, result: {bytes: body.length, sha256: await clientSha(body)}}));
+    } else if (header.op === 'create' && header.key === 'liar') {
+      liarStore.set('liar', body);
+      res.end(frame({v: 1, ok: true, result: {bytes: body.length, sha256: '0'.repeat(64)}}));
     } else if (header.op === 'create') {
       assert.deepEqual(body, Buffer.from('hello'));
       res.end(frame({v: 1, ok: false, error: 'grant_quota_exceeded'}));
@@ -257,6 +261,12 @@ try {
   const downloaded = await run(['get', ...base, '--key', 'big', '--out', bigOut]);
   assert.equal(downloaded.code, 0, downloaded.stdout + downloaded.stderr);
   assert.deepEqual(await readFile(bigOut), await readFile(big));
+  // A successful upload ack that does not match the streamed bytes is unknown.
+  const liar = await run(['create', ...base, '--token', 'user-token', '--key', 'liar', '--file', big]);
+  assert.equal(liar.code, 2, liar.stdout + liar.stderr);
+  assert.match(liar.stdout, /upload digest mismatch/);
+  assert.deepEqual(liarStore.get('liar'), await readFile(big));
+
   const badOut = join(work, 'bad.out');
   const bad = await run(['get', ...base, '--key', 'bad', '--out', badOut]);
   assert.equal(bad.code, 2);
@@ -300,7 +310,7 @@ try {
   const mismatch = await run(['install-web-admin', ...installBase]);
   corruptAck = false;
   assert.equal(mismatch.code, 2);
-  assert.match(mismatch.stdout, /acknowledged digest mismatch/);
+  assert.match(mismatch.stdout, /upload digest mismatch/);
   assert.deepEqual(requests.slice(mark).map(opOf).map(h => h.key), ['apps/admin/index.html', 'apps/admin/index.html']);
 
   const closed = await run(['inspect', '--endpoint', 'http://127.0.0.1:1/', '--program-id', programId, '--token', 't', '--id', 'ab'.repeat(16)]);

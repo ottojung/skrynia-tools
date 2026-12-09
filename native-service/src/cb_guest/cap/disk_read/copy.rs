@@ -1,5 +1,6 @@
-//! Bounded whole-file read over the sequential reader.
-use super::disk_read::{CHUNK_CAP, FileReader};
+//! Whole-file read through the bounded sequential reader.
+use super::{CHUNK_CAP, FileReader};
+
 pub fn read_all(path: &str) -> Result<Option<Vec<u8>>, i32> {
     let Some(mut file) = FileReader::open(path)? else {
         return Ok(None);
@@ -14,6 +15,7 @@ pub fn read_all(path: &str) -> Result<Option<Vec<u8>>, i32> {
         }
     }
 }
+
 fn finish<T>(file: &mut FileReader, value: Result<T, i32>) -> Result<T, i32> {
     let _ = file.close();
     value

@@ -12,7 +12,7 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 const byRel = (a, b) => a.localeCompare(b);
 const WEB_ASSETS = [
   'apps.js', 'apps_ui.js', 'binary_transport.js', 'browser_storage.js',
-  'capabilities.js', 'crypto.js', 'grant.html', 'grant.js', 'grant_admin.js',
+  'capabilities.js', 'crypto.js', 'grant.html', 'grant.js', 'grant_admin.js', 'grant_install.js',
   'index.html', 'main.js', 'native_bootstrap.js',
   'native_capabilities.js', 'program_management.html', 'program_management.js',
   'program_management_ui.js', 'styles.css', 'vault.js',

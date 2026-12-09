@@ -62,6 +62,18 @@
 </section>
 
 <section>
+  <h2>Install static files</h2>
+  <form id="install-form">
+    <label>Target key prefix <input id="install-prefix" type="text" autocomplete="off" spellcheck="false" placeholder="apps/example/releases/20261209"></label>
+    <label>Local files <input id="install-files" type="file" multiple></label>
+    <button type="submit">Install with the user token above</button>
+  </form>
+  <p>Every file is written with the ordinary <code>create</code> operation. An existing key is read publicly, compared by SHA-256, and replaced with <code>modify</code> plus its byte precondition. Nothing is deleted, no write is replayed after an unknown outcome, and the endpoint, program ID and user token are exactly the fields above. This is how the web admin installs applications: there is no special backend.</p>
+  <p id="install-status" role="status" aria-live="polite"></p>
+  <pre id="install-report"></pre>
+</section>
+
+<section>
   <h2>Known gaps, not silent redesigns</h2>
   <ul>
     <li>The interface offers no grant enumeration: <code>inspect</code> needs the exact grant ID plus a token of that same grant. Track IDs out of band.</li>

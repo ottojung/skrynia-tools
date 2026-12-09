@@ -1,4 +1,5 @@
 import {createGrantClient, grantHeaders} from './grant.js';
+import {installFiles} from './grant_install.js';
 
 const $ = id => document.getElementById(id);
 const status = msg => { $('grant-status').textContent = msg; };
@@ -84,5 +85,38 @@ $('grant-form').addEventListener('submit', async event => {
     showResult(result, data);
   } catch (error) {
     status((error && error.code ? error.code + ': ' : '') + (error.message || 'unknown failure'));
+  }
+});
+
+$('install-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const installStatus = $('install-status');
+  const report = $('install-report');
+  report.textContent = '';
+  installStatus.textContent = 'Installing…';
+  try {
+    const token = $('grant-user').value;
+    if (!token) throw Object.assign(Error('A grant user token is required'), {code: 'invalid_input'});
+    const files = [];
+    for (const file of $('install-files').files) {
+      if (file.size > 16 * 1024 * 1024) throw Error('File exceeds the 16 MiB frame bound: ' + file.name);
+      files.push({rel: file.webkitRelativePath || file.name, bytes: new Uint8Array(await file.arrayBuffer())});
+    }
+    if (files.length === 0) throw Object.assign(Error('Select at least one file'), {code: 'invalid_input'});
+    const client = createGrantClient({
+      endpoint: $('grant-endpoint').value.trim(),
+      programId: $('grant-program').value.trim(),
+    });
+    const result = await installFiles(client, {
+      prefix: $('install-prefix').value.trim(),
+      token,
+      files,
+      onStep: (status, key) => { installStatus.textContent = status + ' ' + key; },
+    });
+    installStatus.textContent = 'Install complete.';
+    report.textContent = JSON.stringify(result, null, 2);
+  } catch (error) {
+    // Unknown outcomes are never retried here; reconcile authoritative keys first.
+    installStatus.textContent = (error && error.code ? error.code + ': ' : '') + (error.message || 'unknown failure');
   }
 });

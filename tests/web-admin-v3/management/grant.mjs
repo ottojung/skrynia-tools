@@ -191,3 +191,87 @@ try {
 }
 
 console.log('grant CLI hermetic smoke tests passed');
+
+// Static file installation uses only ordinary create/head/modify operations.
+const {installFiles, installKey, planAfterExists, sha256Hex} = await import(
+  new URL('../../../web-admin-v3/grant_install.js', import.meta.url).href);
+
+function fakeGrantService(initial = {}) {
+  const objects = new Map(Object.entries(initial).map(([k, v]) => [k, new TextEncoder().encode(v)]));
+  const calls = [];
+  return {
+    objects,
+    calls,
+    async request(header, body = new Uint8Array()) {
+      calls.push(header);
+      if (header.op === 'create') {
+        if (objects.has(header.key)) throw Object.assign(Error('Denied: object_exists'), {code: 'denied', error: 'object_exists'});
+        objects.set(header.key, body.slice());
+        return {result: {bytes: body.length, sha256: await sha256Hex(body)}, body: new Uint8Array()};
+      }
+      if (header.op === 'head') {
+        if (!objects.has(header.key)) throw Object.assign(Error('Denied: object_not_found'), {code: 'denied', error: 'object_not_found'});
+        const bytes = objects.get(header.key);
+        return {result: {bytes: bytes.length, sha256: await sha256Hex(bytes)}, body: new Uint8Array()};
+      }
+      if (header.op === 'modify') {
+        const current = objects.get(header.key);
+        if (!current) throw Object.assign(Error('Denied: object_not_found'), {code: 'denied', error: 'object_not_found'});
+        if (header.ifSha256 !== await sha256Hex(current)) {
+          throw Object.assign(Error('Denied: content_mismatch'), {code: 'denied', error: 'content_mismatch'});
+        }
+        objects.set(header.key, body.slice());
+        return {result: {bytes: body.length, sha256: await sha256Hex(body)}, body: new Uint8Array()};
+      }
+      throw Error('unexpected operation ' + header.op);
+    },
+  };
+}
+
+{
+  assert.equal(installKey('apps/demo/releases/1', 'assets/a.js'), 'apps/demo/releases/1/assets/a.js');
+  assert.equal(installKey('', 'a.js'), 'a.js');
+  assert.throws(() => installKey('apps', '../escape'), /Invalid relative install path/);
+  assert.throws(() => installKey('apps', ''), /Invalid relative install path/);
+  assert.equal(planAfterExists('a'.repeat(64), 'a'.repeat(64)), 'skip');
+  assert.equal(planAfterExists('a'.repeat(64), 'b'.repeat(64)), 'modify');
+  assert.throws(() => planAfterExists('short', 'b'.repeat(64)), /SHA-256/);
+}
+
+{
+  const service = fakeGrantService({'apps/demo/main.js': 'same', 'apps/demo/changed.js': 'old'});
+  const sameSha = await sha256Hex(new TextEncoder().encode('same'));
+  const report = await installFiles(service, {
+    prefix: 'apps/demo',
+    token: 'user-token',
+    files: [
+      {rel: 'new.html', bytes: new TextEncoder().encode('<html>')},
+      {rel: 'main.js', bytes: new TextEncoder().encode('same')},
+      {rel: 'changed.js', bytes: new TextEncoder().encode('new')},
+    ],
+  });
+  assert.deepEqual(report.created, ['apps/demo/new.html']);
+  assert.deepEqual(report.unchanged, ['apps/demo/main.js']);
+  assert.deepEqual(report.updated, ['apps/demo/changed.js']);
+  assert.equal(service.calls.filter(c => c.op === 'modify').length, 1);
+  assert.equal(service.calls.find(c => c.op === 'modify').ifSha256, await sha256Hex(new TextEncoder().encode('old')));
+  assert.equal(new TextDecoder().decode(service.objects.get('apps/demo/changed.js')), 'new');
+  assert.equal(sameSha.length, 64);
+}
+
+{
+  let calls = 0;
+  const unknown = {
+    async request() {
+      calls += 1;
+      throw Object.assign(Error('transport failed; outcome unknown'), {code: 'transport_unknown'});
+    },
+  };
+  await assert.rejects(
+    installFiles(unknown, {prefix: 'apps/x', token: 't', files: [{rel: 'a.js', bytes: new Uint8Array([1])}]}),
+    error => error.code === 'transport_unknown',
+  );
+  assert.equal(calls, 1, 'an unknown outcome is never replayed');
+}
+
+console.log('grant static file installer tests passed');

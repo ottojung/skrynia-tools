@@ -25,9 +25,10 @@ this directory contains only the app).
   retired HTTP routes are used.
 - **Grant view:** `grant.html` + `grant_admin.js` + `grant.js` form an ordinary
   static client of the shared grant interface (same operations as every app
-  and the grant CLI). The operator supplies the endpoint, program ID and
-  grant credentials per session; tokens are never persisted. See
-  [grant client](../docs/grant-client.md).
+  and the grant CLI). `grant_install.js` installs a local file tree using only
+  ordinary `create`/`modify` operations. The operator supplies the endpoint,
+  program ID and grant credentials per session; tokens are never persisted.
+  See [grant client](../docs/grant-client.md).
 
 ## Status
 

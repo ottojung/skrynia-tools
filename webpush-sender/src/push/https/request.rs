@@ -9,7 +9,11 @@ const TOPIC: &str = "Topic";
 const TTL: HeaderName = HeaderName::from_static("ttl");
 
 pub fn build(req: &PushRequest) -> Result<Request, IoFailure> {
-    let url = format!("https://{}{}", req.host, req.path);
+    let url = if req.port == 443 {
+        format!("https://{}{}", req.host, req.path)
+    } else {
+        format!("https://{}:{}{}", req.host, req.port, req.path)
+    };
     let mut out = Request::new(reqwest::Method::POST, url.parse().map_err(|_| IoFailure)?);
     let headers = out.headers_mut();
     headers.insert(AUTHORIZATION, value(&req.authorization)?);

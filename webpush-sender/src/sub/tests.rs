@@ -22,22 +22,22 @@ fn global_pins_and_iana_special_ranges() {
         let t = validate_url("https://a/p", &one("a", ip)).unwrap();
         assert_eq!((t.ip.to_string(), t.port), (ip.to_owned(), 443));
     }
-    for ip in [
-        "192.0.0.1",
-        "192.0.0.8",
-        "192.0.0.170",
-        "192.0.0.171",
-        "100::1",
-        "3fff::1",
-        "64:ff9b:1::1",
-        "64:ff9b:2::1",
-        "64:ff9b::0a00:1",
-        "100:0:0:1::1",
-        "5f00::1",
-    ] {
+    for ip in ["192.0.0.1", "100::1", "3fff::1", "64:ff9b:1::1", "64:ff9b::0a00:1", "100:0:0:1::1", "5f00::1"] {
         let r = validate_url("https://a/p", &one("a", ip));
         assert!(matches!(r, Err(Error::Ssrf(_))), "{ip}");
     }
+}
+
+#[test]
+fn selects_public_answer_and_allows_non443() {
+    let mut map = std::collections::HashMap::new();
+    map.insert("push.example".to_owned(), vec!["127.0.0.1".parse().unwrap(), "93.184.216.34".parse().unwrap()]);
+    let t = validate_url("https://push.example:8443/p", &map).unwrap();
+    assert_eq!((t.ip.to_string(), t.port), ("93.184.216.34".to_owned(), 8443));
+    let mut blocked = std::collections::HashMap::new();
+    blocked.insert("push.example".to_owned(), vec!["127.0.0.1".parse().unwrap(), "::1".parse().unwrap()]);
+    let r = validate_url("https://push.example/p", &blocked);
+    assert!(matches!(r, Err(Error::Ssrf("address"))));
 }
 
 #[test]

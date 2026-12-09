@@ -6,6 +6,7 @@
 //! transaction. It adds no public sender operation.
 pub mod config;
 pub mod deliver;
+pub mod external;
 pub mod receipt;
 pub mod run;
 pub mod snapshot;
@@ -19,6 +20,7 @@ mod tests;
 
 pub use config::GrantSenderConfig;
 pub use deliver::{Delivery, backoff, deliver};
+pub use external::{Fixture, OPT_IN, due_record, opt_in, parse_fixture, sha256_hex, valid_fixture};
 pub use receipt::{Outcome, Receipt, name as receipt_name, parse as parse_receipt, record_hash, valid as valid_receipt};
 pub use run::{Applied, Report, Sender, apply, due};
 pub use snapshot::{Keys, Pending, PushConfig, PushSnapshot, Record, StateFile, Vapid, parse as parse_state, valid as valid_state};

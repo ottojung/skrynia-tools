@@ -1,9 +1,9 @@
 //! Host-only tests with injected capabilities. No sockets, DNS or timers.
 use crate::{
-    Applied, Delivery, GrantSenderConfig, Keys, Lock, Outcome, Pending, PushConfig, PushSnapshot,
-    Receipt, ReceiptStore, Record, Sender, StateFile, Vapid, apply, backoff, deliver, due,
-    parse_receipt, parse_state, receipt_name, record_hash, valid_receipt, valid_state, vapid_key,
-    write_receipt,
+    Applied, Delivery, Fixture, GrantSenderConfig, Keys, Lock, Outcome, Pending, PushConfig,
+    PushSnapshot, Receipt, ReceiptStore, Record, Sender, StateFile, Vapid, apply, backoff, deliver,
+    due, due_record, opt_in, parse_fixture, parse_receipt, parse_state, receipt_name, record_hash,
+    sha256_hex, valid_fixture, valid_receipt, valid_state, vapid_key, write_receipt,
 };
 use std::{
     cell::Cell,
@@ -535,4 +535,118 @@ fn vapid_key_comes_from_the_same_snapshot_and_is_pair_checked() {
     let mut bad = vapid();
     bad.private_key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".into();
     assert!(vapid_key(&bad).is_err());
+}
+
+fn external_fixture(snap: &PushSnapshot) -> Fixture {
+    let r = snap.subscriptions.values().next().unwrap();
+    Fixture {
+        schema: crate::external::SCHEMA.into(),
+        endpoint_sha256: sha256_hex(r.endpoint.as_bytes()),
+        p256dh_sha256: sha256_hex(r.keys.p256dh.as_bytes()),
+        auth_sha256: sha256_hex(r.keys.auth.as_bytes()),
+        allowed_hosts: vec!["push.example.com".into()],
+        vapid_subject: "mailto:ops@example.invalid".into(),
+        ttl_secs: 60,
+        topic: "02".repeat(16),
+        max_attempts: 12,
+    }
+}
+
+#[test]
+fn external_gate_requires_explicit_opt_in() {
+    assert!(!opt_in(None));
+    assert!(!opt_in(Some("true")));
+    assert!(!opt_in(Some("0")));
+    assert!(opt_in(Some("1")));
+}
+
+#[test]
+fn external_fixture_is_strict_and_carries_no_subscription_secrets() {
+    let snap = snapshot(1);
+    let good = external_fixture(&snap);
+    assert!(valid_fixture(&good));
+    assert_eq!(parse_fixture(&serde_json::to_vec(&good).unwrap()).unwrap(), good);
+    assert!(!valid_fixture(&Fixture {
+        schema: "other".into(),
+        ..good.clone()
+    }));
+    assert!(!valid_fixture(&Fixture {
+        endpoint_sha256: "A".repeat(64),
+        ..good.clone()
+    }));
+    assert!(!valid_fixture(&Fixture {
+        allowed_hosts: vec!["127.0.0.1".into()],
+        ..good.clone()
+    }));
+    assert!(!valid_fixture(&Fixture {
+        allowed_hosts: vec!["*.example.com".into()],
+        ..good.clone()
+    }));
+    assert!(!valid_fixture(&Fixture {
+        vapid_subject: "ops@example.invalid".into(),
+        ..good.clone()
+    }));
+    assert!(!valid_fixture(&Fixture {
+        ttl_secs: 0,
+        ..good.clone()
+    }));
+    assert!(!valid_fixture(&Fixture {
+        topic: "zz".repeat(16),
+        ..good.clone()
+    }));
+    assert!(!valid_fixture(&Fixture {
+        max_attempts: 0,
+        ..good
+    }));
+    assert!(parse_fixture(&vec![b' '; crate::external::MAX_FIXTURE + 1]).is_err());
+}
+
+#[test]
+fn external_due_record_binds_exactly_one_guest_wake() {
+    let snap = snapshot(1);
+    let fixture = external_fixture(&snap);
+    let (id, wake, subscription) = due_record(&snap, &fixture, 0).unwrap();
+    assert_eq!(id, "a".repeat(32));
+    assert_eq!(wake.generation, 1);
+    assert_eq!(subscription.endpoint, "https://push.example.com/sub");
+
+    let mut future = snap.clone();
+    future.outbox.get_mut(&"a".repeat(32)).unwrap().next_at = 10;
+    assert!(due_record(&future, &fixture, 0).is_err());
+
+    let mut two = snap.clone();
+    let b = "b".repeat(32);
+    two.subscriptions.insert(b.clone(), record(&b));
+    two.outbox.insert(b, pending(1, 0, 0));
+    assert!(due_record(&two, &fixture, 0).is_err());
+
+    let mismatched = Fixture {
+        endpoint_sha256: "0".repeat(64),
+        ..fixture.clone()
+    };
+    assert!(due_record(&snap, &mismatched, 0).is_err());
+    let foreign = Fixture {
+        allowed_hosts: vec!["other.example.com".into()],
+        ..fixture.clone()
+    };
+    assert!(due_record(&snap, &foreign, 0).is_err());
+
+    let mut insecure = snap.clone();
+    insecure
+        .subscriptions
+        .get_mut(&"a".repeat(32))
+        .unwrap()
+        .endpoint = "http://push.example.com/sub".into();
+    let insecure_fixture = external_fixture(&insecure);
+    assert!(due_record(&insecure, &insecure_fixture, 0).is_err());
+}
+
+#[test]
+fn external_record_hash_helpers_are_deterministic_sha256() {
+    assert_eq!(
+        sha256_hex(b""),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(sha256_hex(b"abc"), sha256_hex(b"abc"));
+    assert_ne!(sha256_hex(b"abc"), sha256_hex(b"abd"));
 }

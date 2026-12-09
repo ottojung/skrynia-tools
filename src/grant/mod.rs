@@ -16,7 +16,7 @@ pub use admin::{
     update_subscription, vapid,
 };
 pub use auth::{IssuerToken, UserToken};
-pub use client::{RealTransport, Transport};
+pub use client::{BodySource, RealTransport, Transport, send_stream};
 pub use error::{Failure, GrantError, send};
 pub use parse::{Invocation, flag, parse, target};
 pub use read::{get, head, inspect, list};

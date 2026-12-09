@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
+import {existsSync} from 'node:fs';
 import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import http from 'node:http';
 import {tmpdir} from 'node:os';
@@ -132,6 +133,7 @@ function frame(header, body = Buffer.alloc(0)) {
 
 const requests = [];
 const adminStore = new Map();
+const bigStore = new Map();
 let corruptAck = false;
 const server = http.createServer((req, res) => {
   const chunks = [];
@@ -168,9 +170,17 @@ const server = http.createServer((req, res) => {
         adminStore.set(header.key, body);
         res.end(frame({v: 1, ok: true, result: {bytes: body.length, sha256: await clientSha(body)}}));
       }
+    } else if (header.op === 'create' && header.key === 'big') {
+      bigStore.set('big', body);
+      res.end(frame({v: 1, ok: true, result: {bytes: body.length, sha256: await clientSha(body)}}));
     } else if (header.op === 'create') {
       assert.deepEqual(body, Buffer.from('hello'));
       res.end(frame({v: 1, ok: false, error: 'grant_quota_exceeded'}));
+    } else if (header.op === 'get' && header.key === 'big') {
+      const data = bigStore.get('big') || Buffer.alloc(0);
+      res.end(frame({v: 1, ok: true, result: {bytes: data.length, sha256: await clientSha(data)}}, data));
+    } else if (header.op === 'get' && header.key === 'bad') {
+      res.end(frame({v: 1, ok: true, result: {bytes: 5, sha256: 'f'.repeat(64)}}, Buffer.from('hello')));
     } else if (header.op === 'get') {
       res.end(frame({v: 1, ok: true, result: {bytes: 5, sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'}}, Buffer.from('hello')));
     } else {
@@ -237,12 +247,21 @@ try {
     await wireOp(['unsubscribe', ...base, '--id', 'ab'.repeat(16), '--capability', 'cap']),
     {v: 1, op: 'unsubscribe', id: 'ab'.repeat(16), capability: 'cap'});
 
-  // Oversized local bodies are refused before reading them into memory.
+  // Large files stream both ways: no 16 MiB client bound.
   const big = join(work, 'big.bin');
-  await writeFile(big, Buffer.alloc(16 * 1024 * 1024 + 1));
-  const tooBig = await run(['create', ...base, '--token', 'user-token', '--key', 'k', '--file', big]);
-  assert.equal(tooBig.code, 3);
-  assert.match(tooBig.stdout + tooBig.stderr, /16 MiB frame bound/);
+  await writeFile(big, Buffer.alloc(20 * 1024 * 1024, 0x5a));
+  const uploaded = await run(['create', ...base, '--token', 'user-token', '--key', 'big', '--file', big]);
+  assert.equal(uploaded.code, 0, uploaded.stdout + uploaded.stderr);
+  assert.deepEqual(bigStore.get('big'), await readFile(big));
+  const bigOut = join(work, 'big.out');
+  const downloaded = await run(['get', ...base, '--key', 'big', '--out', bigOut]);
+  assert.equal(downloaded.code, 0, downloaded.stdout + downloaded.stderr);
+  assert.deepEqual(await readFile(bigOut), await readFile(big));
+  const badOut = join(work, 'bad.out');
+  const bad = await run(['get', ...base, '--key', 'bad', '--out', badOut]);
+  assert.equal(bad.code, 2);
+  assert.match(bad.stdout, /read digest mismatch/);
+  assert.ok(!existsSync(badOut) && !existsSync(badOut + '.part'));
 
   // install-web-admin publishes only the grant admin page and its own assets.
   const opOf = raw => {

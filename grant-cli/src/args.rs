@@ -42,15 +42,12 @@ pub fn opt_num(a: &BTreeMap<String, String>, name: &str) -> anyhow::Result<Optio
         .transpose()
 }
 
-pub fn resolve(flags: &mut BTreeMap<String, String>) -> Result<Vec<u8>, String> {
+pub fn resolve(flags: &mut BTreeMap<String, String>) -> Result<Option<std::path::PathBuf>, String> {
     for name in ["token", "issuer"] {
         if let Some(path) = flags.remove(&format!("{name}-file")) {
             let raw = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
             flags.insert(name.into(), raw.trim().to_string());
         }
     }
-    match flags.get("file") {
-        Some(path) => super::push::read_bounded(std::path::Path::new(path)),
-        None => Ok(Vec::new()),
-    }
+    Ok(flags.get("file").map(std::path::PathBuf::from))
 }

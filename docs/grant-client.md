@@ -36,7 +36,18 @@ invocation and never retries after an unknown outcome. Exit codes:
 0 acknowledged, 1 definitive denial, 2 unknown outcome (reconcile before
 repeating), 3 invalid input. Object `create`, `modify`, `delete`, `get`,
 `head` and `list`, plus `delegate`, `inspect`, `issue-token`,
-`revoke-token` and `revoke-grant`, are the whole surface.
+`revoke-token`, `revoke-grant`, `vapid`, `subscribe`,
+`update-subscription` and `unsubscribe`, are the whole surface.
+
+`create` and `modify` with `--file`, and every `get --out`, stream the
+request or response file over HTTP in place instead of buffering it, so
+object size is bounded by the service, not by client memory. The framing
+is unchanged: 32-byte program ID, `u32` little-endian JSON-header
+length, header, then body. A streamed `get` writes to a temporary file,
+verifies the acknowledged byte count and SHA-256, and only then renames
+it to `--out`; a mismatch is an unknown outcome, never a saved object.
+The static web admin still buffers in the browser and is limited to what
+the browser can hold in memory.
 
 `install-web-admin --assets <web-admin-v3> --token <user-token>` (or
 `--token-file`) publishes only the grant administration bundle:

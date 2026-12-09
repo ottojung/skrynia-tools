@@ -3,10 +3,8 @@ use super::dispatch::Output;
 use std::collections::BTreeMap;
 
 pub fn finish((code, output): (i32, Output)) -> i32 {
-    match output {
-        Output::Text(line) => println!("{line}"),
-        Output::Saved { path, bytes, note } => return store(path.as_ref(), &bytes, note, code),
-    }
+    let Output::Text(line) = output;
+    println!("{line}");
     code
 }
 

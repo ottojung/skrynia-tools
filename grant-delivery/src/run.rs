@@ -116,6 +116,12 @@ impl<R: Resolver, T: PushTransport, G: Rng, C: Clock> Sender<'_, R, T, G, C> {
         for (id, pending, record) in due(&snap, self.clock.now_ms(), self.cfg.batch) {
             let Some(record) = record else { continue };
             report.due += 1;
+            let hash = record_hash(
+                &record.endpoint,
+                &record.keys.p256dh,
+                &record.keys.auth,
+                &record.cap_hash,
+            );
             let outcome = deliver(
                 &record,
                 &pending,
@@ -125,44 +131,32 @@ impl<R: Resolver, T: PushTransport, G: Rng, C: Clock> Sender<'_, R, T, G, C> {
                 self.transport,
                 self.rng,
                 self.clock,
-            )?;
-            let hash = record_hash(
-                &record.endpoint,
-                &record.keys.p256dh,
-                &record.keys.auth,
-                &record.cap_hash,
             );
-            let receipt = match outcome {
-                Delivery::Ack => Receipt {
-                    id,
-                    generation: pending.generation,
-                    outcome: Outcome::Ack,
-                    attempts: 0,
-                    next_at: 0,
-                    record_hash: hash,
-                },
-                Delivery::Retry { attempts, next_at } => Receipt {
-                    id,
-                    generation: pending.generation,
-                    outcome: Outcome::Retry,
-                    attempts,
-                    next_at,
-                    record_hash: hash,
-                },
-                Delivery::Retire => Receipt {
-                    id,
-                    generation: pending.generation,
-                    outcome: Outcome::Retire,
-                    attempts: pending.attempts,
-                    next_at: 0,
-                    record_hash: hash,
-                },
+            let (receipt, applied) = match outcome {
+                Delivery::Ack => (
+                    Receipt { id, generation: pending.generation, outcome: Outcome::Ack, attempts: 0, next_at: 0, record_hash: hash },
+                    Applied::Acked,
+                ),
+                Delivery::Retry { attempts, next_at } if attempts >= self.cfg.max_attempts => (
+                    // The guest ignores exhausted retry receipts; make retirement explicit.
+                    Receipt { id, generation: pending.generation, outcome: Outcome::Retire, attempts, next_at: 0, record_hash: hash },
+                    Applied::Retired(String::new()),
+                ),
+                Delivery::Retry { attempts, next_at } => (
+                    Receipt { id, generation: pending.generation, outcome: Outcome::Retry, attempts, next_at, record_hash: hash },
+                    Applied::Retried,
+                ),
+                Delivery::Retire => (
+                    Receipt { id, generation: pending.generation, outcome: Outcome::Retire, attempts: pending.attempts, next_at: 0, record_hash: hash },
+                    Applied::Retired(String::new()),
+                ),
             };
             write_receipt(store.dir(), &receipt)?;
-            match outcome {
-                Delivery::Ack => report.acked += 1,
-                Delivery::Retry { .. } => report.retried += 1,
-                Delivery::Retire => report.retired += 1,
+            match applied {
+                Applied::Acked => report.acked += 1,
+                Applied::Retried => report.retried += 1,
+                Applied::Retired(_) => report.retired += 1,
+                Applied::Ignored => {}
             }
         }
         Ok(report)

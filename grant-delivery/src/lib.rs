@@ -12,6 +12,8 @@ pub mod snapshot;
 pub mod store;
 pub mod vapid;
 
+pub mod testkit;
+
 #[cfg(test)]
 mod tests;
 

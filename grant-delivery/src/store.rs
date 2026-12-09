@@ -57,6 +57,12 @@ impl ReceiptStore {
         let mut out = Vec::new();
         for item in fs::read_dir(&self.dir).map_err(io)? {
             let path = item.map_err(io)?.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+            if name.starts_with('.') && name.ends_with(".tmp") {
+                // Stale sender temp file; safe to remove under sender lock.
+                let _ = fs::remove_file(&path);
+                continue;
+            }
             if path.extension().is_none_or(|e| e != "json") {
                 continue;
             }
@@ -65,7 +71,11 @@ impl ReceiptStore {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(_) => return Err(webpush_sender::Error::Wire("grant-receipt-file")),
             };
-            out.push((path, parse(&bytes)?));
+            let receipt = parse(&bytes)?;
+            if name != crate::receipt::name(&receipt) {
+                return Err(webpush_sender::Error::Wire("grant-receipt-name"));
+            }
+            out.push((path, receipt));
         }
         out.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(out)
@@ -73,13 +83,19 @@ impl ReceiptStore {
 }
 
 /// Private temp file, fsync, rename, directory fsync. Never a direct final
-/// create, so a reader cannot observe a partial receipt.
+/// create, so a reader cannot observe a partial receipt. A crashed temp file
+/// is removed before the next attempt so it cannot block future sends.
 pub fn write_receipt(dir: &Path, receipt: &Receipt) -> webpush_sender::Result<()> {
     let final_path = dir.join(name(receipt));
     if final_path.exists() {
         return Ok(());
     }
     let tmp = dir.join(format!(".{}.tmp", std::process::id()));
+    match fs::remove_file(&tmp) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(io(e)),
+    }
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)

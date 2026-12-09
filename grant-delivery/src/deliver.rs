@@ -42,17 +42,7 @@ fn retry(pending: &Pending, now: u64) -> Delivery {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn deliver(
-    record: &Record,
-    pending: &Pending,
-    key: &VapidKey,
-    cfg: &GrantSenderConfig,
-    resolver: &impl Resolver,
-    transport: &impl PushTransport,
-    rng: &impl Rng,
-    clock: &impl Clock,
-) -> Result<Delivery> {
+fn mapped(record: &Record, pending: &Pending, key: &VapidKey, cfg: &GrantSenderConfig, resolver: &impl Resolver, transport: &impl PushTransport, rng: &impl Rng, clock: &impl Clock) -> Result<Delivery> {
     let target = validate_url(&record.endpoint, resolver)?;
     let sub = Subscription {
         endpoint: record.endpoint.clone(),
@@ -79,15 +69,37 @@ pub fn deliver(
         topic: topic_for(&cfg.topic, pending.generation, record.id.as_bytes()),
         body,
     };
-    let reply = match transport.send(&req) {
-        Ok(reply) => reply,
-        Err(_) => return Ok(retry(pending, clock.now_ms())),
-    };
+    let reply = transport.send(&req).map_err(|_| Error::Transport("push-io"))?;
     Ok(match reply.status {
         200..=299 => Delivery::Ack,
         404 | 410 => Delivery::Retire,
-        401 | 403 => return Err(Error::Auth("push")),
-        429 | 500..=599 => retry(pending, clock.now_ms()),
-        _ => Delivery::Retire,
+        // Historical grant delivery: non-2xx responses are retryable except
+        // explicit gone. Per-sub errors are turned into receipts by `deliver`.
+        _ => retry(pending, clock.now_ms()),
     })
+}
+
+/// Per-sub delivery. DNS/transport/crypto/auth/status failures never abort the
+/// whole cycle: blocked endpoints retire, transient failures retry, exhausted
+/// retries become explicit retire receipts at the caller.
+#[allow(clippy::too_many_arguments)]
+pub fn deliver(
+    record: &Record,
+    pending: &Pending,
+    key: &VapidKey,
+    cfg: &GrantSenderConfig,
+    resolver: &impl Resolver,
+    transport: &impl PushTransport,
+    rng: &impl Rng,
+    clock: &impl Clock,
+) -> Delivery {
+    match mapped(record, pending, key, cfg, resolver, transport, rng, clock) {
+        Ok(outcome) => outcome,
+        Err(Error::Ssrf(_)) => Delivery::Retire,
+        // Malformed per-sub material cannot become deliverable without a state
+        // change; retire it so one bad record does not poison the cycle.
+        Err(Error::Crypto(_)) | Err(Error::Wire(_)) => Delivery::Retire,
+        // DNS/transport/auth/other transient or ambiguous failures retry.
+        Err(_) => retry(pending, clock.now_ms()),
+    }
 }

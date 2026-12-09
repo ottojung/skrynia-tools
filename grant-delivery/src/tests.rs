@@ -143,18 +143,67 @@ fn write_state(path: &std::path::Path, generation: u64) {
 }
 
 #[test]
+fn testkit_runs_real_sender_over_guest_shaped_snapshot() {
+    let dir = temp("testkit");
+    let cfg = config(&dir);
+    // Actual guest-shaped snapshot: includes opaque grants field and nested push.
+    let id = "a".repeat(32);
+    let state = serde_json::json!({
+        "grants": {"opaque":"guest-owned"},
+        "push": {
+            "vapid": snapshot(1).vapid,
+            "config": {"maxSubscriptions":2000,"maxOutbox":10000},
+            "subscriptions": { &id: record(&id) },
+            "outbox": { &id: {"generation":1,"attempts":0,"nextAt":0} },
+            "generation": 1
+        }
+    });
+    std::fs::write(&cfg.push_state, serde_json::to_vec(&state).unwrap()).unwrap();
+    let before = std::fs::read(&cfg.push_state).unwrap();
+    let transport = FakeTransport::new(201);
+    let report = crate::testkit::run_once(&cfg, &public(), &transport, 0, 3).unwrap();
+    assert_eq!((report.due, report.acked), (1, 1));
+    assert_eq!(std::fs::read(&cfg.push_state).unwrap(), before);
+    let receipts = crate::testkit::list_receipts(&cfg.receipt_dir).unwrap();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].outcome, Outcome::Ack);
+    assert_eq!(receipts[0].generation, 1);
+}
+
+#[test]
 fn nested_snapshot_is_strict() {
     let snap = snapshot(1);
     assert!(valid_state(&snap));
     let bytes = serde_json::to_vec(&StateFile { push: snap.clone() }).unwrap();
     assert_eq!(parse_state(&bytes).unwrap(), snap);
     assert!(parse_state(b"{}").is_err());
-    let mut flat = snap.clone();
-    flat.subscriptions.clear();
-    assert!(parse_state(&serde_json::to_vec(&StateFile { push: flat }).unwrap()).is_err());
     let mut bad_event = snap;
     bad_event.subscriptions.values_mut().next().unwrap().events = vec!["modify".into()];
     assert!(parse_state(&serde_json::to_vec(&StateFile { push: bad_event }).unwrap()).is_err());
+}
+
+#[test]
+fn sender_accepts_empty_scope_and_counts_above_new_limits() {
+    let mut snap = snapshot(1);
+    let id = "a".repeat(32);
+    // Existing state may contain an empty scope or more records than a later
+    // lowered config; sender must still read it. Guest is sole writer.
+    snap.subscriptions.get_mut(&id).unwrap().locations = "".into();
+    snap.config.max_subscriptions = 1;
+    snap.config.max_outbox = 1;
+    let bytes = serde_json::to_vec(&StateFile { push: snap.clone() }).unwrap();
+    assert_eq!(parse_state(&bytes).unwrap(), snap);
+    let mut over = snapshot(1);
+    let b = "b".repeat(32);
+    over.subscriptions.insert(b.clone(), record(&b));
+    over.outbox.insert(b, pending(1, 0, 0));
+    over.config.max_subscriptions = 1;
+    over.config.max_outbox = 1;
+    let bytes = serde_json::to_vec(&StateFile { push: over.clone() }).unwrap();
+    assert_eq!(parse_state(&bytes).unwrap(), over);
+    let mut bad = snapshot(1);
+    bad.config.max_subscriptions = 0;
+    assert!(parse_state(&serde_json::to_vec(&StateFile { push: bad }).unwrap()).is_err());
 }
 
 #[test]
@@ -197,11 +246,20 @@ fn record_hash_is_the_exact_compact_array() {
 fn receipts_are_atomic_complete_and_lock_excludes_second_sender() {
     let dir = temp("receipt");
     let store = ReceiptStore::open(dir.clone()).unwrap();
+    let crashed = dir.join(format!(".{}.tmp", std::process::id()));
+    std::fs::write(&crashed, b"partial").unwrap();
     write_receipt(store.dir(), &receipt(Outcome::Ack, 3, 0, 0)).unwrap();
+    assert!(!crashed.exists());
     write_receipt(store.dir(), &receipt(Outcome::Ack, 3, 0, 0)).unwrap();
     let listed = store.list().unwrap();
     assert_eq!(listed.len(), 1);
     assert!(!listed[0].0.file_name().unwrap().to_string_lossy().starts_with('.'));
+    let loaded = &listed[0].1;
+    assert_eq!(listed[0].0.file_name().unwrap().to_string_lossy(), receipt_name(loaded));
+    // stale temp from a dead sender is ignored/cleaned and does not block.
+    std::fs::write(dir.join(".dead.tmp"), b"partial").unwrap();
+    let listed = store.list().unwrap();
+    assert_eq!(listed.len(), 1);
     let first = Lock::acquire(&dir).unwrap();
     assert!(Lock::acquire(&dir).is_err());
     drop(first);
@@ -256,8 +314,7 @@ fn deliver_with(status: u16) -> (Delivery, Vec<webpush_sender::push::PushRequest
         &transport,
         &TestRng(3),
         &clock,
-    )
-    .unwrap();
+    );
     (outcome, transport.requests())
 }
 
@@ -272,7 +329,27 @@ fn delivery_is_generic_and_status_mapped() {
     );
     assert_eq!(deliver_with(404).0, Delivery::Retire);
     assert_eq!(deliver_with(410).0, Delivery::Retire);
-    assert_eq!(deliver_with(400).0, Delivery::Retire);
+    assert_eq!(
+        deliver_with(400).0,
+        Delivery::Retry {
+            attempts: 2,
+            next_at: 3000
+        }
+    );
+    assert_eq!(
+        deliver_with(401).0,
+        Delivery::Retry {
+            attempts: 2,
+            next_at: 3000
+        }
+    );
+    assert_eq!(
+        deliver_with(403).0,
+        Delivery::Retry {
+            attempts: 2,
+            next_at: 3000
+        }
+    );
     assert_eq!(
         deliver_with(500).0,
         Delivery::Retry {
@@ -283,11 +360,11 @@ fn delivery_is_generic_and_status_mapped() {
 }
 
 #[test]
-fn non_global_dns_or_auth_failure_fails_closed() {
+fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
     let cfg = config(std::path::Path::new("/nonexistent"));
     let clock = TestClock(Cell::new(0));
     let loopback = TestResolver(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
-    let result = deliver(
+    let blocked = deliver(
         &record(&"a".repeat(32)),
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
@@ -297,18 +374,81 @@ fn non_global_dns_or_auth_failure_fails_closed() {
         &TestRng(3),
         &clock,
     );
-    assert_eq!(result.unwrap_err(), webpush_sender::Error::Ssrf("address"));
-    let auth = deliver(
+    assert_eq!(blocked, Delivery::Retire);
+    let mixed = TestResolver(vec![IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))]);
+    let mixed_outcome = deliver(
+        &record(&"a".repeat(32)),
+        &pending(1, 0, 0),
+        &vapid_key(&vapid()).unwrap(),
+        &cfg,
+        &mixed,
+        &FakeTransport::new(201),
+        &TestRng(3),
+        &clock,
+    );
+    assert_eq!(mixed_outcome, Delivery::Ack);
+    struct ErrResolver;
+    impl Resolver for ErrResolver {
+        fn resolve(&self, _: &str) -> Result<Vec<IpAddr>, webpush_sender::error::IoFailure> {
+            Err(webpush_sender::error::IoFailure)
+        }
+    }
+    let dns = deliver(
+        &record(&"a".repeat(32)),
+        &pending(1, 0, 0),
+        &vapid_key(&vapid()).unwrap(),
+        &cfg,
+        &ErrResolver,
+        &FakeTransport::new(201),
+        &TestRng(3),
+        &clock,
+    );
+    assert_eq!(dns, Delivery::Retry { attempts: 1, next_at: 1000 });
+    struct FailTransport;
+    impl webpush_sender::push::PushTransport for FailTransport {
+        fn send(&self, _: &webpush_sender::push::PushRequest) -> Result<webpush_sender::push::Reply, webpush_sender::error::IoFailure> {
+            Err(webpush_sender::error::IoFailure)
+        }
+    }
+    let io = deliver(
         &record(&"a".repeat(32)),
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
         &cfg,
         &public(),
-        &FakeTransport::new(401),
+        &FailTransport,
         &TestRng(3),
         &clock,
     );
-    assert!(matches!(auth, Err(webpush_sender::Error::Auth("push"))));
+    assert_eq!(io, Delivery::Retry { attempts: 1, next_at: 1000 });
+}
+
+#[test]
+fn exhausted_retry_becomes_explicit_retire_receipt() {
+    let dir = temp("exhausted");
+    let mut cfg = config(&dir);
+    cfg.max_attempts = 2;
+    // pending already attempted once; next failure reaches max => retire.
+    let mut snap = snapshot(1);
+    snap.outbox.get_mut(&"a".repeat(32)).unwrap().attempts = 1;
+    std::fs::write(&cfg.push_state, serde_json::to_vec(&StateFile { push: snap }).unwrap()).unwrap();
+    let store = ReceiptStore::open(cfg.receipt_dir.clone()).unwrap();
+    let transport = FakeTransport::new(500);
+    let sender = Sender {
+        cfg: &cfg,
+        resolver: &public(),
+        transport: &transport,
+        rng: &TestRng(3),
+        clock: &TestClock(Cell::new(1000)),
+    };
+    let report = sender.run_once(&store).unwrap();
+    assert_eq!((report.retried, report.retired), (0, 1));
+    let listed = store.list().unwrap();
+    assert_eq!(listed.len(), 1);
+    let receipt = &listed[0].1;
+    assert_eq!(receipt.outcome, Outcome::Retire);
+    assert_eq!(receipt.attempts, 2);
+    assert_eq!(receipt.next_at, 0);
 }
 
 #[test]

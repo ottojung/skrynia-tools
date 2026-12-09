@@ -73,14 +73,11 @@ pub fn valid(s: &PushSnapshot) -> bool {
         && s.config.max_subscriptions <= 1_000_000
         && s.config.max_outbox > 0
         && s.config.max_outbox <= 1_000_000
-        && s.subscriptions.len() <= s.config.max_subscriptions
-        && s.outbox.len() <= s.config.max_outbox
         && s.subscriptions.iter().all(|(id, r)| {
             id == &r.id
                 && hex(id, 32)
                 && hex(&r.grant_id, 32)
                 && hex(&r.cap_hash, 64)
-                && !r.locations.is_empty()
                 && !r.events.is_empty()
                 && r.events.iter().all(|e| event(e))
                 && !r.endpoint.is_empty()

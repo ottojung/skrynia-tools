@@ -66,6 +66,10 @@ memory.
 | `apps/admin/grant.js` | `grant.js` |
 | `apps/admin/grant_install.js` | `grant_install.js` |
 | `apps/admin/grant_admin.js` | `grant_admin.js` |
+| `apps/admin/release.js` | `release.js` |
+| `apps/admin/release_ui.js` | `release_ui.js` |
+| `apps/admin/app_bootstrap.html` | `app_bootstrap.html` |
+| `apps/admin/app_bootstrap.js` | `app_bootstrap.js` |
 
 Each file is hashed in bounded-memory chunks, then written with an
 ordinary streamed `create`, or after a public `head` comparison with a
@@ -81,15 +85,41 @@ startup hook that creates the root is coordinator-owned.
 ## Web administration
 
 `grant.html` is an ordinary static page reusing `binary_transport.js`
-and the shared `grant.js` request client. Its file installer writes a
+and the shared `grant.js` request client. Its generic file installer writes a
 selected local tree with ordinary `create`; an existing key is read
 publicly, compared by SHA-256, and replaced with `modify` plus its byte
 precondition. It never deletes, never retries an unknown outcome and has
-no special backend.
+no special backend. That direct installer is for raw objects and stable
+root assets, not for atomic release installation.
+
+Release management (`release.js` + `release_ui.js`) uses only the same
+operations. Release files live create-only under
+`apps/NAME/releases/ID/` (ID is a full Git SHA or an operator-chosen safe
+immutable identifier; `ready.json` is reserved and `index.html` is
+required). Identical existing bytes are accepted, conflicting bytes are
+refused, duplicate normalized paths are refused, and no write happens after
+sealing unless explicit verification of the same contents is requested.
+`ready.json` contains the exact file-set manifest digest and is written only
+after every file is acknowledged; an unknown outcome stops installation.
+`apps/NAME/active.json` is exactly `{release: ID}` and changes by one public
+read plus ordinary `create` or `modify` with an `ifSha256` CAS — a constant
+number of operations independent of retained-version count. Retained ready
+versions are listed with ordinary paginated `list` under
+`apps/NAME/releases/*` and verified against their ready markers; listing is
+not grant enumeration. Install the stable bootstrap (`index.html`,
+`bootstrap.js`) explicitly; it reads the public active pointer and redirects
+once to the immutable release, preserving path, query and fragment. Nginx
+routing of each app origin remains coordinator configuration.
+
+Along additionally requires `sw.js`, `manifest.webmanifest` and `icon.svg`
+at the stable app-origin root. Install those explicitly as stable root
+assets with the ordinary direct installer and keep them stable across
+releases. This is an installation requirement, not full PWA activation
+proof.
 
 The view displays no grant inventory because the specified interface
 offers no grant enumeration: `inspect` needs the exact grant ID plus a
 token of that same grant, so operators track IDs out of band. The page
 flags this traversal gap instead of inventing a privileged listing
-operation. Static application hosting through ordinary grant operations
-and full push subscriptions remain open integration questions.
+operation. The grant admin itself is installed directly at `apps/admin` by
+the CLI and is not yet versioned through the release layout.

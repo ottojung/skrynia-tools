@@ -11,3 +11,7 @@ The command creates a private new checkout, fetches the exact commit, verifies H
 The command executes repository-provided build code with the operator's local permissions. It is **not** a security sandbox. Only run it for code you trust, with an isolated unprivileged account/container and no grant tokens, production mounts, or unrelated secrets available. No deployment or server mutation happens during this step.
 
 Use the ordinary grant web administration interface to upload the resulting build directory to a versioned application release, using the selected full commit as its release ID. Do not place deployment credentials in the build directory. Activation and rollback use the separate active-pointer operation; the build step does not activate anything.
+
+The builder is the separate `skrynia-build-app` binary. The deployment CLI remains `skrynia-grant-cli OP`; there is no build operation on it and no default operation that could be confused with a build.
+
+Along also requires a service worker, web manifest and icon at the stable app-origin root. Install those three explicitly as stable root assets (`sw.js`, `manifest.webmanifest`, `icon.svg`) with the ordinary direct installer — before or independently of a versioned release — and keep them stable across releases. This documents the required explicit installation only; it does not claim full PWA activation or installability proof.

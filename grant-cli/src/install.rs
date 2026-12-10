@@ -3,17 +3,20 @@
 use super::dispatch::Output;
 use super::install_write::install_one;
 use skrynia_tools::grant::{Transport, UserToken};
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 const PREFIX: &str = "apps/admin";
-const ASSETS: [(&str, &str); 6] = [
+const ASSETS: [(&str, &str); 10] = [
     ("grant.html", "index.html"),
     ("styles.css", "styles.css"),
     ("binary_transport.js", "binary_transport.js"),
     ("grant.js", "grant.js"),
     ("grant_install.js", "grant_install.js"),
     ("grant_admin.js", "grant_admin.js"),
+    ("release.js", "release.js"),
+    ("release_ui.js", "release_ui.js"),
+    ("app_bootstrap.html", "app_bootstrap.html"),
+    ("app_bootstrap.js", "app_bootstrap.js"),
 ];
 
 pub fn run(

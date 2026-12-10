@@ -18,18 +18,38 @@ this bundle with ordinary grant `create`/`modify` operations:
 | `apps/admin/grant.js` | `grant.js` |
 | `apps/admin/grant_install.js` | `grant_install.js` |
 | `apps/admin/grant_admin.js` | `grant_admin.js` |
+| `apps/admin/release.js` | `release.js` |
+| `apps/admin/release_ui.js` | `release_ui.js` |
+| `apps/admin/app_bootstrap.html` | `app_bootstrap.html` |
+| `apps/admin/app_bootstrap.js` | `app_bootstrap.js` |
 
 - `grant.html` + `grant_admin.js` are the ordinary static client for the
   shared grant interface. They expose the specified object and grant
-  operations and install a local file tree as static application files.
+  operations.
 - `grant.js` is the shared request client: exact framing, operation headers,
   response decoding and input validation. The grant CLI uses the same
   operations from `src/grant`.
-- `grant_install.js` writes every file with ordinary `create`, or after a
-  public `head` comparison with `modify` plus its byte precondition. It never
-  deletes and never replays a write after an unknown outcome.
+- `grant_install.js` is the generic raw object installer: ordinary `create`,
+  or after a public `head` comparison `modify` plus its byte precondition. It
+  never deletes and never replays a write after an unknown outcome. It is not
+  described as an atomic release install.
+- `release.js` + `release_ui.js` provide cooperative immutable releases:
+  create-only files under `apps/NAME/releases/ID/`, `ready.json` sealing with
+  an exact file-set manifest digest, an `apps/NAME/active.json` digest CAS,
+  and retained-version listing via ordinary paginated `list`. Activation is
+  a constant number of operations.
+- `app_bootstrap.html` + `app_bootstrap.js` are the stable entry installed at
+  `apps/NAME/index.html` and `apps/NAME/bootstrap.js`. The bootstrap loads
+  `/active.json` with no token and redirects once to the immutable release,
+  preserving path, query and fragment; the HTML loads `/bootstrap.js` from
+  the stable root so nested deep URLs resolve correctly. App-origin routing
+  is coordinator configuration.
 - `binary_transport.js` is the generic HTTP transport and public Program 0
   prefix. It adds no version byte, token or application metadata.
+
+Stable PWA assets (`sw.js`, `manifest.webmanifest`, `icon.svg`) must be
+explicitly installed at the stable app-origin root with the ordinary direct
+installer; they are not synthesized by release installation.
 
 There is no special administration backend, account model or privileged
 runtime endpoint. Reads of known keys are public. Object mutations, listing,
@@ -62,6 +82,7 @@ node tests/web-admin-v3/management/binary_transport_bounds.mjs
 node tests/web-admin-v3/management/p0_framing_decode.mjs
 node tests/web-admin-v3/management/program_management.mjs
 node tests/web-admin-v3/management/program_management_ui.mjs
+node tests/web-admin-v3/management/release.mjs
 ```
 
 `tests/web-admin-v3/management/grant.mjs` also needs the built

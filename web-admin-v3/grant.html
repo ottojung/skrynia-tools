@@ -70,9 +70,43 @@
     <p>Choose files or one directory, not both. Directory installation preserves nested paths relative to the selected directory; its name is not part of the target key.</p>
     <button type="submit">Install with the user token above</button>
   </form>
-  <p>Every file is written with the ordinary <code>create</code> operation. An existing key is read publicly, compared by SHA-256, and replaced with <code>modify</code> plus its byte precondition. Nothing is deleted, no write is replayed after an unknown outcome, and the endpoint, program ID and user token are exactly the fields above. This is how the web admin installs applications: there is no special backend.</p>
+  <p>Every file is written with the ordinary <code>create</code> operation. An existing key is read publicly, compared by SHA-256, and replaced with <code>modify</code> plus its byte precondition. Nothing is deleted, no write is replayed after an unknown outcome, and the endpoint, program ID and user token are exactly the fields above. This is a generic raw object installer, not an atomic release install; use the release management below for immutable releases.</p>
   <p id="install-status" role="status" aria-live="polite"></p>
   <pre id="install-report"></pre>
+</section>
+
+<section>
+  <h2>Release management</h2>
+  <p>Cooperative immutable releases over the same ordinary grant operations. Files are written create-only under <code>apps/NAME/releases/ID/</code>, then sealed by <code>ready.json</code>. The active pointer is <code>apps/NAME/active.json</code>, changed only by one digest CAS. No new guest opcode or backend is involved.</p>
+  <form id="release-install-form">
+    <label>Application name <input id="release-app" type="text" autocomplete="off" spellcheck="false" placeholder="demo"></label>
+    <label>Release ID <input id="release-id" type="text" autocomplete="off" spellcheck="false" placeholder="full Git SHA or immutable release name"></label>
+    <label>Release files <input id="release-files" type="file" multiple></label>
+    <label>Or built app directory <input id="release-directory" type="file" webkitdirectory multiple></label>
+    <p>Choose files or one directory, not both. <code>index.html</code> is required. <code>ready.json</code> is reserved. Normalized duplicate paths, writes after sealing and conflicting existing bytes are refused.</p>
+    <label><input id="release-verify-sealed" type="checkbox"> Verify an already sealed release instead of writing</label>
+    <button type="submit">Seal and install release</button>
+  </form>
+  <p id="release-status" role="status" aria-live="polite"></p>
+  <pre id="release-report"></pre>
+
+  <form id="release-activate-form">
+    <label>Activate release ID <input id="release-activate-id" type="text" autocomplete="off" spellcheck="false"></label>
+    <button type="submit">Activate with digest CAS</button>
+  </form>
+  <p id="release-active-status" role="status" aria-live="polite"></p>
+  <pre id="release-active-report"></pre>
+
+  <h3>Retained ready versions</h3>
+  <button id="release-refresh" type="button">Refresh ready versions</button>
+  <div id="release-versions"></div>
+
+  <form id="release-bootstrap-form">
+    <button type="submit">Install or verify stable bootstrap</button>
+  </form>
+  <p>Writes <code>apps/NAME/index.html</code> and <code>apps/NAME/bootstrap.js</code>. The bootstrap reads the public active pointer and redirects to the immutable release; nginx routing of the app origin is separate.</p>
+  <p id="release-bootstrap-status" role="status" aria-live="polite"></p>
+  <pre id="release-bootstrap-report"></pre>
 </section>
 
 <section>
@@ -80,10 +114,14 @@
   <ul>
     <li>The interface offers no grant enumeration: <code>inspect</code> needs the exact grant ID plus a token of that same grant. Track IDs out of band.</li>
     <li>The root issuer token cannot write objects and the root has no user token until one is issued. Bootstrap the first user credential with <code>issue-token</code>, then use that user token for everything else.</li>
-    <li>Push subscriptions and static application hosting through grant operations remain open integration questions; this view sends only the ordinary object and grant operations above.</li>
+    <li>Push subscriptions remain an open integration question; this view sends only the ordinary object and grant operations above.</li>
+    <li>Static hosting is cooperative: the stable bootstrap and release layout use ordinary objects, but nginx routing of each app origin is operator/coordinator configuration, not a grant operation.</li>
+    <li>The admin bundle itself is installed directly at <code>apps/admin</code> by the CLI; it is not yet versioned through the release layout.</li>
+    <li>Git build ingestion is not implemented: the operator supplies the release ID and already-built files. Retained-release listing uses ordinary grant <code>list</code> authority, not a separate version registry.</li>
   </ul>
 </section>
 </main>
 <script type="module" src="./grant_admin.js"></script>
+<script type="module" src="./release_ui.js"></script>
 </body>
 </html>

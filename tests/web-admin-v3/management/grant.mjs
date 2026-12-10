@@ -304,12 +304,12 @@ try {
   };
   const assets = join(work, 'assets');
   await mkdir(assets, {recursive: true});
-  const shipped = ['grant.html', 'styles.css', 'binary_transport.js', 'grant.js', 'grant_install.js', 'grant_admin.js'];
+  const shipped = ['grant.html', 'styles.css', 'binary_transport.js', 'grant.js', 'grant_install.js', 'grant_admin.js', 'release.js', 'release_ui.js', 'app_bootstrap.html', 'app_bootstrap.js'];
   for (const name of shipped) await writeFile(join(assets, name), await readFile(join(root, 'web-admin-v3', name)));
   const installBase = [...base, '--assets', assets, '--token', 'user-token'];
   const first = await run(['install-web-admin', ...installBase]);
   assert.equal(first.code, 0, first.stdout + first.stderr);
-  const expected = ['binary_transport.js', 'grant.js', 'grant_admin.js', 'grant_install.js', 'index.html', 'styles.css'].map(n => 'apps/admin/' + n).sort();
+  const expected = ['binary_transport.js', 'grant.js', 'grant_admin.js', 'grant_install.js', 'index.html', 'styles.css', 'release.js', 'release_ui.js', 'app_bootstrap.html', 'app_bootstrap.js'].map(n => 'apps/admin/' + n).sort();
   assert.deepEqual([...adminStore.keys()].sort(), expected);
   assert.ok(!adminStore.has('apps/admin/program_management.html'));
   assert.ok(!adminStore.has('apps/admin/main.js'));

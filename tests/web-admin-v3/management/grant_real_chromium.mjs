@@ -36,7 +36,8 @@ function need(name) {
   return v;
 }
 
-const ASSETS = ['grant.html', 'styles.css', 'binary_transport.js', 'grant.js', 'grant_install.js', 'grant_admin.js'];
+const ASSETS = ['grant.html', 'styles.css', 'binary_transport.js', 'grant.js', 'grant_install.js', 'grant_admin.js',
+  'release.js', 'release_ui.js', 'app_bootstrap.html', 'app_bootstrap.js'];
 const MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'};
 
 async function freePort() {

@@ -3,7 +3,7 @@
 import {createGrantClient} from './grant.js';
 import {selectedInstallPath} from './grant_install.js';
 import {
-  activateRelease, installBootstrap, installRelease, listReadyReleases,
+  activateRelease, assertReleaseSelection, installBootstrap, installRelease, listReadyReleases,
 } from './release.js';
 
 const $ = id => document.getElementById(id);
@@ -68,14 +68,24 @@ $('release-install-form').addEventListener('submit', async event => {
   }
 });
 
-async function activate(id) {
+function selection() {
+  return {
+    app: app(),
+    endpoint: $('grant-endpoint').value.trim(),
+    programId: $('grant-program').value.trim(),
+  };
+}
+
+async function activate(id, bound) {
   status('release-active-status', 'Activating…');
   $('release-active-report').textContent = '';
   try {
-    const result = await activateRelease(client(), {app: app(), release: id, token: token()});
+    const current = selection();
+    if (bound) assertReleaseSelection(bound, current);
+    // No list traversal here: activation stays a constant number of requests.
+    const result = await activateRelease(client(), {app: current.app, release: id, token: token()});
     status('release-active-status', result.changed ? 'Active release changed.' : 'Release already active.');
     report('release-active-report', result);
-    await refreshVersions();
   } catch (error) {
     status('release-active-status', failure(error));
   }
@@ -83,7 +93,7 @@ async function activate(id) {
 
 $('release-activate-form').addEventListener('submit', async event => {
   event.preventDefault();
-  await activate($('release-activate-id').value.trim());
+  await activate($('release-activate-id').value.trim(), null);
 });
 
 function versionRow(entry) {
@@ -97,7 +107,8 @@ function versionRow(entry) {
   button.type = 'button';
   button.textContent = 'Activate';
   button.disabled = !entry.marker;
-  button.addEventListener('click', () => activate(entry.release));
+  const bound = selection();
+  button.addEventListener('click', () => activate(entry.release, bound));
   row.append(button);
   return row;
 }
@@ -123,8 +134,12 @@ $('release-bootstrap-form').addEventListener('submit', async event => {
   status('release-bootstrap-status', 'Installing…');
   $('release-bootstrap-report').textContent = '';
   try {
-    const html = await (await fetch('./app_bootstrap.html', {cache: 'no-store'})).text();
-    const script = await (await fetch('./app_bootstrap.js', {cache: 'no-store'})).text();
+    const htmlReply = await fetch('./app_bootstrap.html', {cache: 'no-store'});
+    if (!htmlReply.ok) throw Error('bootstrap HTML unavailable (HTTP ' + htmlReply.status + ')');
+    const scriptReply = await fetch('./app_bootstrap.js', {cache: 'no-store'});
+    if (!scriptReply.ok) throw Error('bootstrap script unavailable (HTTP ' + scriptReply.status + ')');
+    const html = await htmlReply.text();
+    const script = await scriptReply.text();
     const result = await installBootstrap(client(), {app: app(), token: token(), html, script});
     status('release-bootstrap-status', 'Stable bootstrap installed or verified.');
     report('release-bootstrap-report', result);

@@ -108,8 +108,11 @@ the publication tree; published source ancestors remain controlled.
 ## Release and recovery
 
 Build the exact source revision in an appropriately constrained environment.
-Immutable code identity and a monotonic active revision protect code rollback
-against ordinary A-B-A replay. A code rollback does not roll back data.
+Immutable code identity protects code rollback. The ordinary native service
+uses a monotonic active revision; the grant static-release pointer
+(`active.json`) instead uses an `ifSha256` byte CAS with no monotonic revision,
+so it rejects stale writes against the observed bytes but makes no A-B-A
+replay claim. A code rollback does not roll back data.
 Separate static asset verification, backup, import, authorization and recovery
 plans are required before production promotion.
 

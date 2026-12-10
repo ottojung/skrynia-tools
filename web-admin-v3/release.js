@@ -4,6 +4,7 @@
 // pointer is a one-object digest CAS.
 import {grantHeaders, sha256Hex} from './grant.js';
 
+export const MANIFEST_FILE = 'manifest.json';
 export const READY_FILE = 'ready.json';
 export const ACTIVE_FILE = 'active.json';
 export const BOOTSTRAP_FILE = 'bootstrap.js';
@@ -14,7 +15,7 @@ const GIT_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const OPERATOR_ID_RE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/;
 const PATH_PART_RE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
 const HEX64 = /^[0-9a-f]{64}$/;
-const RESERVED = new Set([READY_FILE, ACTIVE_FILE, BOOTSTRAP_FILE]);
+const RESERVED = new Set([MANIFEST_FILE, READY_FILE, ACTIVE_FILE, BOOTSTRAP_FILE]);
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
@@ -23,6 +24,11 @@ const invalidData = message => Object.assign(Error(message), {code: 'invalid_dat
 const conflict = message => Object.assign(Error(message), {code: 'conflict'});
 const notReady = message => Object.assign(Error(message), {code: 'release_not_ready'});
 const sealed = message => Object.assign(Error(message), {code: 'release_sealed'});
+
+// Canonical ASCII order: compare UTF-16 code units, never a process locale.
+export function asciiCompare(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 export function assertAppName(app) {
   if (typeof app !== 'string' || !APP_RE.test(app)) {
@@ -66,6 +72,10 @@ export function releaseKey(app, release, rel) {
   return releasePrefix(app, release) + '/' + normalizeReleasePath(rel);
 }
 
+export function manifestKey(app, release) {
+  return releasePrefix(app, release) + '/' + MANIFEST_FILE;
+}
+
 export function readyKey(app, release) {
   return releasePrefix(app, release) + '/' + READY_FILE;
 }
@@ -92,7 +102,7 @@ function normalizedFiles(files) {
     byPath.set(path, {path, bytes});
   }
   if (!byPath.has('index.html')) throw invalidInput('A release requires index.html');
-  return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
+  return [...byPath.values()].sort((a, b) => asciiCompare(a.path, b.path));
 }
 
 export async function releaseEntries(files) {
@@ -237,10 +247,22 @@ async function writeExactCas(client, token, key, bytes, localSha) {
   return 'updated';
 }
 
+function sameBytes(left, right) {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) if (left[i] !== right[i]) return false;
+  return true;
+}
+
 async function verifySealed(client, app, release, entries) {
+  const claimReply = await getPublic(client, manifestKey(app, release));
+  if (!claimReply) throw conflict('Sealed release has no manifest claim');
+  const claim = parseReadyMarker(claimReply.body, app, release);
   const markerReply = await getPublic(client, readyKey(app, release));
   if (!markerReply) throw notReady('Release has no ready marker: ' + release);
   const marker = parseReadyMarker(markerReply.body, app, release);
+  if (claim.files !== marker.files || claim.manifest !== marker.manifest) {
+    throw conflict('Manifest claim and ready marker disagree');
+  }
   if (marker.files !== entries.length || marker.manifest !== await manifestDigest(entries)) {
     throw conflict('Provided files do not match the sealed release manifest');
   }
@@ -258,6 +280,8 @@ export async function installRelease(client, {app, release, token, files, allowS
   assertReleaseId(release);
   assertToken(token);
   const entries = await releaseEntries(files);
+  const markerBytes = await readyMarker(app, release, entries);
+  const markerSha = await sha256Hex(markerBytes);
   const existingReady = await headPublic(client, readyKey(app, release));
   if (existingReady) {
     if (!allowSealedVerify) {
@@ -266,6 +290,23 @@ export async function installRelease(client, {app, release, token, files, allowS
     const marker = await verifySealed(client, app, release, entries);
     return {sealed: true, verified: true, created: [], unchanged: entries.map(e => e.path), marker};
   }
+  // Claim the exact immutable file set before any asset write. A competing
+  // installer with different files is refused here, never after partial writes.
+  const claim = await createExact(client, token, manifestKey(app, release), markerBytes, markerSha);
+  if (claim === 'exists') {
+    const existing = await getPublic(client, manifestKey(app, release));
+    if (!existing || !sameBytes(existing.body, markerBytes)) {
+      throw conflict('Release manifest claim exists with a different file set');
+    }
+    const readyAfterClaim = await headPublic(client, readyKey(app, release));
+    if (readyAfterClaim) {
+      if (!allowSealedVerify) {
+        throw sealed('Release was sealed concurrently; explicit verification is required');
+      }
+      const marker = await verifySealed(client, app, release, entries);
+      return {sealed: true, verified: true, created: [], unchanged: entries.map(e => e.path), marker};
+    }
+  }
   const created = [];
   const unchanged = [];
   for (const entry of entries) {
@@ -273,12 +314,10 @@ export async function installRelease(client, {app, release, token, files, allowS
     const outcome = await writeImmutable(client, token, key, entry.bytes, entry.sha256, onStep);
     (outcome === 'created' ? created : unchanged).push(entry.path);
   }
-  const markerBytes = await readyMarker(app, release, entries);
-  const markerSha = await sha256Hex(markerBytes);
   const seal = await createExact(client, token, readyKey(app, release), markerBytes, markerSha);
   if (seal === 'exists') {
     const current = await getPublic(client, readyKey(app, release));
-    if (!current || !current.body.every((b, i) => b === markerBytes[i]) || current.body.length !== markerBytes.length) {
+    if (!current || !sameBytes(current.body, markerBytes)) {
       throw conflict('Release ready marker already exists with different contents');
     }
   }
@@ -297,8 +336,9 @@ export async function activateRelease(client, {app, release, token}) {
   assertAppName(app);
   assertReleaseId(release);
   assertToken(token);
-  const ready = await headPublic(client, readyKey(app, release));
+  const ready = await getPublic(client, readyKey(app, release));
   if (!ready) throw notReady('Release is not sealed: ' + release);
+  parseReadyMarker(ready.body, app, release);
   const current = await readActive(client, app);
   const body = activeBody(release);
   if (current && current.release === release) {
@@ -366,7 +406,7 @@ export async function listReadyReleases(client, {app, token, limit = 1000}) {
     try { releases.add(assertReleaseId(release)); } catch {}
   }
   const entries = [];
-  for (const release of [...releases].sort()) {
+  for (const release of [...releases].sort(asciiCompare)) {
     const key = readyKey(app, release);
     try {
       const reply = await getPublic(client, key);
@@ -386,9 +426,21 @@ export async function installBootstrap(client, {app, token, html, script}) {
     throw invalidInput('Bootstrap HTML and script are required');
   }
   const report = {};
-  report['index.html'] = await writeExactCas(client, token, stableIndexKey(app),
-    textEncoder.encode(html), await sha256Hex(textEncoder.encode(html)));
+  // Script first: the stable HTML must never reference a missing script.
   report[BOOTSTRAP_FILE] = await writeExactCas(client, token, bootstrapKey(app),
     textEncoder.encode(script), await sha256Hex(textEncoder.encode(script)));
+  report['index.html'] = await writeExactCas(client, token, stableIndexKey(app),
+    textEncoder.encode(html), await sha256Hex(textEncoder.encode(html)));
   return report;
+}
+
+// A rendered version row is bound to the app/endpoint/program it was listed
+// from. Reusing it after any of those inputs changes is refused.
+export function assertReleaseSelection(bound, current) {
+  for (const field of ['app', 'endpoint', 'programId']) {
+    if (!bound || bound[field] !== current[field]) {
+      throw Object.assign(Error('Stale release row: ' + field + ' changed'), {code: 'stale_selection'});
+    }
+  }
+  return true;
 }

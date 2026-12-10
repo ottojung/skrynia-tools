@@ -34,10 +34,12 @@ this bundle with ordinary grant `create`/`modify` operations:
   never deletes and never replays a write after an unknown outcome. It is not
   described as an atomic release install.
 - `release.js` + `release_ui.js` provide cooperative immutable releases:
-  create-only files under `apps/NAME/releases/ID/`, `ready.json` sealing with
-  an exact file-set manifest digest, an `apps/NAME/active.json` digest CAS,
-  and retained-version listing via ordinary paginated `list`. Activation is
-  a constant number of operations.
+  a create-only `manifest.json` file-set claim before any asset write,
+  create-only asset files under `apps/NAME/releases/ID/`, `ready.json` sealing
+  last with the exact file-set manifest digest, an `apps/NAME/active.json`
+  digest CAS, and retained-version listing via ordinary paginated `list`.
+  Activation is a constant number of operations. The active pointer CAS is a
+  byte digest CAS, not a revision CAS; it makes no A-B-A replay claim.
 - `app_bootstrap.html` + `app_bootstrap.js` are the stable entry installed at
   `apps/NAME/index.html` and `apps/NAME/bootstrap.js`. The bootstrap loads
   `/active.json` with no token and redirects once to the immutable release,

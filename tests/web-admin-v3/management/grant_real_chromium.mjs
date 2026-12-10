@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Real Chromium proof of the installed grant admin (six static assets only)
-// against an ordinary shared grant guest. No simulator, no special admin WASM.
-// Boots disposable kernel + dumb P0 + compiled grant guest, installs the six
-// assets through ordinary grant operations, serves them as a static origin that
-// reverse-proxies /_skrynia/ to the kernel, then drives the real UI to mint a
-// scoped child credential and install another static app.
+// Real Chromium proof of the installed grant admin bundle against an ordinary
+// shared grant guest. No simulator, no special admin WASM. Boots disposable
+// kernel + dumb P0 + compiled grant guest, installs the bundle through ordinary
+// grant operations, serves it as a static origin that reverse-proxies
+// /_skrynia/ to the kernel, then drives the real UI to mint a scoped child
+// credential, install and A-B-A activate versioned releases and install the
+// stable bootstrap.
 //
 // Run with a durable compiled stack, for example:
 //   SKRYNIA_KERNEL_BIN=<kernel-release> SKRYNIA_P0_WASM=<program0.wasm> \
@@ -246,7 +247,7 @@ async function main() {
     await set('grant-locations', 'apps/demo/*');
     await set('grant-operations', 'create,modify,delete,list');
     await set('grant-max-bytes', '100000');
-    await set('grant-max-objects', '10');
+    await set('grant-max-objects', '50');
     await set('grant-op', 'delegate');
     await evaluate("document.getElementById('grant-form').requestSubmit(); true");
     await until(evaluate, "document.getElementById('grant-status').textContent.includes('Acknowledged')", 'delegate acknowledged');
@@ -299,7 +300,59 @@ async function main() {
     const deniedText = await evaluate("document.getElementById('grant-status').textContent");
     assert.match(deniedText, /location_not_authorized|grant_operation_forbidden|denied/);
 
-    console.log(JSON.stringify({ok: true, installed: report.created, seenProxyRequests: seen.length}));
+    // Versioned release management through the real UI and compiled guest.
+    const relA = 'a'.repeat(40), relB = 'b'.repeat(40);
+    for (const [id, title] of [[relA, 'release A'], [relB, 'release B']]) {
+      const dir = join(tmp, id);
+      await mkdir(join(dir, 'assets'), {recursive: true});
+      await writeFile(join(dir, 'index.html'), `<!doctype html><h1>${title}</h1>\n`);
+      await writeFile(join(dir, 'assets', 'app.js'), `console.log(${JSON.stringify(title)})\n`);
+    }
+    const chooseReleaseDirectory = async id => {
+      const {root: domRoot} = await send('DOM.getDocument');
+      const {nodeId} = await send('DOM.querySelector', {nodeId: domRoot.nodeId, selector: '#release-directory'});
+      await send('DOM.setFileInputFiles', {files: [join(tmp, id)], nodeId});
+      const expected = JSON.stringify([id + '/assets/app.js', id + '/index.html']);
+      await until(evaluate,
+        `JSON.stringify(Array.from(document.getElementById('release-directory').files, f => f.webkitRelativePath).sort()) === ${JSON.stringify(expected)}`,
+        'release directory enumerated');
+    };
+    const installUiRelease = async id => {
+      await set('release-app', 'demo');
+      await set('release-id', id);
+      await chooseReleaseDirectory(id);
+      await evaluate("document.getElementById('release-install-form').requestSubmit(); true");
+      await until(evaluate, "document.getElementById('release-status').textContent.includes('Release sealed')", 'release sealed ' + id, 400);
+    };
+    const activateUiRelease = async id => {
+      await set('release-activate-id', id);
+      await evaluate("document.getElementById('release-activate-form').requestSubmit(); true");
+      await until(evaluate, "document.getElementById('release-active-status').textContent.includes('Active release changed')", 'release activated ' + id, 400);
+    };
+    await installUiRelease(relA);
+    await activateUiRelease(relA);
+    await installUiRelease(relB);
+    await activateUiRelease(relB);
+    await activateUiRelease(relA);
+    const activeReply = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/active.json'});
+    assert.deepEqual(JSON.parse(Buffer.from(activeReply.body).toString('utf8')), {release: relA});
+    for (const id of [relA, relB]) {
+      const ready = await call(appOrigin, programId, {v: 1, op: 'get', key: `apps/demo/releases/${id}/ready.json`});
+      assert.equal(JSON.parse(Buffer.from(ready.body).toString('utf8')).release, id);
+    }
+    console.log('PASS Chromium release UI installs and A-B-A activates immutable releases through the compiled guest');
+
+    // Stable bootstrap installation and reads through the compiled guest.
+    await set('release-app', 'demo');
+    await evaluate("document.getElementById('release-bootstrap-form').requestSubmit(); true");
+    await until(evaluate, "document.getElementById('release-bootstrap-status').textContent.includes('installed or verified')", 'bootstrap installed', 400);
+    const stableHtml = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/index.html'});
+    assert.match(Buffer.from(stableHtml.body).toString('utf8'), /src="\/bootstrap\.js"/);
+    const stableScript = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/bootstrap.js'});
+    assert.match(Buffer.from(stableScript.body).toString('utf8'), /location\.replace/);
+    console.log('PASS Chromium installs the stable bootstrap with an absolute /bootstrap.js entry');
+
+    console.log(JSON.stringify({ok: true, installed: report.created, releases: [relA, relB], seenProxyRequests: seen.length}));
   } finally {
     try { if (browser) await stopProc(browser); } catch {}
     try { if (staticServer) await new Promise(ok => staticServer.close(ok)); } catch {}

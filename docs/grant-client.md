@@ -103,7 +103,11 @@ sealing unless explicit verification of the same contents is requested.
 after every file is acknowledged; an unknown outcome stops installation.
 `apps/NAME/active.json` is exactly `{release: ID}` and changes by one public
 read plus ordinary `create` or `modify` with an `ifSha256` CAS — a constant
-number of operations independent of retained-version count. Retained ready
+number of operations independent of retained-version count. This is a byte
+(digest) CAS, not a revision CAS: it rejects a stale write only while the
+pointer bytes differ from the expected digest. It carries no monotonic
+revision, so it cannot distinguish an A-B-A replay where the bytes return to
+an earlier value. Retained ready
 versions are listed with ordinary paginated `list` under
 `apps/NAME/releases/*` and verified against their ready markers; listing is
 not grant enumeration. Install the stable bootstrap (`index.html`,

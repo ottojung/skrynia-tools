@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {sha256Hex} from '../../../web-admin-v3/grant.js';
 import {
-  activateRelease, activeBody, activeKey, assertReleaseId, bootstrapKey, installBootstrap,
-  installRelease, listReadyReleases, manifestDigest, normalizeReleasePath, parseActive,
-  parseReadyMarker, readyKey, readyMarker, releaseEntries, releaseKey, stableIndexKey,
+  activateRelease, activeBody, activeKey, asciiCompare, assertReleaseId, assertReleaseSelection,
+  bootstrapKey, installBootstrap, installRelease, listReadyReleases, manifestDigest, manifestKey,
+  normalizeReleasePath, parseActive, parseReadyMarker, readyKey, readyMarker, releaseEntries,
+  releaseKey, stableIndexKey,
 } from '../../../web-admin-v3/release.js';
 
 const encoder = new TextEncoder();
@@ -96,8 +97,10 @@ assert.throws(() => assertReleaseId('ready.json'), /Release identifier/);
   assert.deepEqual(result.created, ['assets/app.js', 'index.html']);
   assert.equal(decoder.decode(service.objects.get(releaseKey(app, relA, 'index.html'))), '<h1>A</h1>');
   const creates = service.calls.filter(c => c.op === 'create').map(c => c.key);
-  assert.equal(creates.at(-1), readyKey(app, relA));
+  assert.equal(creates[0], manifestKey(app, relA), 'manifest claim is first');
+  assert.equal(creates.at(-1), readyKey(app, relA), 'ready marker is last');
   assert.equal(creates.filter(k => k.endsWith('/ready.json')).length, 1);
+  assert.deepEqual(service.objects.get(manifestKey(app, relA)), service.objects.get(readyKey(app, relA)));
   const marker = parseReadyMarker(service.objects.get(readyKey(app, relA)), app, relA);
   assert.equal(marker.files, 2);
   assert.equal(marker.manifest, await manifestDigest(await releaseEntries(fileA)));
@@ -132,8 +135,33 @@ await assert.rejects(install(fakeService(), relA,
   const service = fakeService();
   service.unknownNext('create', releaseKey(app, relA, 'assets/app.js'));
   await assert.rejects(install(service, relA, fileA), error => error.code === 'transport_unknown');
-  assert.equal(service.calls.filter(c => c.op === 'create').length, 1);
+  assert.equal(service.calls.filter(c => c.op === 'create').length, 2, 'manifest then one asset');
+  assert.ok(service.objects.has(manifestKey(app, relA)));
   assert.ok(!service.objects.has(readyKey(app, relA)));
+}
+
+// An unknown manifest claim writes no asset at all.
+{
+  const service = fakeService();
+  service.unknownNext('create', manifestKey(app, relA));
+  await assert.rejects(install(service, relA, fileA), error => error.code === 'transport_unknown');
+  assert.equal(service.calls.filter(c => c.op === 'create').length, 1);
+  assert.equal(service.objects.size, 0);
+}
+
+// A competing disjoint file set cannot add assets after an earlier claim.
+{
+  const service = fakeService();
+  service.unknownNext('create', readyKey(app, relA));
+  await assert.rejects(install(service, relA, fileA), error => error.code === 'transport_unknown');
+  const claimed = new Map(service.objects);
+  await assert.rejects(install(service, relA, fileB),
+    error => error.code === 'conflict' && /different file set/.test(error.message));
+  assert.deepEqual(service.objects, claimed, 'conflicting installer writes nothing');
+  assert.equal(decoder.decode(service.objects.get(releaseKey(app, relA, 'index.html'))), '<h1>A</h1>');
+  const retried = await install(service, relA, fileA);
+  assert.equal(retried.sealed, true, 'matching explicit retry finishes the release');
+  assert.ok(service.objects.has(readyKey(app, relA)));
 }
 
 // A sealed release is write-frozen unless explicitly verified.
@@ -162,10 +190,12 @@ await assert.rejects(install(fakeService(), relA,
   await install(service, relB, fileB);
   let before = service.calls.length;
   assert.equal((await activateRelease(service, {app, release: relA, token})).changed, true);
-  assert.equal(service.calls.length - before, 3, 'ready head, active get, active create');
+  assert.deepEqual(service.calls.slice(before).map(c => c.op + ':' + c.key),
+    ['get:' + readyKey(app, relA), 'get:' + activeKey(app), 'create:' + activeKey(app)]);
   before = service.calls.length;
   assert.equal((await activateRelease(service, {app, release: relB, token})).changed, true);
-  assert.equal(service.calls.length - before, 3, 'ready head, active get, active CAS');
+  assert.deepEqual(service.calls.slice(before).map(c => c.op + ':' + c.key),
+    ['get:' + readyKey(app, relB), 'get:' + activeKey(app), 'modify:' + activeKey(app)]);
   before = service.calls.length;
   assert.equal((await activateRelease(service, {app, release: relA, token})).changed, true);
   assert.equal(service.calls.length - before, 3, 'A-B-A stays constant work');
@@ -174,6 +204,18 @@ await assert.rejects(install(fakeService(), relA,
   assert.equal(modifies.length, 2);
   assert.equal(modifies[0].ifSha256, await sha256Hex(activeBody(relA)));
   assert.equal(modifies[1].ifSha256, await sha256Hex(activeBody(relB)));
+}
+
+// Activation validates the actual ready marker body, not mere existence.
+{
+  const service = fakeService();
+  await install(service, relA, fileA);
+  service.objects.set(readyKey(app, relA), bytes('not a marker'));
+  const before = service.calls.length;
+  await assert.rejects(activateRelease(service, {app, release: relA, token}),
+    error => error.code === 'invalid_data');
+  assert.equal(service.calls.length - before, 1, 'only the ready get runs');
+  assert.ok(!service.objects.has(activeKey(app)));
 }
 
 // A failed CAS reports conflict and is never retried.
@@ -228,11 +270,38 @@ await assert.rejects(install(fakeService(), relA,
   assert.deepEqual(first, {'index.html': 'created', 'bootstrap.js': 'created'});
   assert.equal(decoder.decode(service.objects.get(stableIndexKey(app))), html);
   assert.equal(decoder.decode(service.objects.get(bootstrapKey(app))), script);
+  const creates = service.calls.filter(c => c.op === 'create').map(c => c.key);
+  assert.ok(creates.indexOf(bootstrapKey(app)) < creates.indexOf(stableIndexKey(app)),
+    'bootstrap script is written before the HTML that references it');
   const second = await installBootstrap(service, {app, token, html, script});
   assert.deepEqual(second, {'index.html': 'unchanged', 'bootstrap.js': 'unchanged'});
   const third = await installBootstrap(service, {app, token, html, script: 'location.replace("/y")'});
   assert.equal(third['bootstrap.js'], 'updated');
   assert.equal(service.calls.filter(c => c.op === 'modify').length, 1);
+}
+
+// File ordering and manifest identity are canonical ASCII, not locale order.
+{
+  const unordered = [
+    {rel: 'a.js', bytes: bytes('lower')},
+    {rel: 'index.html', bytes: bytes('<html>')},
+    {rel: 'B.js', bytes: bytes('upper')},
+  ];
+  const forward = await releaseEntries(unordered);
+  const reverse = await releaseEntries([...unordered].reverse());
+  assert.deepEqual(forward.map(e => e.path), ['B.js', 'a.js', 'index.html']);
+  assert.equal(await manifestDigest(forward), await manifestDigest(reverse));
+  assert.equal(asciiCompare('B.js', 'a.js'), -1);
+}
+
+// A stale listed row cannot act on a changed app, endpoint or program.
+{
+  const bound = {app: 'demo', endpoint: 'https://a.test/_skrynia/', programId: 'a'.repeat(64)};
+  assert.equal(assertReleaseSelection(bound, {...bound}), true);
+  for (const field of ['app', 'endpoint', 'programId']) {
+    assert.throws(() => assertReleaseSelection(bound, {...bound, [field]: 'changed'}),
+      error => error.code === 'stale_selection');
+  }
 }
 
 console.log('release management: install, seal, CAS activation, pagination and bootstrap tests passed');

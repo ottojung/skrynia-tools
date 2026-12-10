@@ -1,10 +1,18 @@
-//! One static file through ordinary head/create/modify with ack verification.
+//! Ordinary immutable creation and active-pointer byte CAS.
+mod bytes;
+mod file;
 mod head;
-use head::{current, sha};
-use skrynia_tools::grant::{BodySource, Failure, Transport, UserToken, create, modify};
-use std::path::Path;
+use sha2::{Digest, Sha256};
+use skrynia_tools::grant::{Failure, Transport, UserToken};
 
 pub type StepError = (i32, String);
+
+pub struct Writer<'a> {
+    pub t: &'a dyn Transport,
+    pub endpoint: &'a str,
+    pub program: &'a str,
+    pub token: &'a UserToken,
+}
 
 pub(super) fn failed(e: Failure) -> StepError {
     match e {
@@ -13,35 +21,25 @@ pub(super) fn failed(e: Failure) -> StepError {
     }
 }
 
-pub fn install_one(
-    t: &dyn Transport,
-    endpoint: &str,
-    program: &str,
-    token: &UserToken,
-    key: &str,
-    path: &Path,
-    local: &str,
-) -> Result<&'static str, StepError> {
-    let existing = current(t, endpoint, program, key)?;
-    if existing.as_deref() == Some(local) {
-        return Ok("unchanged");
+impl Writer<'_> {
+    pub fn digest(&self, bytes: &[u8]) -> String {
+        hex::encode(Sha256::digest(bytes))
     }
-    let (header, status) = match existing {
-        None => create(token, key, &[]).map(|(h, _)| (h, "created")),
-        Some(old) => modify(token, key, Some(&old), &[]).map(|(h, _)| (h, "updated")),
+    pub fn current(&self, key: &str) -> Result<Option<String>, StepError> {
+        head::current(self.t, self.endpoint, self.program, key)
     }
-    .map_err(|e| (3, format!("invalid input: {e}")))?;
-    let result = t
-        .send_stream(
-            endpoint,
-            program,
-            &header,
-            BodySource::File(path.to_path_buf()),
-            None,
-        )
-        .map_err(failed)?;
-    if sha(&result) != Some(local) {
-        return Err((2, "acknowledged digest mismatch".into()));
+    pub fn verify(&self, key: &str, expected: &str) -> Result<(), StepError> {
+        match self.current(key)? {
+            Some(actual) if actual == expected => Ok(()),
+            _ => Err((1, format!("immutable object absent or different: {key}"))),
+        }
     }
-    Ok(status)
+    pub fn check_if_exists(&self, key: &str, expected: &str) -> Result<(), StepError> {
+        if let Some(actual) = self.current(key)?
+            && actual != expected
+        {
+            return Err((1, format!("immutable object differs: {key}")));
+        }
+        Ok(())
+    }
 }

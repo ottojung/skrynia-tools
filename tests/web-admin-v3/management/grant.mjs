@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
+import {manifestDigest, readyMarker, releaseEntries} from '../../../web-admin-v3/release.js';
 import {assertScope, createGrantClient, decodeResponse, encodeFrame, grantHeaders, sha256Hex as clientSha} from '../../../web-admin-v3/grant.js';
 
 const runFile = promisify(execFile);
@@ -297,7 +298,8 @@ try {
   assert.match(bad.stdout, /read digest mismatch/);
   assert.ok(!existsSync(badOut) && !existsSync(badOut + '.part'));
 
-  // install-web-admin publishes only the grant admin page and its own assets.
+  // The ordinary CLI bootstraps the admin as an immutable release, using
+  // the exact same marker encoding as the browser release manager.
   const opOf = raw => {
     const n = raw.readUInt32LE(32);
     return JSON.parse(raw.subarray(36, 36 + n).toString('utf8'));
@@ -306,36 +308,83 @@ try {
   await mkdir(assets, {recursive: true});
   const shipped = ['grant.html', 'styles.css', 'binary_transport.js', 'grant.js', 'grant_install.js', 'grant_admin.js', 'release.js', 'release_ui.js', 'app_bootstrap.html', 'app_bootstrap.js'];
   for (const name of shipped) await writeFile(join(assets, name), await readFile(join(root, 'web-admin-v3', name)));
+  const entries = async () => releaseEntries(await Promise.all(shipped.map(async name => ({
+    rel: name === 'grant.html' ? 'index.html' : name,
+    bytes: await readFile(join(assets, name)),
+  }))));
+  const idA = await manifestDigest(await entries());
   const installBase = [...base, '--assets', assets, '--token', 'user-token'];
+  const markA = requests.length;
   const first = await run(['install-web-admin', ...installBase]);
   assert.equal(first.code, 0, first.stdout + first.stderr);
-  const expected = ['binary_transport.js', 'grant.js', 'grant_admin.js', 'grant_install.js', 'index.html', 'styles.css', 'release.js', 'release_ui.js', 'app_bootstrap.html', 'app_bootstrap.js'].map(n => 'apps/admin/' + n).sort();
+  assert.match(first.stdout, new RegExp('release ' + idA));
+  const prefixA = 'apps/admin/releases/' + idA + '/';
+  const expected = shipped.map(n => prefixA + (n === 'grant.html' ? 'index.html' : n))
+    .concat([prefixA + 'manifest.json', prefixA + 'ready.json', 'apps/admin/bootstrap.js',
+      'apps/admin/index.html', 'apps/admin/active.json']).sort();
   assert.deepEqual([...adminStore.keys()].sort(), expected);
+  assert.deepEqual(JSON.parse(adminStore.get('apps/admin/active.json')), {release: idA});
+  assert.deepEqual(adminStore.get(prefixA + 'manifest.json'), Buffer.from(await readyMarker('admin', idA, await entries())));
+  assert.deepEqual(adminStore.get(prefixA + 'ready.json'), adminStore.get(prefixA + 'manifest.json'));
+  const firstWrites = requests.slice(markA).map(opOf).filter(h => h.op === 'create');
+  assert.equal(firstWrites[0].key, prefixA + 'manifest.json');
+  assert.equal(firstWrites.at(-1).key, 'apps/admin/active.json');
+  assert.ok(firstWrites.findIndex(h => h.key === prefixA + 'ready.json') > firstWrites.findIndex(h => h.key === prefixA + 'index.html'));
+  assert.deepEqual(adminStore.get('apps/admin/index.html'), await readFile(join(assets, 'app_bootstrap.html')));
+  assert.deepEqual(adminStore.get('apps/admin/bootstrap.js'), await readFile(join(assets, 'app_bootstrap.js')));
   assert.ok(!adminStore.has('apps/admin/program_management.html'));
-  assert.ok(!adminStore.has('apps/admin/main.js'));
-  const creates = requests.map(opOf).filter(h => h.op === 'create').length;
+
+  const writes = () => requests.map(opOf).filter(h => ['create','modify','delete'].includes(h.op));
+  const beforeRepeat = writes().length;
   const second = await run(['install-web-admin', ...installBase]);
-  assert.equal(second.code, 0);
-  assert.match(second.stdout, /unchanged apps\/admin\/index\.html/);
-  assert.equal(requests.map(opOf).filter(h => h.op === 'create').length, creates);
-  assert.equal(requests.map(opOf).filter(h => h.op === 'modify').length, 0);
+  assert.equal(second.code, 0, second.stdout + second.stderr);
+  assert.match(second.stdout, /unchanged apps\/admin\/active\.json/);
+  assert.equal(writes().length, beforeRepeat);
 
-  const oldSha = await clientSha(await readFile(join(assets, 'grant.js')));
+  const oldActiveSha = await clientSha(adminStore.get('apps/admin/active.json'));
+  const oldGrantJs = adminStore.get(prefixA + 'grant.js');
   await writeFile(join(assets, 'grant.js'), Buffer.from('// changed\n'));
+  const idB = await manifestDigest(await entries());
+  assert.notEqual(idA, idB);
   const third = await run(['install-web-admin', ...installBase]);
-  assert.equal(third.code, 0);
-  assert.match(third.stdout, /updated apps\/admin\/grant\.js/);
-  assert.equal(adminStore.get('apps/admin/grant.js').toString(), '// changed\n');
-  assert.equal(requests.map(opOf).filter(h => h.op === 'modify').at(-1).ifSha256, oldSha);
+  assert.equal(third.code, 0, third.stdout + third.stderr);
+  assert.match(third.stdout, /updated apps\/admin\/active\.json/);
+  assert.equal(adminStore.get('apps/admin/releases/' + idB + '/grant.js').toString(), '// changed\n');
+  assert.deepEqual(adminStore.get(prefixA + 'grant.js'), oldGrantJs);
+  assert.deepEqual(JSON.parse(adminStore.get('apps/admin/active.json')), {release: idB});
+  const modifies = requests.map(opOf).filter(h => h.op === 'modify');
+  assert.equal(modifies.length, 1);
+  assert.equal(modifies[0].key, 'apps/admin/active.json');
+  assert.equal(modifies[0].ifSha256, oldActiveSha);
 
+  // A different stable bootstrap is a conflict, not an in-place upgrade.
+  const stable = adminStore.get('apps/admin/bootstrap.js');
+  await writeFile(join(assets, 'app_bootstrap.js'), Buffer.from('// another bootstrap'));
+  const beforeConflict = writes().length;
+  const conflict = await run(['install-web-admin', ...installBase]);
+  assert.equal(conflict.code, 1);
+  assert.match(conflict.stdout, /immutable object differs/);
+  assert.equal(writes().length, beforeConflict);
+  await writeFile(join(assets, 'app_bootstrap.js'), stable);
+
+  // A sealed release is verified but never repaired after a file disappears.
+  adminStore.delete('apps/admin/releases/' + idB + '/grant.js');
+  const beforeMissing = writes().length;
+  const missing = await run(['install-web-admin', ...installBase]);
+  assert.equal(missing.code, 1);
+  assert.equal(writes().length, beforeMissing);
+
+  // An unknown claim acknowledgement stops before any asset or activation.
   adminStore.clear();
   corruptAck = true;
   const mark = requests.length;
   const mismatch = await run(['install-web-admin', ...installBase]);
   corruptAck = false;
   assert.equal(mismatch.code, 2);
-  assert.match(mismatch.stdout, /upload digest mismatch/);
-  assert.deepEqual(requests.slice(mark).map(opOf).map(h => h.key), ['apps/admin/index.html', 'apps/admin/index.html']);
+  assert.match(mismatch.stdout, /acknowledged digest mismatch/);
+  assert.deepEqual(requests.slice(mark).map(opOf).filter(h => h.op === 'create').map(h => h.key),
+    ['apps/admin/releases/' + idB + '/manifest.json']);
+  assert.ok(!adminStore.has('apps/admin/active.json'));
 
   const closed = await run(['inspect', '--endpoint', 'http://127.0.0.1:1/', '--program-id', programId, '--token', 't', '--id', 'ab'.repeat(16)]);
   assert.equal(closed.code, 2);

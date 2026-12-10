@@ -56,27 +56,27 @@ buffers in the browser and is limited to what the browser can hold in
 memory.
 
 `install-web-admin --assets <web-admin-v3> --token <user-token>` (or
-`--token-file`) publishes only the grant administration bundle:
+`--token-file`) installs the ordinary grant administration bundle as an
+immutable release. Its content-derived release ID is the SHA-256 of the
+same canonical file manifest used by the web release manager. The ten
+shipped files (with `grant.html` named `index.html`) live at
+`apps/admin/releases/<ID>/`. The separate program-management page is
+excluded.
 
-| served key | local asset |
-| --- | --- |
-| `apps/admin/index.html` | `grant.html` |
-| `apps/admin/styles.css` | `styles.css` |
-| `apps/admin/binary_transport.js` | `binary_transport.js` |
-| `apps/admin/grant.js` | `grant.js` |
-| `apps/admin/grant_install.js` | `grant_install.js` |
-| `apps/admin/grant_admin.js` | `grant_admin.js` |
-| `apps/admin/release.js` | `release.js` |
-| `apps/admin/release_ui.js` | `release_ui.js` |
-| `apps/admin/app_bootstrap.html` | `app_bootstrap.html` |
-| `apps/admin/app_bootstrap.js` | `app_bootstrap.js` |
+The CLI hashes all source files before mutation, claims the immutable
+manifest first, streams create-only assets, and seals the ready marker
+last. An already sealed release is verified, not repaired or replaced.
+It installs or verifies the stable `apps/admin/bootstrap.js` and
+`apps/admin/index.html`, then activates the release with a single
+ordinary digest CAS of `apps/admin/active.json`. Repeating the exact
+bundle produces no writes. Different bundles retain both versions;
+rollback uses the same web release manager as any other application.
 
-Each file is hashed in bounded-memory chunks, then written with an
-ordinary streamed `create`, or after a public `head` comparison with a
-streamed `modify` plus its `ifSha256` precondition. The acknowledgement
-must match both the streamed bytes and the local SHA-256; an unknown
-outcome stops the run without a retry. The separate program-management page is
-deliberately excluded from this bundle.
+Stable bootstrap bytes are create-only for this CLI command; conflicting
+stable files require explicit operator reconciliation, not an implicit
+in-place upgrade. A failed or ambiguous acknowledgement stops without
+replaying a write. Source files must remain stable during installation;
+a changed file fails digest verification and cannot seal the release.
 
 Root bootstrap uses the same userland API: `issue-token --id <root id>
 --issuer <root issuer token>` mints the root user token. The local
@@ -126,5 +126,5 @@ The view displays no grant inventory because the specified interface
 offers no grant enumeration: `inspect` needs the exact grant ID plus a
 token of that same grant, so operators track IDs out of band. The page
 flags this traversal gap instead of inventing a privileged listing
-operation. The grant admin itself is installed directly at `apps/admin` by
-the CLI and is not yet versioned through the release layout.
+operation. The grant admin is installed and versioned by the CLI as
+described above, and is visible in the same retained-release inventory.

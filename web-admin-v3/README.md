@@ -7,21 +7,28 @@ application opcodes or capabilities.
 
 ## Installed grant bundle
 
-`skrynia-grant-cli install-web-admin --assets web-admin-v3` publishes exactly
-this bundle with ordinary grant `create`/`modify` operations:
+`skrynia-grant-cli install-web-admin --assets web-admin-v3` publishes
+the ordinary admin bundle at `apps/admin/releases/<content-manifest-SHA256>/`.
+The ten immutable assets are:
 
-| served key | local asset |
+| release-relative key | local asset |
 | --- | --- |
-| `apps/admin/index.html` | `grant.html` |
-| `apps/admin/styles.css` | `styles.css` |
-| `apps/admin/binary_transport.js` | `binary_transport.js` |
-| `apps/admin/grant.js` | `grant.js` |
-| `apps/admin/grant_install.js` | `grant_install.js` |
-| `apps/admin/grant_admin.js` | `grant_admin.js` |
-| `apps/admin/release.js` | `release.js` |
-| `apps/admin/release_ui.js` | `release_ui.js` |
-| `apps/admin/app_bootstrap.html` | `app_bootstrap.html` |
-| `apps/admin/app_bootstrap.js` | `app_bootstrap.js` |
+| `index.html` | `grant.html` |
+| `styles.css` | `styles.css` |
+| `binary_transport.js` | `binary_transport.js` |
+| `grant.js` | `grant.js` |
+| `grant_install.js` | `grant_install.js` |
+| `grant_admin.js` | `grant_admin.js` |
+| `release.js` | `release.js` |
+| `release_ui.js` | `release_ui.js` |
+| `app_bootstrap.html` | `app_bootstrap.html` |
+| `app_bootstrap.js` | `app_bootstrap.js` |
+
+The CLI claims and seals this release using the same manifest format,
+creates or verifies the two stable root bootstrap files, and activates
+by ordinary digest CAS. It never modifies sealed release files. Retained
+admin releases are visible and can be activated in the ordinary release
+manager, including by the admin itself.
 
 - `grant.html` + `grant_admin.js` are the ordinary static client for the
   shared grant interface. They expose the specified object and grant
@@ -91,4 +98,5 @@ node tests/web-admin-v3/management/release.mjs
 `tests/web-admin-v3/management/grant.mjs` also needs the built
 `skrynia-grant-cli` binary. Real-browser grant administration
 (`tests/web-admin-v3/management/grant_real_chromium.mjs`) skips unless the
-compiled kernel, Program 0 and external grant guest artifacts are supplied.
+compiled kernel, Program 0, grant guest, bootstrap and CLI artifacts are
+supplied. It serves the CLI-installed bytes and exercises admin self-rollback.

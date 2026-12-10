@@ -10,11 +10,12 @@
 // Run with a durable compiled stack, for example:
 //   SKRYNIA_KERNEL_BIN=<kernel-release> SKRYNIA_P0_WASM=<program0.wasm> \
 //   SKRYNIA_GRANT_GUEST_WASM=<skrynia_grant_guest.wasm> \
-//   SKRYNIA_GRANT_BOOTSTRAP=<grant-bootstrap> CHROME_BIN=chromium \
+//   SKRYNIA_GRANT_BOOTSTRAP=<grant-bootstrap> SKRYNIA_GRANT_CLI=<grant-cli> CHROME_BIN=chromium \
 //   node tests/web-admin-v3/management/grant_real_chromium.mjs
 
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn, execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {createHash, randomBytes} from 'node:crypto';
 import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
@@ -29,6 +30,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../../..');
 const WEB = join(ROOT, 'web-admin-v3');
 const CHROME = process.env.CHROME_BIN || 'chromium';
+const runFile = promisify(execFile);
 const sha256 = b => createHash('sha256').update(Buffer.from(b)).digest('hex');
 
 function need(name) {
@@ -129,7 +131,8 @@ async function main() {
   const p0Wasm = need('SKRYNIA_P0_WASM');
   const guestWasm = need('SKRYNIA_GRANT_GUEST_WASM');
   const bootstrapBin = need('SKRYNIA_GRANT_BOOTSTRAP');
-  const missing = ['SKRYNIA_KERNEL_BIN','SKRYNIA_P0_WASM','SKRYNIA_GRANT_GUEST_WASM','SKRYNIA_GRANT_BOOTSTRAP'].filter(n => !process.env[n]);
+  const cliBin = need('SKRYNIA_GRANT_CLI');
+  const missing = ['SKRYNIA_KERNEL_BIN','SKRYNIA_P0_WASM','SKRYNIA_GRANT_GUEST_WASM','SKRYNIA_GRANT_BOOTSTRAP','SKRYNIA_GRANT_CLI'].filter(n => !process.env[n]);
   if (missing.length) {
     console.log('SKIP grant_real_chromium: missing ' + missing.join(', '));
     return;
@@ -180,17 +183,11 @@ async function main() {
     procs.push(kernel);
     await waitTcp(kernelPort, kernel, logPath);
 
-    // Serve the six installed assets only and proxy /_skrynia/ to kernel.
+    // Serve the actual grant-owned admin files and proxy /_skrynia/ to kernel.
     const appPort = await freePort();
     const seen = [];
     let holdList;
     let observedList;
-    const served = new Map();
-    for (const name of ASSETS) {
-      const bytes = await readFile(join(WEB, name));
-      const servedName = name === 'grant.html' ? 'index.html' : name;
-      served.set(servedName, bytes);
-    }
     staticServer = http.createServer(async (req, res) => {
       const u = new URL(req.url, 'http://127.0.0.1');
       if (u.pathname === '/_skrynia/') {
@@ -210,9 +207,13 @@ async function main() {
         up.end(body);
         return;
       }
-      const name = u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname).replace(/^\//, '');
-      const data = served.get(name);
-      if (!data) { res.writeHead(404); res.end(); return; }
+      const name = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
+      if (!name.split('/').every(part => /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(part))) {
+        res.writeHead(404); res.end(); return;
+      }
+      let data;
+      try { data = await readFile(join(store, 'apps/admin', name)); }
+      catch { res.writeHead(404); res.end(); return; }
       res.writeHead(200, {'Content-Type': MIME[extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-store'});
       res.end(data);
     });
@@ -223,17 +224,21 @@ async function main() {
     const rootUser = (await call(appOrigin, programId, {v: 1, op: 'issueToken', token: rootIssuer, id: rootId})).header.result.userToken;
     assert.match(rootUser, /^[0-9a-f]{64}$/);
 
-    // Install the six assets through ordinary grant operations as the shipped bundle.
-    for (const [servedName, bytes] of served.entries()) {
-      const key = 'apps/admin/' + servedName;
-      const body = Buffer.from(bytes);
-      const r = await postProgram(appOrigin, programId, {v: 1, op: 'create', token: rootUser, key}, body);
-      assert.equal(r.http, 200);
-      const d = decode(r.raw);
-      assert.equal(d.header.ok, true, JSON.stringify(d.header));
-      assert.equal(d.header.result.sha256, sha256(bytes));
+    // Install the actual CLI's versioned admin bundle through ordinary grants.
+    const tokenPath = join(tmp, 'root-user');
+    await writeFile(tokenPath, rootUser, {mode: 0o600});
+    const installArgs = ['install-web-admin', '--endpoint', appOrigin + '/_skrynia/',
+      '--program-id', programId.toString('hex'), '--token-file', tokenPath, '--assets', WEB];
+    const installed = await runFile(cliBin, installArgs);
+    const adminRelease = installed.stdout.match(/^release ([0-9a-f]{64})$/m)?.[1];
+    assert.ok(adminRelease, installed.stdout);
+    const adminPrefix = 'apps/admin/releases/' + adminRelease + '/';
+    for (const source of ASSETS) {
+      const name = source === 'grant.html' ? 'index.html' : source;
+      assert.deepEqual(await readFile(join(store, adminPrefix + name)), await readFile(join(WEB, source)));
     }
-
+    assert.deepEqual(JSON.parse(await readFile(join(store, 'apps/admin/active.json'), 'utf8')), {release: adminRelease});
+    assert.match(await readFile(join(store, 'apps/admin/index.html'), 'utf8'), /src="\/bootstrap\.js"/);
     // Real Chromium drives the installed page.
     const cdpPort = await freePort();
     const profile = join(tmp, 'chrome');
@@ -246,6 +251,8 @@ async function main() {
     await send('Page.enable');
     await send('Page.navigate', {url: appOrigin + '/'});
     await until(evaluate, "document.readyState==='complete' && !!document.getElementById('grant-form')", 'grant admin loaded');
+    assert.equal(await evaluate('location.pathname'), '/releases/' + adminRelease + '/index.html');
+    console.log('PASS actual CLI installs versioned admin and Chromium follows its active pointer');
 
     // Fill endpoint/program and issue a scoped child credential via the real UI.
     const set = async (id, value) => evaluate(`(() => { const el = document.getElementById(${JSON.stringify(id)}); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', {bubbles:true})); el.dispatchEvent(new Event('change', {bubbles:true})); return true; })()`);
@@ -368,7 +375,8 @@ async function main() {
     await installUiRelease(relA, 'other');
     await set('release-app', '');
     await evaluate("document.getElementById('release-refresh').click(); true");
-    await until(evaluate, "document.querySelectorAll('#release-versions button').length === 3", 'all apps listed');
+    await until(evaluate, "document.querySelectorAll('#release-versions button').length === 4", 'all apps listed');
+    assert.ok((await evaluate("document.getElementById('release-versions').textContent")).includes('admin / ' + adminRelease));
     assert.match(await evaluate("document.getElementById('release-versions').textContent"), /demo \/ a{40}/);
     assert.match(await evaluate("document.getElementById('release-versions').textContent"), /other \/ a{40}/);
     await evaluate("Array.from(document.querySelectorAll('#release-versions div')).find(row=>row.textContent.startsWith('other / ')).querySelector('button').click(); true");
@@ -391,6 +399,30 @@ async function main() {
     const stableScript = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/bootstrap.js'});
     assert.match(Buffer.from(stableScript.body).toString('utf8'), /location\.replace/);
     console.log('PASS Chromium installs the stable bootstrap with an absolute /bootstrap.js entry');
+
+    const updateDir = join(tmp, 'admin-update');
+    await mkdir(updateDir);
+    for (const source of ASSETS) {
+      const data = await readFile(join(WEB, source));
+      await writeFile(join(updateDir, source), source === 'grant.html'
+        ? Buffer.from(data.toString().replace('<title>', '<title>Updated ')) : data);
+    }
+    const updated = await runFile(cliBin, [...installArgs.slice(0,-1), updateDir]);
+    const nextAdmin = updated.stdout.match(/^release ([0-9a-f]{64})$/m)?.[1];
+    assert.ok(nextAdmin && nextAdmin !== adminRelease);
+    await send('Page.navigate', {url: appOrigin + '/'});
+    await until(evaluate, `document.readyState === 'complete' && location.pathname === '/releases/${nextAdmin}/index.html' && !!document.getElementById('grant-form')`, 'updated admin visible');
+    await set('grant-endpoint', appOrigin + '/_skrynia/');
+    await set('grant-program', programId.toString('hex'));
+    await set('grant-user', rootUser);
+    await set('release-app', 'admin');
+    await evaluate("document.getElementById('release-refresh').click(); true");
+    await until(evaluate, "document.querySelectorAll('#release-versions button').length === 2", 'both admin versions listed');
+    await evaluate(`Array.from(document.querySelectorAll('#release-versions div')).find(row=>row.textContent.includes('${adminRelease}')).querySelector('button').click(); true`);
+    await until(evaluate, "document.getElementById('release-active-status').textContent.includes('Active release changed')", 'admin rollback');
+    await send('Page.navigate', {url: appOrigin + '/'});
+    await until(evaluate, `document.readyState === 'complete' && location.pathname === '/releases/${adminRelease}/index.html' && !!document.getElementById('grant-form')`, 'rolled back admin visible');
+    console.log('PASS actual CLI upgrade and browser self-rollback of the retained admin versions');
 
     console.log(JSON.stringify({ok: true, installed: report.created, releases: [relA, relB], seenProxyRequests: seen.length}));
   } finally {

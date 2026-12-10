@@ -1,8 +1,6 @@
-//! Subscription operations and chunked file hashing for the grant CLI.
-mod hash;
+//! Subscription operations for the grant CLI.
 use super::args::{need, opt};
 use super::build::Triple;
-pub use hash::hash_file;
 use skrynia_tools::grant::{UserToken, subscribe, unsubscribe, update_subscription, vapid};
 use std::collections::BTreeMap;
 

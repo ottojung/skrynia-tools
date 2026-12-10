@@ -117,8 +117,8 @@
     <li>The root issuer token cannot write objects and the root has no user token until one is issued. Bootstrap the first user credential with <code>issue-token</code>, then use that user token for everything else.</li>
     <li>Push subscriptions remain an open integration question; this view sends only the ordinary object and grant operations above.</li>
     <li>Static hosting is cooperative: the stable bootstrap and release layout use ordinary objects, but nginx routing of each app origin is operator/coordinator configuration, not a grant operation.</li>
-    <li>The admin bundle itself is installed directly at <code>apps/admin</code> by the CLI; it is not yet versioned through the release layout.</li>
-    <li>Git build ingestion is not implemented: the operator supplies the release ID and already-built files. Retained-release listing uses ordinary grant <code>list</code> authority, not a separate version registry.</li>
+    <li>The CLI installs the admin as an immutable release; retained admin versions are managed through this same interface.</li>
+    <li>The local <code>skrynia-build-app</code> command builds a selected trusted Git revision. Upload its build output here; retained-release listing uses ordinary grant <code>list</code> authority, not a separate version registry.</li>
   </ul>
 </section>
 </main>

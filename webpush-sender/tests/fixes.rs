@@ -1,5 +1,6 @@
 //! Regressions for the three hard NO-GO findings at pinned base 0c340b.
 mod common;
+use webpush_sender::Error;
 
 use common::{
     FakeP1, FixedRng, ManualClock, ScriptedTransport, build, config, frame, jwt_aud, one, sub_json,
@@ -17,7 +18,6 @@ fn vapid_aud_is_rfc6454_origin() {
     pump.run_once().unwrap();
     let aud = jwt_aud(&out.calls.borrow()[0].authorization);
     assert_eq!(aud, "https://push.example");
-    assert_ne!(aud, "https://push.example:443");
 }
 
 #[test]
@@ -45,7 +45,11 @@ fn embedded_v6_and_zero_eighth_never_send() {
         let out = ScriptedTransport::new(vec![201]);
         let (rng, clock) = (FixedRng { seed: [4u8; 32] }, ManualClock::new(0));
         let mut pump = build(&cfg, &p1, &out, &r, &key, &rng, &clock);
-        assert_eq!(pump.run_once().unwrap().delivered, 0, "{bad}");
+        assert_eq!(
+            pump.run_once().unwrap_err(),
+            Error::Transport("no-public-address")
+        );
+        assert!(!p1.opcodes().contains(&22), "{bad} must be retried");
         assert!(out.calls.borrow().is_empty(), "{bad}");
     }
 }

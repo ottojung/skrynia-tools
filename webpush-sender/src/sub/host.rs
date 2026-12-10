@@ -10,7 +10,8 @@ pub fn parse(authority: &str) -> Result<Authority> {
         return Err(Error::Ssrf("authority"));
     }
     let (host, port) = authority.rsplit_once(':').unwrap_or((authority, "443"));
-    if port != "443" {
+    let port: u16 = port.parse().map_err(|_| Error::Ssrf("port"))?;
+    if port == 0 {
         return Err(Error::Ssrf("port"));
     }
     if host.is_empty() || host.len() > 253 || host.starts_with('.') || host.ends_with('.') {
@@ -36,5 +37,5 @@ pub fn parse(authority: &str) -> Result<Authority> {
     {
         return Err(Error::Ssrf("ip-literal"));
     }
-    Ok(Authority { host, port: 443 })
+    Ok(Authority { host, port })
 }

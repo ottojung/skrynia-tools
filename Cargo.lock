@@ -276,6 +276,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "grant-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "serde_json",
+ "sha2",
+ "skrynia-tools",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

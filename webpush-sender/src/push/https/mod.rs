@@ -14,10 +14,11 @@ use request::build;
 use std::net::SocketAddr;
 use trust::Trust;
 
-/// Production-bound adapter: system roots, port 443, short fixed timeouts.
+/// Production-bound adapter: system roots, validated target port, short fixed
+/// timeouts. Historical grant endpoint semantics allow non-443 ports when the
+/// endpoint itself does; SSRF is still enforced by pinned global unicast.
 pub struct HttpsTransport {
     trust: Trust,
-    connect_port: u16,
     timeout_ms: u64,
     ip_policy: guard::IpPolicy,
 }
@@ -26,7 +27,6 @@ impl HttpsTransport {
     pub fn production() -> Self {
         Self {
             trust: Trust::production(),
-            connect_port: 443,
             timeout_ms: client::TOTAL_MS,
             ip_policy: guard::IpPolicy::GlobalOnly,
         }
@@ -39,9 +39,8 @@ impl HttpsTransport {
     pub fn for_test(ca_der: &[u8], connect_port: u16, timeout_ms: u64) -> Self {
         Self {
             trust: Trust::test(ca_der),
-            connect_port,
             timeout_ms,
-            ip_policy: guard::IpPolicy::Fixture,
+            ip_policy: guard::IpPolicy::Fixture(connect_port),
         }
     }
 }
@@ -51,7 +50,7 @@ impl PushTransport for HttpsTransport {
         if !guard::valid(req, self.ip_policy) {
             return Err(IoFailure);
         }
-        let addr = SocketAddr::new(req.ip, self.connect_port);
+        let addr = SocketAddr::new(req.ip, self.ip_policy.connect_port(req.port));
         let client =
             client_for(&self.trust, &req.host, addr, self.timeout_ms).map_err(|_| IoFailure)?;
         let response = client.execute(build(req)?).map_err(|_| IoFailure)?;

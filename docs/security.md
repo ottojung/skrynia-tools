@@ -22,9 +22,10 @@ relies on trusted installed software, not isolation between such programs.
   capability namespaces or an independently enforced mediated guest.
 - Program registration and administration require separate authority.
   A public invocation identifier is not an administrator capability.
-- The web admin encrypts its local vault using an owner-held access secret.
-  Unlocking makes secrets available to trusted admin JavaScript; protect the
-  code and origin accordingly. The vault is not a substitute for service
+- The grant web admin keeps grant credentials only in session form fields and
+  never persists them. The separate program-management page likewise keeps its
+  management credential per operation. Protect the served code and origin
+  accordingly; a browser credential is not a substitute for service
   authorization.
 
 ## Mutation outcomes
@@ -107,8 +108,11 @@ the publication tree; published source ancestors remain controlled.
 ## Release and recovery
 
 Build the exact source revision in an appropriately constrained environment.
-Immutable code identity and a monotonic active revision protect code rollback
-against ordinary A-B-A replay. A code rollback does not roll back data.
+Immutable code identity protects code rollback. The ordinary native service
+uses a monotonic active revision; the grant static-release pointer
+(`active.json`) instead uses an `ifSha256` byte CAS with no monotonic revision,
+so it rejects stale writes against the observed bytes but makes no A-B-A
+replay claim. A code rollback does not roll back data.
 Separate static asset verification, backup, import, authorization and recovery
 plans are required before production promotion.
 

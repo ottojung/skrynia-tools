@@ -1,0 +1,17 @@
+[package]
+name = "grant-delivery"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-or-later"
+description = "Trusted local WebPush delivery for grant-scoped subscriptions (no public sender op)"
+
+[workspace]
+
+[dependencies]
+webpush-sender = { path = "../webpush-sender" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+base64ct = { version = "1.8", features = ["alloc"] }
+p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }

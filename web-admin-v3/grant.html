@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+<title>Skrynia Grant Administration</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<main>
+<header>
+  <h1>Skrynia Grant Administration</h1>
+  <p>Ordinary client of the shared grant interface: the same public WASM programs and operations as every app. Authority comes from the supplied grant credential, never from this page.</p>
+</header>
+
+<section>
+  <h2>Service and credentials</h2>
+  <form id="grant-form">
+    <label>Endpoint <input id="grant-endpoint" type="text" autocomplete="off" spellcheck="false" placeholder="https://admin.a.vau.place/_skrynia/"></label>
+    <label>Program ID <input id="grant-program" type="text" autocomplete="off" spellcheck="false" placeholder="64 lowercase hex characters"></label>
+    <label>User token <input id="grant-user" type="password" autocomplete="off" spellcheck="false"></label>
+    <label>Issuer token <input id="grant-issuer" type="password" autocomplete="off" spellcheck="false"></label>
+    <label>Operation
+      <select id="grant-op">
+        <option value="get">get (public read)</option>
+        <option value="head">head</option>
+        <option value="create">create</option>
+        <option value="modify">modify</option>
+        <option value="delete">delete</option>
+        <option value="list">list</option>
+        <option value="delegate">delegate</option>
+        <option value="inspect">inspect</option>
+        <option value="issue-token">issue-token</option>
+        <option value="revoke-token">revoke-token</option>
+        <option value="revoke-grant">revoke-grant</option>
+      </select>
+    </label>
+    <label>Key <input id="grant-key" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Locations <input id="grant-locations" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Limit <input id="grant-limit" type="text" autocomplete="off" spellcheck="false" value="1000"></label>
+    <label>After <input id="grant-after" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Grant ID <input id="grant-id" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>User ID <input id="grant-user-id" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Operations (delegate) <input id="grant-operations" type="text" autocomplete="off" spellcheck="false" placeholder="create,modify,delete,list"></label>
+    <label>Max bytes <input id="grant-max-bytes" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Max objects <input id="grant-max-objects" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Expected SHA-256 <input id="grant-expect" type="text" autocomplete="off" spellcheck="false"></label>
+    <label>Request body <input id="grant-file" type="file"></label>
+    <button type="submit">Run operation once</button>
+  </form>
+  <p>On deployed app hosts, use the full binary POST endpoint, including the trailing slash: <code>/_skrynia/</code>. A standalone kernel may use its root endpoint.</p>
+  <p>Reads of known keys are public and need no token. Mutations, listing, inspection and delegation need a user token; credential issuance, revocation and grant revocation need the exact issuer token. Neither token is stored: both live only in these fields and are never written to a URL, a log or this static bundle.</p>
+</section>
+
+<section>
+  <h2>Result</h2>
+  <p id="grant-status" role="status" aria-live="polite"></p>
+  <pre id="grant-view"></pre>
+  <p><a id="grant-download" hidden>Download response bytes</a></p>
+</section>
+
+<section>
+  <h2>Install static files</h2>
+  <form id="install-form">
+    <label>Target key prefix <input id="install-prefix" type="text" autocomplete="off" spellcheck="false" placeholder="apps/example/releases/20261209"></label>
+    <label>Local files <input id="install-files" type="file" multiple></label>
+    <label>Or built app directory <input id="install-directory" type="file" webkitdirectory multiple></label>
+    <p>Choose files or one directory, not both. Directory installation preserves nested paths relative to the selected directory; its name is not part of the target key.</p>
+    <button type="submit">Install with the user token above</button>
+  </form>
+  <p>Every file is written with the ordinary <code>create</code> operation. An existing key is read publicly, compared by SHA-256, and replaced with <code>modify</code> plus its byte precondition. Nothing is deleted, no write is replayed after an unknown outcome, and the endpoint, program ID and user token are exactly the fields above. This is a generic raw object installer, not an atomic release install; use the release management below for immutable releases.</p>
+  <p id="install-status" role="status" aria-live="polite"></p>
+  <pre id="install-report"></pre>
+</section>
+
+<section>
+  <h2>Release management</h2>
+  <p>Cooperative immutable releases over the same ordinary grant operations. Files are written create-only under <code>apps/NAME/releases/ID/</code>, then sealed by <code>ready.json</code>. A manifest claim is written before assets. The active pointer is <code>apps/NAME/active.json</code>, changed only by one digest CAS. No new guest opcode or backend is involved.</p>
+  <form id="release-install-form">
+    <label>Application name <input id="release-app" type="text" autocomplete="off" spellcheck="false" placeholder="demo"></label>
+    <label>Release ID <input id="release-id" type="text" autocomplete="off" spellcheck="false" placeholder="full Git SHA or immutable release name"></label>
+    <label>Release files <input id="release-files" type="file" multiple></label>
+    <label>Or built app directory <input id="release-directory" type="file" webkitdirectory multiple></label>
+    <p>Choose files or one directory, not both. <code>index.html</code> is required. <code>ready.json</code> is reserved. Normalized duplicate paths, writes after sealing and conflicting existing bytes are refused.</p>
+    <label><input id="release-verify-sealed" type="checkbox"> Verify an already sealed release instead of writing</label>
+    <button type="submit">Seal and install release</button>
+  </form>
+  <p id="release-status" role="status" aria-live="polite"></p>
+  <pre id="release-report"></pre>
+
+  <form id="release-activate-form">
+    <label>Activate release ID <input id="release-activate-id" type="text" autocomplete="off" spellcheck="false"></label>
+    <button type="submit">Activate with digest CAS</button>
+  </form>
+  <p id="release-active-status" role="status" aria-live="polite"></p>
+  <pre id="release-active-report"></pre>
+
+  <h3>Retained ready versions</h3>
+  <p>Leave the application name empty to list all retained applications (requires list authority over <code>apps/*</code>), or enter a name to filter.</p>
+  <button id="release-refresh" type="button">Refresh ready versions</button>
+  <div id="release-versions"></div>
+
+  <form id="release-bootstrap-form">
+    <button type="submit">Install or verify stable bootstrap</button>
+  </form>
+  <p>Writes <code>apps/NAME/index.html</code> and <code>apps/NAME/bootstrap.js</code>. The bootstrap reads the public active pointer and redirects to the immutable release; nginx routing of the app origin is separate.</p>
+  <p id="release-bootstrap-status" role="status" aria-live="polite"></p>
+  <pre id="release-bootstrap-report"></pre>
+</section>
+
+<section>
+  <h2>Known gaps, not silent redesigns</h2>
+  <ul>
+    <li>The interface offers no grant enumeration: <code>inspect</code> needs the exact grant ID plus a token of that same grant. Track IDs out of band.</li>
+    <li>The root issuer token cannot write objects and the root has no user token until one is issued. Bootstrap the first user credential with <code>issue-token</code>, then use that user token for everything else.</li>
+    <li>Push subscriptions remain an open integration question; this view sends only the ordinary object and grant operations above.</li>
+    <li>Static hosting is cooperative: the stable bootstrap and release layout use ordinary objects, but nginx routing of each app origin is operator/coordinator configuration, not a grant operation.</li>
+    <li>The CLI installs the admin as an immutable release; retained admin versions are managed through this same interface.</li>
+    <li>The local <code>skrynia-build-app</code> command builds a selected trusted Git revision. Upload its build output here; retained-release listing uses ordinary grant <code>list</code> authority, not a separate version registry.</li>
+  </ul>
+</section>
+</main>
+<script type="module" src="./grant_admin.js"></script>
+<script type="module" src="./release_ui.js"></script>
+</body>
+</html>

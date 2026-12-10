@@ -8,7 +8,7 @@ fn non_global_pinned_ip_rejected_at_guard() {
     let local = request("push.example.test", IpAddr::V4(Ipv4Addr::LOCALHOST));
     assert!(!valid(&local, IpPolicy::GlobalOnly));
     #[cfg(feature = "test-transport")]
-    assert!(valid(&local, IpPolicy::Fixture));
+    assert!(valid(&local, IpPolicy::Fixture(8443)));
     assert!(valid(
         &request("push.example.test", global()),
         IpPolicy::GlobalOnly
@@ -38,4 +38,11 @@ fn canonical_authority_is_required_at_guard() {
             "{host}"
         );
     }
+}
+
+#[test]
+fn non443_target_port_is_preserved() {
+    let mut req = request("push.example.test", global());
+    req.port = 8443;
+    assert!(valid(&req, IpPolicy::GlobalOnly));
 }

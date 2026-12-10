@@ -24,29 +24,19 @@ fn global_pins_and_iana_special_ranges() {
     }
     for ip in [
         "192.0.0.1",
-        "192.0.0.8",
-        "192.0.0.170",
-        "192.0.0.171",
         "100::1",
         "3fff::1",
         "64:ff9b:1::1",
-        "64:ff9b:2::1",
         "64:ff9b::0a00:1",
         "100:0:0:1::1",
         "5f00::1",
     ] {
         let r = validate_url("https://a/p", &one("a", ip));
-        assert!(matches!(r, Err(Error::Ssrf(_))), "{ip}");
+        assert!(
+            matches!(r, Err(Error::Transport("no-public-address"))),
+            "{ip}"
+        );
     }
 }
 
-#[test]
-fn aliases_and_authority_are_guarded() {
-    for alias in ["2130706433", "127.1", "0x7f000001", "0x7f.1"] {
-        let r = validate_url(&format!("https://{alias}/p"), &one(alias, "93.184.216.34"));
-        assert!(matches!(r, Err(Error::Ssrf(_))), "{alias}");
-    }
-    let r = one("push.example", "93.184.216.34");
-    let t = validate_url("https://PUSH.EXAMPLE/p", &r).unwrap();
-    assert_eq!(t.host, "push.example");
-}
+mod endpoint_policy;

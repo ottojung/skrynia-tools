@@ -1,6 +1,7 @@
 pub const BAD_URLS: &[&str] = &[
     "http://push.example/p",
-    "https://push.example:8443/p",
+    "https://push.example:0/p",
+    "https://push.example:65536/p",
     "https://user@push.example/p",
     "https://127.0.0.1/p",
     "https://[2606:4700::1111]/p",

@@ -33,7 +33,7 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["Window", "Request", "RequestInit", "Headers", "Response", "RequestCache", "RequestRedirect", "ReadableStream", "ReadableStreamDefaultReader"] }
 
 [workspace]
-members = [".", "program0", "native-service", "publication-root", "program-management", "program-repository"]
+members = [".", "program0", "native-service", "publication-root", "program-management", "program-repository", "grant-cli"]
 resolver = "2"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

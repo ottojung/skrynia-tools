@@ -1,4 +1,4 @@
-//! Production constructor refuses non-443 ports and needs no injected trust.
+//! Production constructor rejects private addresses and needs no injected trust.
 use super::probe::request;
 use std::net::{IpAddr, Ipv4Addr};
 use webpush_sender::push::{HttpsTransport, PushTransport};

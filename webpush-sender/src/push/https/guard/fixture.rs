@@ -15,8 +15,8 @@ fn path_delimiters_and_fixture_contract() {
     assert!(!valid(&req, IpPolicy::GlobalOnly));
     #[cfg(feature = "test-transport")]
     {
-        assert!(valid(&req, IpPolicy::Fixture));
+        assert!(valid(&req, IpPolicy::Fixture(8443)));
         req.host = "127.0.0.1".into();
-        assert!(!valid(&req, IpPolicy::Fixture));
+        assert!(!valid(&req, IpPolicy::Fixture(8443)));
     }
 }

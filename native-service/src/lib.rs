@@ -5,7 +5,7 @@ pub mod p2;
 
 pub mod auth;
 pub mod cap;
-#[cfg(all(target_arch = "wasm32", feature = "cb-guest"))]
+#[cfg(all(target_arch = "wasm32", feature = "cb-io"))]
 pub mod cb_guest;
 pub mod gateway;
 pub mod mlock;

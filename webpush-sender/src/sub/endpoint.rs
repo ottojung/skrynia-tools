@@ -1,4 +1,4 @@
-//! Endpoint URLs are untrusted. Resolve once, check every answer, pin the IP.
+//! Endpoint URLs are untrusted. Resolve once, select a global unicast answer, pin the IP.
 use super::{Error, IoFailure, Result, host, ip};
 use std::net::IpAddr;
 
@@ -29,17 +29,17 @@ pub fn validate_url(url: &str, resolver: &impl Resolver) -> Result<Target> {
     let answers = resolver
         .resolve(&auth.host)
         .map_err(|_| Error::Transport("dns-io"))?;
-    // Empty success means no usable answer; treat as transient, not unsafe.
-    // Any non-global answer remains a hard SSRF denial.
-    if answers.is_empty() {
-        return Err(Error::Transport("dns-empty"));
-    }
-    if !answers.iter().copied().all(ip::is_global) {
-        return Err(Error::Ssrf("address"));
-    }
+    // Historical grant endpoint semantics: select a public/global unicast
+    // answer. DNS errors and no-public-address are transient (retry); blocked
+    // endpoint/URL structural policy failures are Ssrf (retire).
+    let ip = answers
+        .iter()
+        .copied()
+        .find(|ip| ip::is_global(*ip))
+        .ok_or(Error::Transport("no-public-address"))?;
     Ok(Target {
         host: auth.host,
-        ip: answers[0],
+        ip,
         port: auth.port,
         path: path.to_owned(),
     })

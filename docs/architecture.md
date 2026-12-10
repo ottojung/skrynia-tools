@@ -13,9 +13,6 @@ ordinary user-supplied programs. Tools provides optional components:
   Installed programs are trusted software; the protocol is cooperative.
 - **Ordinary native service:** capability-authorized data, immutable sealed code
   versions, revision-checked active pointers and exact-key change hints.
-- **Native clients:** Rust adapters that prefix the public program ID
-  and send the ordinary service payload. Application capabilities remain
-  separate from routing names.
 - **Web administration:** static assets on a separate trusted origin;
   ordinary grant operations for objects, grants and static application files,
   with operator-supplied credentials per session. A separate page operates the
@@ -63,5 +60,5 @@ A rejected CAS is distinct from a missing or uncertain response. Reconcile
 the authoritative state before another attempt. Separate static asset retention,
 data migration and user-held authorization from code activation.
 
-See [protocols](protocols.md), [security](security.md),
-and [web administration](../web-admin-v3/README.md).
+See [security](security.md) and
+[web administration](../web-admin-v3/README.md).

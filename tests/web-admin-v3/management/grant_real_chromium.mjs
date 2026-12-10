@@ -139,6 +139,7 @@ async function main() {
   const procs = [];
   let staticServer;
   let browser;
+  let releaseHeldList;
   try {
     const user = join(tmp, 'user');
     const operator = join(tmp, 'operator');
@@ -182,6 +183,8 @@ async function main() {
     // Serve the six installed assets only and proxy /_skrynia/ to kernel.
     const appPort = await freePort();
     const seen = [];
+    let holdList;
+    let observedList;
     const served = new Map();
     for (const name of ASSETS) {
       const bytes = await readFile(join(WEB, name));
@@ -195,6 +198,11 @@ async function main() {
         if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
         const chunks = []; for await (const c of req) chunks.push(c);
         const body = Buffer.concat(chunks);
+        if (holdList && decode(body.subarray(32)).header.op === 'list') {
+          observedList();
+          await holdList;
+          holdList = null;
+        }
         const up = http.request({hostname: '127.0.0.1', port: kernelPort, path: '/', method: 'POST', headers: {'Content-Type': 'application/octet-stream', 'Content-Length': body.length}}, upRes => {
           const out = []; upRes.on('data', c => out.push(c)); upRes.on('end', () => { res.writeHead(upRes.statusCode, {'Content-Type': 'application/octet-stream'}); res.end(Buffer.concat(out)); });
         });
@@ -317,8 +325,8 @@ async function main() {
         `JSON.stringify(Array.from(document.getElementById('release-directory').files, f => f.webkitRelativePath).sort()) === ${JSON.stringify(expected)}`,
         'release directory enumerated');
     };
-    const installUiRelease = async id => {
-      await set('release-app', 'demo');
+    const installUiRelease = async (id, app = 'demo') => {
+      await set('release-app', app);
       await set('release-id', id);
       await chooseReleaseDirectory(id);
       await evaluate("document.getElementById('release-install-form').requestSubmit(); true");
@@ -342,6 +350,38 @@ async function main() {
     }
     console.log('PASS Chromium release UI installs and A-B-A activates immutable releases through the compiled guest');
 
+    // Delay an actual list request until the selected app has changed. The
+    // reply belongs to the old selection, not the value present on return.
+    holdList = new Promise(resolve => { releaseHeldList = resolve; });
+    const listSeen = new Promise(resolve => { observedList = resolve; });
+    await set('release-app', 'demo');
+    await evaluate("document.getElementById('release-refresh').click(); true");
+    await Promise.race([listSeen, delay(10000).then(() => { throw Error('list was not sent'); })]);
+    await set('release-app', 'other');
+    releaseHeldList();
+    await until(evaluate, "document.getElementById('release-active-status').textContent.includes('stale_selection')", 'delayed list refused');
+    assert.equal(await evaluate("document.querySelectorAll('#release-versions button').length"), 0);
+
+    // All-app inventory uses ordinary root list authority, and each row
+    // activates the named app even if a different app has the same release ID.
+    await set('grant-user', rootUser);
+    await installUiRelease(relA, 'other');
+    await set('release-app', '');
+    await evaluate("document.getElementById('release-refresh').click(); true");
+    await until(evaluate, "document.querySelectorAll('#release-versions button').length === 3", 'all apps listed');
+    assert.match(await evaluate("document.getElementById('release-versions').textContent"), /demo \/ a{40}/);
+    assert.match(await evaluate("document.getElementById('release-versions').textContent"), /other \/ a{40}/);
+    await evaluate("Array.from(document.querySelectorAll('#release-versions div')).find(row=>row.textContent.startsWith('other / ')).querySelector('button').click(); true");
+    await until(evaluate, "document.getElementById('release-active-status').textContent.includes('Active release changed')", 'all-app row activated');
+    const other = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/other/active.json'});
+    assert.deepEqual(JSON.parse(Buffer.from(other.body).toString('utf8')), {release: relA});
+    const demo = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/active.json'});
+    assert.deepEqual(JSON.parse(Buffer.from(demo.body).toString('utf8')), {release: relA});
+    await set('release-app', 'demo');
+    await evaluate("Array.from(document.querySelectorAll('#release-versions div')).find(row=>row.textContent.startsWith('other / ')).querySelector('button').click(); true");
+    await until(evaluate, "document.getElementById('release-active-status').textContent.includes('stale_selection')", 'stale row refused');
+    console.log('PASS Chromium all-app inventory and request-time selection binding, including delayed list reply');
+
     // Stable bootstrap installation and reads through the compiled guest.
     await set('release-app', 'demo');
     await evaluate("document.getElementById('release-bootstrap-form').requestSubmit(); true");
@@ -354,6 +394,7 @@ async function main() {
 
     console.log(JSON.stringify({ok: true, installed: report.created, releases: [relA, relB], seenProxyRequests: seen.length}));
   } finally {
+    if (releaseHeldList) releaseHeldList();
     try { if (browser) await stopProc(browser); } catch {}
     try { if (staticServer) await new Promise(ok => staticServer.close(ok)); } catch {}
     for (const p of procs) { try { await stopProc(p); } catch {} }

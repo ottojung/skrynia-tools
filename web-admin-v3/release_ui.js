@@ -11,11 +11,8 @@ const status = (id, message) => { $(id).textContent = message; };
 const report = (id, value) => { $(id).textContent = JSON.stringify(value, null, 2); };
 const failure = error => (error && error.code ? error.code + ': ' : '') + (error && error.message ? error.message : 'unknown failure');
 
-function client() {
-  return createGrantClient({
-    endpoint: $('grant-endpoint').value.trim(),
-    programId: $('grant-program').value.trim(),
-  });
+function client(bound = selection()) {
+  return createGrantClient({endpoint: bound.endpoint, programId: bound.programId});
 }
 
 function token() {
@@ -31,8 +28,8 @@ function app() {
 }
 
 async function selectedFiles() {
-  const flat = $('release-files').files;
-  const directory = $('release-directory').files;
+  const flat = [...$('release-files').files];
+  const directory = [...$('release-directory').files];
   if (flat.length && directory.length) {
     throw Object.assign(Error('Choose files or a directory, not both'), {code: 'invalid_input'});
   }
@@ -57,8 +54,8 @@ $('release-install-form').addEventListener('submit', async event => {
       app: app(),
       release: $('release-id').value.trim(),
       token: token(),
-      files: await selectedFiles(),
       allowSealedVerify: $('release-verify-sealed').checked,
+      files: await selectedFiles(),
       onStep: (step, key) => status('release-status', step + ' ' + key),
     });
     status('release-status', result.verified ? 'Sealed release verified.' : 'Release sealed.');
@@ -70,20 +67,20 @@ $('release-install-form').addEventListener('submit', async event => {
 
 function selection() {
   return {
-    app: app(),
+    app: $('release-app').value.trim(),
     endpoint: $('grant-endpoint').value.trim(),
     programId: $('grant-program').value.trim(),
   };
 }
 
-async function activate(id, bound) {
+async function activate(id, bound, targetApp) {
   status('release-active-status', 'Activating…');
   $('release-active-report').textContent = '';
   try {
     const current = selection();
     if (bound) assertReleaseSelection(bound, current);
     // No list traversal here: activation stays a constant number of requests.
-    const result = await activateRelease(client(), {app: current.app, release: id, token: token()});
+    const result = await activateRelease(client(current), {app: targetApp ?? app(), release: id, token: token()});
     status('release-active-status', result.changed ? 'Active release changed.' : 'Release already active.');
     report('release-active-report', result);
   } catch (error) {
@@ -96,34 +93,38 @@ $('release-activate-form').addEventListener('submit', async event => {
   await activate($('release-activate-id').value.trim(), null);
 });
 
-function versionRow(entry) {
+function versionRow(entry, bound) {
   const row = document.createElement('div');
   const label = document.createElement('span');
   label.textContent = entry.marker
-    ? entry.release + ' (' + entry.marker.files + ' files, manifest ' + entry.marker.manifest + ')'
-    : entry.release + ' (unreadable ready marker: ' + entry.error + ')';
+    ? entry.app + ' / ' + entry.release + ' (' + entry.marker.files + ' files, manifest ' + entry.marker.manifest + ')'
+    : entry.app + ' / ' + entry.release + ' (unreadable ready marker: ' + entry.error + ')';
   row.append(label);
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = 'Activate';
   button.disabled = !entry.marker;
-  const bound = selection();
-  button.addEventListener('click', () => activate(entry.release, bound));
+  button.addEventListener('click', () => activate(entry.release, bound, entry.app));
   row.append(button);
   return row;
 }
 
+let listingGeneration = 0;
 async function refreshVersions() {
+  const generation = ++listingGeneration;
   const host = $('release-versions');
   host.replaceChildren();
   status('release-active-status', 'Listing…');
   try {
-    const entries = await listReadyReleases(client(), {app: app(), token: token()});
+    const bound = selection();
+    const entries = await listReadyReleases(client(bound), {app: bound.app, token: token()});
+    if (generation !== listingGeneration) return;
+    assertReleaseSelection(bound, selection());
     if (entries.length === 0) host.textContent = 'No ready releases.';
-    for (const entry of entries) host.append(versionRow(entry));
+    for (const entry of entries) host.append(versionRow(entry, bound));
     status('release-active-status', entries.length + ' ready release(s).');
   } catch (error) {
-    status('release-active-status', failure(error));
+    if (generation === listingGeneration) status('release-active-status', failure(error));
   }
 }
 
@@ -134,13 +135,17 @@ $('release-bootstrap-form').addEventListener('submit', async event => {
   status('release-bootstrap-status', 'Installing…');
   $('release-bootstrap-report').textContent = '';
   try {
+    const bound = selection();
+    const target = app();
+    const grantToken = token();
     const htmlReply = await fetch('./app_bootstrap.html', {cache: 'no-store'});
     if (!htmlReply.ok) throw Error('bootstrap HTML unavailable (HTTP ' + htmlReply.status + ')');
     const scriptReply = await fetch('./app_bootstrap.js', {cache: 'no-store'});
     if (!scriptReply.ok) throw Error('bootstrap script unavailable (HTTP ' + scriptReply.status + ')');
     const html = await htmlReply.text();
     const script = await scriptReply.text();
-    const result = await installBootstrap(client(), {app: app(), token: token(), html, script});
+    assertReleaseSelection(bound, selection());
+    const result = await installBootstrap(client(bound), {app: target, token: grantToken, html, script});
     status('release-bootstrap-status', 'Stable bootstrap installed or verified.');
     report('release-bootstrap-report', result);
   } catch (error) {

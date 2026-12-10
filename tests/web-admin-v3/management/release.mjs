@@ -261,6 +261,18 @@ await assert.rejects(install(fakeService(), relA,
   assert.ok(service.calls.filter(c => c.op === 'list').length > 1);
 }
 
+// All retained apps use the same ordinary list operation, not a registry.
+{
+  const service = fakeService();
+  await install(service, relA, fileA);
+  await installRelease(service, {app: 'second', release: relA, token, files: fileB});
+  const all = await listReadyReleases(service, {token, limit: 2});
+  assert.deepEqual(all.map(e => [e.app, e.release]), [['demo', relA], ['second', relA]]);
+  assert.ok(service.calls.filter(c => c.op === 'list').every(c => c.locations === 'apps/*'));
+  const filtered = await listReadyReleases(service, {app: 'second', token});
+  assert.deepEqual(filtered.map(e => [e.app, e.release]), [['second', relA]]);
+}
+
 // Stable bootstrap writes the two entry files and updates by digest CAS.
 {
   const service = fakeService();

@@ -77,7 +77,7 @@
 
 <section>
   <h2>Release management</h2>
-  <p>Cooperative immutable releases over the same ordinary grant operations. Files are written create-only under <code>apps/NAME/releases/ID/</code>, then sealed by <code>ready.json</code>. The active pointer is <code>apps/NAME/active.json</code>, changed only by one digest CAS. No new guest opcode or backend is involved.</p>
+  <p>Cooperative immutable releases over the same ordinary grant operations. Files are written create-only under <code>apps/NAME/releases/ID/</code>, then sealed by <code>ready.json</code>. A manifest claim is written before assets. The active pointer is <code>apps/NAME/active.json</code>, changed only by one digest CAS. No new guest opcode or backend is involved.</p>
   <form id="release-install-form">
     <label>Application name <input id="release-app" type="text" autocomplete="off" spellcheck="false" placeholder="demo"></label>
     <label>Release ID <input id="release-id" type="text" autocomplete="off" spellcheck="false" placeholder="full Git SHA or immutable release name"></label>
@@ -98,6 +98,7 @@
   <pre id="release-active-report"></pre>
 
   <h3>Retained ready versions</h3>
+  <p>Leave the application name empty to list all retained applications (requires list authority over <code>apps/*</code>), or enter a name to filter.</p>
   <button id="release-refresh" type="button">Refresh ready versions</button>
   <div id="release-versions"></div>
 

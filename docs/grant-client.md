@@ -109,7 +109,8 @@ pointer bytes differ from the expected digest. It carries no monotonic
 revision, so it cannot distinguish an A-B-A replay where the bytes return to
 an earlier value. Retained ready
 versions are listed with ordinary paginated `list` under
-`apps/NAME/releases/*` and verified against their ready markers; listing is
+`apps/NAME/releases/*` (one application) or `apps/*` (all applications) and
+verified against their ready markers; listing is
 not grant enumeration. Install the stable bootstrap (`index.html`,
 `bootstrap.js`) explicitly; it reads the public active pointer and redirects
 once to the immutable release, preserving path, query and fragment. Nginx

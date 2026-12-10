@@ -393,27 +393,31 @@ async function listKeys(client, token, locations, limit) {
   }
 }
 
-export async function listReadyReleases(client, {app, token, limit = 1000}) {
-  assertAppName(app);
+// With no app filter, list all retained releases under the ordinary apps
+// scope. A caller needs list authority for the requested scope.
+export async function listReadyReleases(client, {app = '', token, limit = 1000}) {
+  if (app !== '') assertAppName(app);
   assertToken(token);
-  const prefix = 'apps/' + app + '/releases/';
-  const keys = await listKeys(client, token, prefix + '*', limit);
-  const releases = new Set();
+  const scope = app === '' ? 'apps/*' : 'apps/' + app + '/releases/*';
+  const keys = await listKeys(client, token, scope, limit);
+  const candidates = [];
   for (const key of keys) {
-    if (!key.startsWith(prefix) || !key.endsWith('/' + READY_FILE)) continue;
-    const release = key.slice(prefix.length, -('/' + READY_FILE).length);
-    if (release === '' || release.includes('/')) continue;
-    try { releases.add(assertReleaseId(release)); } catch {}
+    const parts = key.split('/');
+    if (parts.length !== 5 || parts[0] !== 'apps' || parts[2] !== 'releases'
+        || parts[4] !== READY_FILE || (app !== '' && parts[1] !== app)) continue;
+    try {
+      candidates.push({app: assertAppName(parts[1]), release: assertReleaseId(parts[3]), key});
+    } catch {}
   }
   const entries = [];
-  for (const release of [...releases].sort(asciiCompare)) {
-    const key = readyKey(app, release);
+  for (const entry of candidates.sort((a, b) =>
+    asciiCompare(a.app, b.app) || asciiCompare(a.release, b.release))) {
     try {
-      const reply = await getPublic(client, key);
+      const reply = await getPublic(client, entry.key);
       if (!reply) throw notReady('Ready marker disappeared');
-      entries.push({release, key, marker: parseReadyMarker(reply.body, app, release)});
+      entries.push({...entry, marker: parseReadyMarker(reply.body, entry.app, entry.release)});
     } catch (error) {
-      entries.push({release, key, marker: null, error: error.message || String(error)});
+      entries.push({...entry, marker: null, error: error.message || String(error)});
     }
   }
   return entries;

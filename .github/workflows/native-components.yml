@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  SKRYNIA_KERNEL_HEAD: 3824c50812ce760571a16b56dd5960c9a1e86065
+  SKRYNIA_KERNEL_HEAD: d51924cbea3245144c7f96c3fdeb5415448c6734
 jobs:
   native-components:
     runs-on: ubuntu-latest

@@ -113,12 +113,3 @@ export function createProgramPostTransport(endpoint, programId, fetchImpl = glob
     },
   };
 }
-
-export function createFailClosedNativeProtocol(reason = 'Native Program 0 protocol not frozen') {
-  return {
-    kind: 'native-protocol-unavailable',
-    async request() {
-      throw Object.assign(Error(reason), {code: 'protocol_not_frozen'});
-    },
-  };
-}

@@ -38,32 +38,26 @@ jobs:
           cargo build --locked -p grant-cli
           node tests/web-admin-v3/management/grant.mjs
 
-  native-admin:
+  web-admin:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - name: Deterministic native admin contract tests
+          node-version: '24'
+      - name: Deterministic grant and program-management contract tests
         run: |
           set -eu
-          for f in tests/web-admin-v3/*.mjs tests/web-admin-v3/activation/*.mjs tests/web-admin-v3/vault/*.mjs tests/web-admin-v3/management/*.mjs; do
+          for f in tests/web-admin-v3/management/*.mjs; do
             node --check "$f"
-            # Compiled-stack and grant CLI smoke tests run in jobs that build
-            # their exact Rust binaries. Syntax is still checked here.
+            # The grant CLI smoke test runs beside its Rust binary in the rust
+            # job; the real-stack Chromium test skips without compiled
+            # external grant artifacts.
             case "$f" in
-              *p1_admin_scale_1000.mjs|tests/web-admin-v3/management/grant.mjs) continue ;;
+              tests/web-admin-v3/management/grant.mjs) continue ;;
             esac
             node "$f"
           done
-      - name: Bootstrap installer deterministic tests
-        run: |
-          set -eu
-          for f in bootstrap/*.mjs bootstrap/tests/*.mjs; do
-            node --check "$f"
-          done
-          node --test bootstrap/tests/installer.mjs bootstrap/tests/native_publish.mjs
 
   webpush-sender:
     runs-on: ubuntu-latest

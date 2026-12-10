@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  SKRYNIA_KERNEL_HEAD: 003fb5cb608f9f8b919422f1a04caad83ccb8840
+  SKRYNIA_KERNEL_HEAD: cd91d3cf08afed4611925a3fef327e94df58a7a2
 jobs:
   direct-admin:
     runs-on: ubuntu-latest

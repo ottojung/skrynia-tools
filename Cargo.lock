@@ -1010,7 +1010,6 @@ dependencies = [
  "anyhow",
  "chrono",
  "hex",
- "js-sys",
  "rand 0.9.5",
  "reqwest",
  "serde",
@@ -1018,12 +1017,8 @@ dependencies = [
  "sha2",
  "skrynia-native-service",
  "thiserror",
- "url",
- "wasm-bindgen",
- "wasm-bindgen-futures",
  "wasmi",
  "wat",
- "web-sys",
 ]
 
 [[package]]

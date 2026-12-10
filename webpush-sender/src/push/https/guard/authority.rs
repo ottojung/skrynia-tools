@@ -8,7 +8,7 @@ fn non_global_pinned_ip_rejected_at_guard() {
     let local = request("push.example.test", IpAddr::V4(Ipv4Addr::LOCALHOST));
     assert!(!valid(&local, IpPolicy::GlobalOnly));
     #[cfg(feature = "test-transport")]
-    assert!(valid(&local, IpPolicy::Fixture));
+    assert!(valid(&local, IpPolicy::Fixture(8443)));
     assert!(valid(
         &request("push.example.test", global()),
         IpPolicy::GlobalOnly

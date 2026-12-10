@@ -1,4 +1,4 @@
-//! Endpoint URLs are untrusted. Resolve once, check every answer, pin the IP.
+//! Endpoint URLs are untrusted. Resolve once, select a global unicast answer, pin the IP.
 use super::{Error, IoFailure, Result, host, ip};
 use std::net::IpAddr;
 

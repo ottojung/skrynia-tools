@@ -36,11 +36,11 @@ impl HttpsTransport {
     /// Operator and production configuration cannot reach this trust-widening
     /// constructor; they must use `production()` with built-in webpki roots.
     #[cfg(feature = "test-transport")]
-    pub fn for_test(ca_der: &[u8], _connect_port: u16, timeout_ms: u64) -> Self {
+    pub fn for_test(ca_der: &[u8], connect_port: u16, timeout_ms: u64) -> Self {
         Self {
             trust: Trust::test(ca_der),
             timeout_ms,
-            ip_policy: guard::IpPolicy::Fixture,
+            ip_policy: guard::IpPolicy::Fixture(connect_port),
         }
     }
 }
@@ -50,7 +50,7 @@ impl PushTransport for HttpsTransport {
         if !guard::valid(req, self.ip_policy) {
             return Err(IoFailure);
         }
-        let addr = SocketAddr::new(req.ip, req.port);
+        let addr = SocketAddr::new(req.ip, self.ip_policy.connect_port(req.port));
         let client =
             client_for(&self.trust, &req.host, addr, self.timeout_ms).map_err(|_| IoFailure)?;
         let response = client.execute(build(req)?).map_err(|_| IoFailure)?;

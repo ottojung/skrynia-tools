@@ -7,7 +7,17 @@ use super::{PushRequest, is_global, parse_authority};
 pub enum IpPolicy {
     GlobalOnly,
     #[cfg(feature = "test-transport")]
-    Fixture,
+    Fixture(u16),
+}
+
+impl IpPolicy {
+    pub fn connect_port(self, requested: u16) -> u16 {
+        match self {
+            Self::GlobalOnly => requested,
+            #[cfg(feature = "test-transport")]
+            Self::Fixture(port) => port,
+        }
+    }
 }
 
 pub fn valid(req: &PushRequest, policy: IpPolicy) -> bool {
@@ -24,7 +34,7 @@ pub fn valid(req: &PushRequest, policy: IpPolicy) -> bool {
     ok && match policy {
         IpPolicy::GlobalOnly => is_global(req.ip),
         #[cfg(feature = "test-transport")]
-        IpPolicy::Fixture => true,
+        IpPolicy::Fixture(_) => true,
     }
 }
 

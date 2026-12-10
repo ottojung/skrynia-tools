@@ -20,14 +20,15 @@ the public program-ID dispatcher. It has no Program 0 or kernel authority.
   bounded subscriptions, bounded workers, bounded retries/backoff.
 - All external effects are injected capabilities (`P1Transport`,
   `PushTransport`, `Resolver`, `Clock`, `Rng`). Tests use fake endpoints and
-  disposable data; no real DNS/TLS/network in this crate's test suite.
+  disposable data; no external network. Feature-gated TLS tests use loopback.
 
 ## SSRF posture
 
-HTTPS-only, port 443 only, no userinfo, host must not be an IP literal,
-every resolved address must be global unicast (loopback, RFC1918, link-local
-incl. 169.254.169.254, CGNAT 100.64/10, multicast, unspecified, docs ranges,
-IPv6 ULA/link-local and v4-mapped v6 are rejected). The chosen IP is pinned in
+HTTPS-only, any valid nonzero endpoint port, no userinfo or IP-literal host.
+Select the first global unicast DNS answer, ignoring non-global addresses
+(loopback, private, link-local, multicast, unspecified and special-use ranges).
+DNS failures or no global answer are transient delivery failures, not permanent
+subscription rejection. The chosen IP is pinned in
 `Target` and handed to the transport; redirects are refused (fail closed),
 stricter than revalidating each hop. Rebinding is defeated because resolution
 happens once and the pinned address is what the transport connects to.

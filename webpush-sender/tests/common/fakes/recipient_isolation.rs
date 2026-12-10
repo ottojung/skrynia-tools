@@ -21,17 +21,15 @@ fn unsafe_and_malformed_recipients_stay_per_item() {
         assert!(out.calls.borrow().is_empty(), "{url} must never be sent");
         assert!(p1.opcodes().contains(&22), "{url} must not block ACK");
     }
-    // A mixed DNS answer remains an SSRF verdict, not a retryable failure.
+    // Mixed DNS answers must pin the global address, not a private address.
     let mut mixed = resolver(&[("push.example", "93.184.216.34")]);
     mixed
         .answers
         .get_mut("push.example")
         .unwrap()
         .push("127.0.0.1".parse().unwrap());
-    assert_eq!(
-        validate_url("https://push.example/p", &mixed),
-        Err(Error::Ssrf("address"))
-    );
+    let target = validate_url("https://push.example/p", &mixed).unwrap();
+    assert_eq!(target.ip.to_string(), "93.184.216.34");
     let empty = FakeResolver {
         answers: HashMap::new(),
     };
@@ -44,6 +42,6 @@ fn unsafe_and_malformed_recipients_stay_per_item() {
     no_answer.answers.get_mut("push.example").unwrap().clear();
     assert_eq!(
         validate_url("https://push.example/p", &no_answer),
-        Err(Error::Transport("dns-empty"))
+        Err(Error::Transport("no-public-address"))
     );
 }

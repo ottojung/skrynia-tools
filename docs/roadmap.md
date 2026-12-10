@@ -10,7 +10,9 @@ administration and isolated outbound push sender.
 
 - Reproducibly build and test compatible kernel, root and ordinary guests,
   manager, sender and app clients from exact revisions.
-- Qualify the admin UI against actual sealed versions and revision CAS.
+- Qualify the installed grant admin against the shared grant service,
+  including retained application files and atomic entry-point switching by
+  digest CAS.
 - Qualify exact-key wake delivery, recovery, authorization and resource bounds.
 - Provide a repeatable Git-based build and explicit `publish`/`unpublish`
   publication path with web-based version management and constant-work code

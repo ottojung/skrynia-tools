@@ -22,9 +22,10 @@ relies on trusted installed software, not isolation between such programs.
   capability namespaces or an independently enforced mediated guest.
 - Program registration and administration require separate authority.
   A public invocation identifier is not an administrator capability.
-- The web admin encrypts its local vault using an owner-held access secret.
-  Unlocking makes secrets available to trusted admin JavaScript; protect the
-  code and origin accordingly. The vault is not a substitute for service
+- The grant web admin keeps grant credentials only in session form fields and
+  never persists them. The separate program-management page likewise keeps its
+  management credential per operation. Protect the served code and origin
+  accordingly; a browser credential is not a substitute for service
   authorization.
 
 ## Mutation outcomes

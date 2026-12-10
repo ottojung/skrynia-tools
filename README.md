@@ -17,8 +17,8 @@ protocols are entirely userland.
 - `src/client`, `src/wire/native`, `src/browser`: native Rust/WASM client
   with public routing IDs and independent read/write authority. Higher-level
   data protocols are optional.
-- `web-admin-v3/`: static browser administration of native service releases,
-  including a grant-centric view over the shared grant interface.
+- `web-admin-v3/`: static grant administration and file installation, plus a
+  separate program-management page for the ordinary management program.
 - `grant-cli/`: minimal CLI for the shared grant interface; see
   [grant client](docs/grant-client.md).
 - `publication-root/` and `publish-provider/`: separate private publication

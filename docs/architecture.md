@@ -17,7 +17,9 @@ ordinary user-supplied programs. Tools provides optional components:
   and send the ordinary service payload. Application capabilities remain
   separate from routing names.
 - **Web administration:** static assets on a separate trusted origin;
-  ordinary service admin operations, local encrypted vault and version CAS.
+  ordinary grant operations for objects, grants and static application files,
+  with operator-supplied credentials per session. A separate page operates the
+  ordinary management program.
 - **Publication provider:** separate HTTP syscall service with a private
   ticket mailbox, explicit publish/unpublish and a distinct nginx root.
 - **Web Push sender:** separate process with narrowly authorized hint access

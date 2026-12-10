@@ -71,8 +71,8 @@ Each file is hashed in bounded-memory chunks, then written with an
 ordinary streamed `create`, or after a public `head` comparison with a
 streamed `modify` plus its `ifSha256` precondition. The acknowledgement
 must match both the streamed bytes and the local SHA-256; an unknown
-outcome stops the run without a retry. The former native-admin and
-program-management assets are deliberately excluded from this bundle.
+outcome stops the run without a retry. The separate program-management page is
+deliberately excluded from this bundle.
 
 Root bootstrap uses the same userland API: `issue-token --id <root id>
 --issuer <root issuer token>` mints the root user token. The local

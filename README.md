@@ -14,7 +14,7 @@ protocols are entirely userland.
 - `program-repository/`: shared layout constants and path encoding.
 - `native-service/`: ordinary capability-authorized data, sealed versions,
   revision CAS, exact-key push subscriptions and durable hints.
-- `src/client`, `src/wire/native`, `src/browser`: native Rust/WASM client
+- `src/client`, `src/wire/native`: native Rust client
   with public routing IDs and independent read/write authority. Higher-level
   data protocols are optional.
 - `web-admin-v3/`: static grant administration and file installation, plus a

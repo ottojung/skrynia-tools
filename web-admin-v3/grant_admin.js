@@ -1,5 +1,5 @@
 import {createGrantClient, grantHeaders} from './grant.js';
-import {installFiles} from './grant_install.js';
+import {installFiles, selectedInstallPath} from './grant_install.js';
 
 const $ = id => document.getElementById(id);
 const status = msg => { $('grant-status').textContent = msg; };
@@ -98,9 +98,12 @@ $('install-form').addEventListener('submit', async event => {
     const token = $('grant-user').value;
     if (!token) throw Object.assign(Error('A grant user token is required'), {code: 'invalid_input'});
     const files = [];
-    for (const file of $('install-files').files) {
+    const flat = $('install-files').files;
+    const directory = $('install-directory').files;
+    if (flat.length && directory.length) throw Object.assign(Error('Choose files or a directory, not both'), {code: 'invalid_input'});
+    for (const file of directory.length ? directory : flat) {
       if (file.size > 10_000_000_000) throw Error('Object exceeds 10 GB: ' + file.name);
-      files.push({rel: file.webkitRelativePath || file.name, bytes: new Uint8Array(await file.arrayBuffer())});
+      files.push({rel: selectedInstallPath(file, directory.length > 0), bytes: new Uint8Array(await file.arrayBuffer())});
     }
     if (files.length === 0) throw Object.assign(Error('Select at least one file'), {code: 'invalid_input'});
     const client = createGrantClient({

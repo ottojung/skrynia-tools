@@ -371,8 +371,13 @@ try {
 console.log('grant CLI hermetic smoke tests passed');
 
 // Static file installation uses only ordinary create/head/modify operations.
-const {installFiles, installKey, planAfterExists} = await import(
+const {installFiles, installKey, planAfterExists, selectedInstallPath} = await import(
   new URL('../../../web-admin-v3/grant_install.js', import.meta.url).href);
+
+assert.equal(selectedInstallPath({name: 'index.html'}, false), 'index.html');
+assert.equal(selectedInstallPath({name: 'app.js', webkitRelativePath: 'dist/assets/app.js'}, true), 'assets/app.js');
+assert.throws(() => selectedInstallPath({name: 'app.js'}, true), /relative file path/);
+assert.throws(() => selectedInstallPath({webkitRelativePath: 'dist/'}, true), /relative file path/);
 
 function fakeGrantService(initial = {}) {
   const objects = new Map(Object.entries(initial).map(([k, v]) => [k, new TextEncoder().encode(v)]));

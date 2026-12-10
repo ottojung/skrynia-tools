@@ -271,20 +271,21 @@ async function main() {
     const demoDir = join(tmp, 'demo');
     await mkdir(demoDir, {recursive: true});
     await writeFile(join(demoDir, 'index.html'), '<!doctype html><h1>demo</h1>\n');
-    await writeFile(join(demoDir, 'app.js'), 'console.log("demo")\n');
+    await mkdir(join(demoDir, 'assets'));
+    await writeFile(join(demoDir, 'assets', 'app.js'), 'console.log("demo")\n');
     const {root: domRoot} = await send('DOM.getDocument');
-    const {nodeId} = await send('DOM.querySelector', {nodeId: domRoot.nodeId, selector: '#install-files'});
-    await send('DOM.setFileInputFiles', {files: [join(demoDir, 'index.html'), join(demoDir, 'app.js')], nodeId});
+    const {nodeId} = await send('DOM.querySelector', {nodeId: domRoot.nodeId, selector: '#install-directory'});
+    await send('DOM.setFileInputFiles', {files: [demoDir], nodeId});
     await evaluate("document.getElementById('install-form').requestSubmit(); true");
     await until(evaluate, "document.getElementById('install-status').textContent.includes('Install complete')", 'install complete', 400);
     const report = JSON.parse(await evaluate("document.getElementById('install-report').textContent"));
-    assert.deepEqual(report.created.sort(), ['apps/demo/releases/1/app.js', 'apps/demo/releases/1/index.html']);
-    console.log('PASS Chromium grant admin installs another static app with the child token');
+    assert.deepEqual(report.created.sort(), ['apps/demo/releases/1/assets/app.js', 'apps/demo/releases/1/index.html']);
+    console.log('PASS Chromium grant admin installs a nested static app directory with the child token');
 
     // Verify through ordinary shared guest reads (public get).
     const gotIndex = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/releases/1/index.html'});
     assert.equal(Buffer.from(gotIndex.body).toString('utf8'), '<!doctype html><h1>demo</h1>\n');
-    const gotJs = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/releases/1/app.js'});
+    const gotJs = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/releases/1/assets/app.js'});
     assert.equal(Buffer.from(gotJs.body).toString('utf8'), 'console.log("demo")\n');
 
     // The child token must not write outside its scope (ordinary denial).

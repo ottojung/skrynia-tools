@@ -15,6 +15,17 @@ export function installKey(prefix, rel) {
   return assertKey(base === '' ? path : base + '/' + path);
 }
 
+// Chromium's directory picker returns "selected-root/relative/path".
+export function selectedInstallPath(file, directory) {
+  if (!directory) return file.name;
+  const relative = String(file.webkitRelativePath || '');
+  const slash = relative.indexOf('/');
+  if (slash <= 0 || slash === relative.length - 1) {
+    throw Object.assign(Error('Directory picker did not provide a relative file path'), {code: 'invalid_input'});
+  }
+  return relative.slice(slash + 1);
+}
+
 export function planAfterExists(currentSha, localSha) {
   if (!HEX64.test(currentSha) || !HEX64.test(localSha)) {
     throw Object.assign(Error('Existing and local SHA-256 are required'), {code: 'invalid_data'});

@@ -276,6 +276,8 @@ async function main() {
     const {root: domRoot} = await send('DOM.getDocument');
     const {nodeId} = await send('DOM.querySelector', {nodeId: domRoot.nodeId, selector: '#install-directory'});
     await send('DOM.setFileInputFiles', {files: [demoDir], nodeId});
+    // Directory enumeration completes asynchronously after the CDP command.
+    await until(evaluate, "JSON.stringify(Array.from(document.getElementById('install-directory').files, f => f.webkitRelativePath).sort()) === JSON.stringify(['demo/assets/app.js','demo/index.html'])", 'directory enumerated');
     await evaluate("document.getElementById('install-form').requestSubmit(); true");
     await until(evaluate, "document.getElementById('install-status').textContent.includes('Install complete')", 'install complete', 400);
     const report = JSON.parse(await evaluate("document.getElementById('install-report').textContent"));

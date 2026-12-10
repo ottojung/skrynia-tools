@@ -1,4 +1,4 @@
-use super::{call, disk_atom, disk_ls, disk_read, disk_rm, storage, wire};
+use super::{call, disk_atom, disk_ls, disk_read, disk_rm, wire};
 const EXISTS: u8 = 14;
 pub struct CbDisk;
 impl crate::cap::Disk for CbDisk {

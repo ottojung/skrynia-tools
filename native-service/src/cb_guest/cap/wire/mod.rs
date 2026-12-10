@@ -12,6 +12,7 @@ pub const RANDOM: u8 = 11;
 pub const TRY_LOCK: u8 = 12;
 pub const RELEASE_LOCK: u8 = 13;
 /// Kernel's explicit ENOENT: only a genuine missing object maps here.
+#[cfg(not(target_arch = "wasm32"))]
 pub const E_NOENT: i32 = crate::gateway::codes::E_NOENT;
 /// EBADF, EIO, ENOTSUP and EINVAL are failures, never absence.
 pub fn is_missing(code: i32) -> bool {

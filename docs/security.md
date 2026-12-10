@@ -31,18 +31,17 @@ relies on trusted installed software, not isolation between such programs.
 ## Mutation outcomes
 
 A valid success frame confirms the specific operation; an explicit conflict
-does not. HTTP transport success alone proves neither. The native clients
-require status 200, a complete versioned response frame and, for writes,
-the expected content digest. Unexpected status, malformed responses and lost
-replies can leave the outcome unknown. Reconcile using authoritative reads,
-operation IDs or revision history rather than automatically replaying writes.
+does not. HTTP transport success alone proves neither. A client must require
+a complete versioned response frame and, for writes, the expected content
+digest. Unexpected status, malformed responses and lost replies can leave the
+outcome unknown. Reconcile using authoritative reads, operation IDs or revision
+history rather than automatically replaying writes.
 
 Untrusted holders of a namespace write capability can overwrite or delete
 objects even if their intended client protocol only creates entries. Thus
-append-only and immutable snapshot claims require cooperating writers or an
-independent service that enforces those restrictions. Digest verification detects
-corruption but cannot restore lost data. There is no general safe collector
-for the optional client protocols.
+append-only and immutable claims require cooperating writers or an independent
+service that enforces those restrictions. Digest verification detects
+corruption but cannot restore lost data.
 
 ## Publication boundary
 
@@ -90,9 +89,8 @@ immutable releases remain retained, so no unpublish/republish gap occurs.
 
 Use HTTPS except explicit disposable loopback tests. Do not put capability
 values in endpoint URLs, diagnostics, source bundles or repository history.
-The SDK rejects credentials, queries and fragments in its endpoint URL, rejects
-redirects and bounds native response frames to 16 MiB. Browser reads stream to
-that bound. Browser origin policy still applies.
+Clients validate endpoints, reject redirects where the protocol requires it,
+and bound response frames. Browser origin policy still applies.
 
 Static application origins are distinct from the admin origin and each other.
 An optional ordinary HTTP reverse proxy forwards binary bodies unchanged.
@@ -121,5 +119,5 @@ repeat after failures; readers consult authoritative data. The separate sender
 needs bounded outbound networking, TLS validation, scoped subscription access
 and a durable delivery ledger. See its own implementation and tests.
 
-Local model tests, browser fixtures and pinned disposable integration tests
+Local model tests, fixture tests and pinned disposable integration tests
 are distinct evidence; none alone establishes production readiness.

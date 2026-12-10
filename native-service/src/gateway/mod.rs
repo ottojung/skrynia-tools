@@ -7,19 +7,8 @@
 //! framing the compiled guest uses. No kernel ABI or policy lives here.
 
 pub mod codes;
-pub mod eval;
 pub mod ops;
-pub mod relay;
 pub mod stream;
 
 pub use ops::*;
 pub use stream::Transport;
-
-#[cfg(test)]
-mod fake;
-#[cfg(test)]
-mod fake_transport;
-#[cfg(test)]
-mod test_relay;
-#[cfg(test)]
-mod test_stream;

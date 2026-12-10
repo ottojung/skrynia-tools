@@ -1,6 +1,7 @@
 use super::{call, wire};
 
 /// Open a write-only descriptor for a private file below the user root.
+#[cfg(target_arch = "wasm32")]
 pub fn open_write(path: &str) -> Result<i32, i32> {
     let mut r = vec![wire::OPEN_DISK];
     wire::put_bytes(&mut r, path.as_bytes());

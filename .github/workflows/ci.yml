@@ -14,6 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -47,10 +50,10 @@ jobs:
           set -eu
           for f in tests/web-admin-v3/*.mjs tests/web-admin-v3/activation/*.mjs tests/web-admin-v3/vault/*.mjs tests/web-admin-v3/management/*.mjs; do
             node --check "$f"
-            # The 1000-version scale harness needs the exact compiled stack and
-            # is executed by the compiled-stack job with runner-built artifacts.
+            # Compiled-stack and grant CLI smoke tests run in jobs that build
+            # their exact Rust binaries. Syntax is still checked here.
             case "$f" in
-              *p1_admin_scale_1000.mjs) continue ;;
+              *p1_admin_scale_1000.mjs|tests/web-admin-v3/management/grant.mjs) continue ;;
             esac
             node "$f"
           done

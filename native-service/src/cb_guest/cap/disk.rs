@@ -1,4 +1,5 @@
 use super::{call, disk_atom, disk_ls, disk_read, disk_rm, storage, wire};
+const EXISTS: u8 = 14;
 pub struct CbDisk;
 impl crate::cap::Disk for CbDisk {
     type Err = i32;
@@ -19,7 +20,7 @@ impl crate::cap::Disk for CbDisk {
 impl CbDisk {
     /// Report whether a private path currently exists.
     pub fn exists(&self, path: &str) -> Result<bool, i32> {
-        let mut r = vec![wire::EXISTS];
+        let mut r = vec![EXISTS];
         wire::put_bytes(&mut r, path.as_bytes());
         let (code, body) = call::call(&r)?;
         if !body.is_empty() {

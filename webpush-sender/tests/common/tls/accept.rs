@@ -1,6 +1,6 @@
 //! Accept loop for the disposable TLS endpoint (loopback only).
+use super::ReplyPlan;
 use super::certs::Materials;
-use super::config::ReplyPlan;
 use super::http;
 use super::{Seen, handshake};
 use std::sync::atomic::{AtomicBool, Ordering};

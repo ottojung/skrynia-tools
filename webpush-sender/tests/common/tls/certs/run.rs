@@ -1,9 +1,9 @@
-//! Silent openssl invocation; failures panic with the failing argument list.
+//! Silent openssl invocation; failures name the argument list.
 use std::process::Command;
 
-pub fn run(args: Vec<&str>) {
+pub fn run(args: &[&str]) {
     let status = Command::new("openssl")
-        .args(&args)
+        .args(args)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()

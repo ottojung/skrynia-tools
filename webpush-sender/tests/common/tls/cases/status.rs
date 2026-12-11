@@ -1,4 +1,4 @@
-//! 3xx is not followed; 2xx/4xx/5xx are surfaced as exact status codes.
+//! A redirect is surfaced, never followed; other statuses stay exact.
 use super::ReplyPlan;
 use super::probe::{request, seen, send, service};
 

@@ -5,7 +5,7 @@ use crate::snapshot::{Pending, Record};
 use base64ct::{Base64UrlUnpadded, Encoding};
 use webpush_sender::{
     Error, Result,
-    pump::Clock,
+    clock::Clock,
     push::{PushRequest, PushTransport, Rng, encrypt, topic_for},
     sub::{Resolver, Subscription, validate_url},
     vapid::{VapidKey, authorization},

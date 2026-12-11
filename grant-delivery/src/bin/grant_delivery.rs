@@ -9,7 +9,7 @@ use std::{
 };
 use webpush_sender::{
     Error, Result,
-    pump::Clock,
+    clock::Clock,
     push::{HttpsTransport, Rng},
     sub::Resolver,
 };

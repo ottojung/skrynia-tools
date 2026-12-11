@@ -1514,7 +1514,6 @@ dependencies = [
  "aes-gcm",
  "base64ct",
  "hkdf",
- "libc",
  "p256",
  "reqwest",
  "rustls",

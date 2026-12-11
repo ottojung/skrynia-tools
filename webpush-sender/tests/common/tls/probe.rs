@@ -1,4 +1,4 @@
-//! Shared arrangement helpers for the HTTPS adapter tests.
+//! Shared arrangement helpers for the direct HTTPS adapter proof.
 use super::{FakePushService, HOST, ReplyPlan, Seen};
 use std::net::IpAddr;
 use webpush_sender::error::IoFailure;
@@ -26,8 +26,7 @@ pub fn send(
     req: &PushRequest,
     timeout_ms: u64,
 ) -> Result<Reply, IoFailure> {
-    let transport = HttpsTransport::for_test(&service.ca_der, service.addr.port(), timeout_ms);
-    transport.send(req)
+    HttpsTransport::for_test(&service.ca_der, service.addr.port(), timeout_ms).send(req)
 }
 
 pub fn seen(service: &FakePushService) -> Vec<Seen> {

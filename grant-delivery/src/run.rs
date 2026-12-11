@@ -7,7 +7,7 @@ use crate::vapid::key;
 use std::fs;
 use webpush_sender::{
     Result,
-    pump::Clock,
+    clock::Clock,
     push::{PushTransport, Rng},
     sub::Resolver,
 };

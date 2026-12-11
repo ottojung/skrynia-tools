@@ -1,8 +1,8 @@
 //! Owns one ephemeral loopback listener and its disposable CA.
+use super::ReplyPlan;
 use super::Seen;
 use super::accept;
 use super::certs::Materials;
-use super::config::ReplyPlan;
 use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

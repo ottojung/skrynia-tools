@@ -1,17 +1,14 @@
-//! Localhost-only fake HTTPS push endpoint. Disposable CA/cert per instance;
-//! trust is injected only through HttpsTransport::for_test.
+//! Loopback-only TLS push endpoint. Trust is injected only through
+//! `HttpsTransport::for_test`, never through production configuration.
 mod accept;
-pub mod cases;
+mod cases;
 mod certs;
-mod config;
 mod handshake;
 mod http;
 pub mod probe;
 mod server;
 
-pub use config::ReplyPlan;
 pub use server::FakePushService;
-
 pub const HOST: &str = "push.example.test";
 pub const OTHER_HOST: &str = "other.example.test";
 
@@ -25,17 +22,27 @@ pub struct Seen {
     pub body: Vec<u8>,
 }
 
-#[cfg(test)]
-mod proofs {
-    use super::cases;
+pub struct ReplyPlan {
+    pub status: u16,
+    pub location: Option<String>,
+}
 
-    #[test]
-    fn pinned_ip_tls_transport() {
-        cases::happy();
-        cases::pinned();
-        cases::wrong_trust();
-        cases::redirects_and_status();
-        cases::limits();
-        cases::production();
+impl ReplyPlan {
+    pub fn status(status: u16) -> Self {
+        Self {
+            status,
+            location: None,
+        }
     }
+
+    pub fn redirect(location: &str) -> Self {
+        Self {
+            status: 302,
+            location: Some(location.into()),
+        }
+    }
+}
+
+pub fn proof() {
+    cases::run();
 }

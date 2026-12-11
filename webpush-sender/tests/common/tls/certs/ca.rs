@@ -1,23 +1,19 @@
-//! Thin openssl CLI wrapper for certificate generation.
-use std::fs;
-use std::path::Path;
-
-pub use super::run::run;
+//! Disposable certificate authority.
+use super::run::run;
 
 pub struct Paths {
-    pub key: String,
     pub pem: String,
     pub der: String,
+    pub key: String,
 }
 
-pub fn ca(dir: &Path) -> Paths {
-    let p = |n: &str| dir.join(n).to_str().unwrap().to_owned();
+pub fn make(p: &impl Fn(&str) -> String) -> Paths {
     let out = Paths {
-        key: p("ca.key"),
         pem: p("ca.pem"),
         der: p("ca.der"),
+        key: p("ca.key"),
     };
-    let args = vec![
+    run(&[
         "req",
         "-x509",
         "-newkey",
@@ -30,19 +26,12 @@ pub fn ca(dir: &Path) -> Paths {
         "-out",
         &out.pem,
         "-subj",
-        "/CN=Fake Test CA",
+        "/CN=Disposable Test CA",
         "-addext",
         "basicConstraints=critical,CA:TRUE",
         "-addext",
         "keyUsage=critical,keyCertSign,cRLSign",
-    ];
-    run(args);
-    run(vec![
-        "x509", "-in", &out.pem, "-outform", "DER", "-out", &out.der,
     ]);
+    run(&["x509", "-in", &out.pem, "-outform", "DER", "-out", &out.der]);
     out
-}
-
-pub fn read(path: &str) -> Vec<u8> {
-    fs::read(path).unwrap()
 }

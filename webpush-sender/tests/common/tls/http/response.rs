@@ -18,17 +18,18 @@ pub async fn write<S>(stream: &mut S, plan: &ReplyPlan) -> io::Result<()>
 where
     S: AsyncWrite + Unpin,
 {
+    let body = b"ok";
     let mut out = format!(
         "HTTP/1.1 {} X\r\nContent-Length: {}\r\nConnection: close\r\n",
         plan.status,
-        plan.body.len()
+        body.len()
     )
     .into_bytes();
-    for (name, value) in &plan.headers {
-        out.extend_from_slice(format!("{name}: {value}\r\n").as_bytes());
+    if let Some(location) = &plan.location {
+        out.extend_from_slice(format!("Location: {location}\r\n").as_bytes());
     }
     out.extend_from_slice(b"\r\n");
-    out.extend_from_slice(&plan.body);
+    out.extend_from_slice(body);
     stream.write_all(&out).await?;
     stream.flush().await
 }

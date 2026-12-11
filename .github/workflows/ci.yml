@@ -76,6 +76,8 @@ jobs:
         run: cargo test --manifest-path webpush-sender/Cargo.toml --locked --all-targets
       - name: Sender pinned-IP TLS loopback acceptance
         run: cargo test --manifest-path webpush-sender/Cargo.toml --locked --all-targets --features test-transport
+      - name: Grant-delivery sender library tests
+        run: cargo test --manifest-path grant-delivery/Cargo.toml --locked --all-targets
       - name: Sender zero-warning Clippy (normal and test-only transport)
         run: |
           cargo clippy --manifest-path webpush-sender/Cargo.toml --locked --all-targets -- -D warnings

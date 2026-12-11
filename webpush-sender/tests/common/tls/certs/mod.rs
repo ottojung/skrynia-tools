@@ -1,6 +1,7 @@
-//! Disposable CA and server certificate stored in a unique temp directory.
-mod leaf;
-mod openssl;
+//! Disposable CA and SAN-bound server certificate in a unique temp directory.
+mod ca;
+mod leaf_csr;
+mod leaf_sign;
 mod run;
 
 use std::fs;
@@ -18,15 +19,20 @@ pub struct Materials {
 
 impl Materials {
     pub fn new(host: &str) -> Self {
-        let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("wps-fake-{}-{}", std::process::id(), id));
+        let dir = std::env::temp_dir().join(format!(
+            "wps-tls-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
         fs::create_dir_all(&dir).unwrap();
-        let ca = openssl::ca(&dir);
-        let server = leaf::make(&dir, host, &ca);
+        let p = |n: &str| dir.join(n).to_str().unwrap().to_owned();
+        let ca = ca::make(&p);
+        let (csr, ext) = leaf_csr::make(&p, host);
+        let (cert_der, key_pk8) = leaf_sign::make(&p, &ca, &csr, &ext);
         Self {
-            ca_der: openssl::read(&ca.der),
-            cert_der: openssl::read(&server.0),
-            key_pk8: openssl::read(&server.1),
+            ca_der: fs::read(ca.der).unwrap(),
+            cert_der,
+            key_pk8,
             dir,
         }
     }

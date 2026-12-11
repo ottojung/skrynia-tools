@@ -22,7 +22,6 @@ protocols are entirely userland.
 - `publication-root/` and `publish-provider/`: separate private publication
   lifecycle and explicit symlinks into a distinct nginx root.
 - `webpush-sender/`: independently operated least-privilege outbound sender.
-- `fullchain-integration/`: disposable compiled-stack acceptance.
 
 Public invocation consists of a 32-byte program ID and opaque program payload.
 IDs are not secrets. No global Program 0 authentication or specialized gateway
@@ -35,8 +34,8 @@ See the [owner intent](docs/intent-records/program-dispatch.md),
 
 ## Qualification
 
-Use the pinned compiled stack and the exact artifact verification procedure.
-The reusable kit includes the ordinary management guest and its digest.
+Use the independent dispatcher, management and publication qualification tests.
+The Apps repository pins and qualifies the shared grant service and its tools.
 Initial provisioning is described in [program-management](program-management/README.md).
 Run the tests and structural checks required by [AGENTS.md](AGENTS.md).
 Hosted disposable acceptance is not authorization for production deployment.

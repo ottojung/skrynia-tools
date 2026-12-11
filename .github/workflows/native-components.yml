@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  SKRYNIA_KERNEL_HEAD: d51924cbea3245144c7f96c3fdeb5415448c6734
+  SKRYNIA_KERNEL_HEAD: 094fe5ca50a38156aa9450d7d3027ca34f45b171
 jobs:
   host:
     runs-on: ubuntu-latest
@@ -59,6 +59,8 @@ jobs:
           cargo test --locked -p libskrynia --test vm eval:: -- --list > "$RUNNER_TEMP/eval-tests.txt"
           grep -q '^eval::.*: test$' "$RUNNER_TEMP/eval-tests.txt"
           cargo test --locked -p libskrynia --test vm eval::
+      - name: Check ordinary callback SDK on wasm32
+        run: cargo +1.93.0 check --locked --target wasm32-unknown-unknown -p skrynia-native-service --features cb-io
       - name: Build generic dispatcher and management programs
         env:
           RUSTFLAGS: "-C link-arg=--export-table -C opt-level=z -C strip=symbols"

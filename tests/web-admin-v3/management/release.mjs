@@ -177,7 +177,7 @@ await assert.rejects(install(fakeService(), relA,
     error => error.code === 'conflict');
 }
 
-// Activation refuses an unsealed release and performs a fixed three requests.
+// Activation refuses an unsealed release and performs a fixed four requests.
 {
   const service = fakeService();
   await assert.rejects(activateRelease(service, {app, release: relA, token}),
@@ -191,14 +191,14 @@ await assert.rejects(install(fakeService(), relA,
   let before = service.calls.length;
   assert.equal((await activateRelease(service, {app, release: relA, token})).changed, true);
   assert.deepEqual(service.calls.slice(before).map(c => c.op + ':' + c.key),
-    ['get:' + readyKey(app, relA), 'get:' + activeKey(app), 'create:' + activeKey(app)]);
+    ['get:' + readyKey(app, relA), 'get:' + manifestKey(app, relA), 'get:' + activeKey(app), 'create:' + activeKey(app)]);
   before = service.calls.length;
   assert.equal((await activateRelease(service, {app, release: relB, token})).changed, true);
   assert.deepEqual(service.calls.slice(before).map(c => c.op + ':' + c.key),
-    ['get:' + readyKey(app, relB), 'get:' + activeKey(app), 'modify:' + activeKey(app)]);
+    ['get:' + readyKey(app, relB), 'get:' + manifestKey(app, relB), 'get:' + activeKey(app), 'modify:' + activeKey(app)]);
   before = service.calls.length;
   assert.equal((await activateRelease(service, {app, release: relA, token})).changed, true);
-  assert.equal(service.calls.length - before, 3, 'A-B-A stays constant work');
+  assert.equal(service.calls.length - before, 4, 'A-B-A stays constant work');
   assert.equal(parseActive(service.objects.get(activeKey(app))), relA);
   const modifies = service.calls.filter(c => c.op === 'modify');
   assert.equal(modifies.length, 2);
@@ -215,6 +215,25 @@ await assert.rejects(install(fakeService(), relA,
   await assert.rejects(activateRelease(service, {app, release: relA, token}),
     error => error.code === 'invalid_data');
   assert.equal(service.calls.length - before, 1, 'only the ready get runs');
+  assert.ok(!service.objects.has(activeKey(app)));
+}
+
+// Activation requires the manifest claim to agree with the ready marker.
+{
+  const service = fakeService();
+  await install(service, relA, fileA);
+  service.objects.delete(manifestKey(app, relA));
+  let before = service.calls.length;
+  await assert.rejects(activateRelease(service, {app, release: relA, token}),
+    error => error.code === 'conflict' && /no manifest claim/.test(error.message));
+  assert.equal(service.calls.length - before, 2, 'only ready and claim reads run');
+  assert.ok(!service.objects.has(activeKey(app)));
+  const marker = parseReadyMarker(service.objects.get(readyKey(app, relA)), app, relA);
+  service.objects.set(manifestKey(app, relA), bytes(JSON.stringify({...marker, files: marker.files + 1})));
+  before = service.calls.length;
+  await assert.rejects(activateRelease(service, {app, release: relA, token}),
+    error => error.code === 'conflict' && /disagree/.test(error.message));
+  assert.equal(service.calls.length - before, 2, 'mismatched claim stops before active pointer');
   assert.ok(!service.objects.has(activeKey(app)));
 }
 

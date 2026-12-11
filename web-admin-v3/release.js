@@ -345,7 +345,13 @@ export async function activateRelease(client, {app, release, token}) {
   assertToken(token);
   const ready = await getPublic(client, readyKey(app, release));
   if (!ready) throw notReady('Release is not sealed: ' + release);
-  parseReadyMarker(ready.body, app, release);
+  const marker = parseReadyMarker(ready.body, app, release);
+  const claimReply = await getPublic(client, manifestKey(app, release));
+  if (!claimReply) throw conflict('Sealed release has no manifest claim');
+  const claim = parseReadyMarker(claimReply.body, app, release);
+  if (claim.files !== marker.files || claim.manifest !== marker.manifest) {
+    throw conflict('Manifest claim and ready marker disagree');
+  }
   const current = await readActive(client, app);
   const body = activeBody(release);
   if (current && current.release === release) {

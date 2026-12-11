@@ -23,3 +23,9 @@ reqwest = { version = "0.12.28", default-features = false, features = ["blocking
 # production path must keep the built-in webpki roots and global-IP pinning.
 [features]
 test-transport = []
+
+[dev-dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "1"
+tokio = { version = "1", features = ["rt", "net", "io-util", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

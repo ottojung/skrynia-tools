@@ -5,6 +5,8 @@
 mod fixtures;
 mod net;
 mod ssrf_cases;
+#[cfg(feature = "test-transport")]
+pub mod tls;
 
 pub use fixtures::{PRIV, vapid_key};
 pub use net::{FakeResolver, FixedRng, one, resolver};

@@ -1,4 +1,3 @@
-mod gateway {
-    pub use skrynia_native_service::gateway::codes;
-}
+use skrynia_native_service::gateway;
+
 mod cases;

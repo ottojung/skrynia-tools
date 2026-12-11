@@ -20,7 +20,7 @@ pub enum Delivery {
     Retire,
 }
 
-/// Historical bounded exponential backoff (10cbf0d5 `push/delivery/retry.rs`).
+/// Bounded exponential backoff (10cbf0d5 `push/delivery/retry.rs`).
 pub fn backoff(attempts: u32) -> u64 {
     let shift = attempts.saturating_sub(1).min(30);
     1000u64.saturating_mul(1u64 << shift).min(30 * 60 * 1000)
@@ -91,7 +91,7 @@ fn mapped<R: Resolver, T: PushTransport, G: Rng, C: Clock>(
     Ok(match reply.status {
         200..=299 => Delivery::Ack,
         404 | 410 => Delivery::Retire,
-        // Historical grant delivery: non-2xx responses are retryable except
+        // Non-2xx responses are retryable except
         // explicit gone. Honor a provider Retry-After as a floor on the local
         // backoff; the transport already caps it. Per-sub errors are turned
         // into receipts by `deliver`.
@@ -115,17 +115,17 @@ pub fn deliver<R: Resolver, T: PushTransport, G: Rng, C: Clock>(
     key: &VapidKey,
     caps: Caps<'_, R, T, G, C>,
 ) -> Delivery {
-    let now = caps.clock.now_ms();
+    let clock = caps.clock;
     match mapped(record, pending, key, caps) {
         Ok(outcome) => outcome,
         Err(Error::Ssrf(_)) => Delivery::Retire,
         // Malformed snapshot material is structural; retire it.
         Err(Error::Wire(_)) => Delivery::Retire,
-        // Historical contract: crypto failures (including recipient key
+        // Crypto failures (including recipient key
         // material and injected-RNG failures) are retryable, not immediate
         // retirement. DNS/transport/auth failures are likewise transient or
         // ambiguous. Exhaustion is converted to an explicit retire receipt by
         // the caller.
-        Err(_) => retry(pending, now),
+        Err(_) => retry(pending, clock.now_ms()),
     }
 }

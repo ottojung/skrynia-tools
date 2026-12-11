@@ -540,12 +540,13 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
             next_at: 1000
         }
     );
-    struct FailTransport;
-    impl webpush_sender::push::PushTransport for FailTransport {
+    struct FailTransport<'a>(&'a TestClock);
+    impl webpush_sender::push::PushTransport for FailTransport<'_> {
         fn send(
             &self,
             _: &webpush_sender::push::PushRequest,
         ) -> Result<webpush_sender::push::Reply, webpush_sender::error::IoFailure> {
+            self.0.sleep_ms(5000);
             Err(webpush_sender::error::IoFailure)
         }
     }
@@ -556,7 +557,7 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
         Caps {
             cfg: &cfg,
             resolver: &public(),
-            transport: &FailTransport,
+            transport: &FailTransport(&clock),
             rng: &TestRng(3),
             clock: &clock,
         },
@@ -565,7 +566,7 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
         io,
         Delivery::Retry {
             attempts: 1,
-            next_at: 1000
+            next_at: 6000
         }
     );
 }

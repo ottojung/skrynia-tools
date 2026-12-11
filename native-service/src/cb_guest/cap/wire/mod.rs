@@ -13,10 +13,10 @@ pub const TRY_LOCK: u8 = 12;
 pub const RELEASE_LOCK: u8 = 13;
 /// Kernel's explicit ENOENT: only a genuine missing object maps here.
 #[cfg(not(target_arch = "wasm32"))]
-pub const E_NOENT: i32 = skrynia_native_service::gateway::codes::E_NOENT;
+pub const E_NOENT: i32 = crate::gateway::codes::E_NOENT;
 /// EBADF, EIO, ENOTSUP and EINVAL are failures, never absence.
 pub fn is_missing(code: i32) -> bool {
-    skrynia_native_service::gateway::codes::is_missing(code)
+    crate::gateway::codes::is_missing(code)
 }
 pub fn put_u32(v: &mut Vec<u8>, n: u32) {
     v.extend_from_slice(&n.to_le_bytes());

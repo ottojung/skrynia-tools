@@ -1,39 +1,29 @@
-# Ordinary native service
+# Generic callback SDK
 
-This crate implements an ordinary nonzero WASM service. It owns application
-data capabilities, immutable sealed code identity, revision CAS activation,
-mediated child execution, and exact-key Web Push state. The root proxy is
-separate and does not understand these operations.
+This crate supplies the ordinary-guest callback adapters used by the shared
+grant service. The public surface consumed there is:
 
-Build the guest with feature `cb-guest` for `wasm32-unknown-unknown`.
-It accesses resources through the parent-mediated guest ABI. Host-side
-interfaces enable deterministic tests; they do not authorize deploying this
-crate as the root program. See `src/protocol/wire/` for operation definitions
-and `integration/` for compiled integration tests.
+- `cap`: the `Disk`, `Eval` and `Random` capability traits;
+- `mlock`: `MutLock`, `NoLock` and the host `StdLock`;
+- `cb_guest::cap`: `CbDisk`, `CbLock`, `CbRandom`, `FileReader` and
+  `StagedFile`;
+- `cb_guest::fd`: framed request input and response output.
 
-Application data is addressed by read capability and key; the write capability
-hashes to the corresponding read capability. Code registration and
-administration have their own authority. Exact-key subscriptions and durable
-change hints are consumed by an isolated outbound sender, not by the kernel.
+The adapters reach the evaluator through `p0.invoke` using
+`gateway::{codes, ops, stream, Transport}`. The transport carries opaque
+bytes; it does not interpret application payloads.
 
-On the target ABI the guest uses explicit kernel root tokens: every registry
-path is derived from `user/programs`, so writes, reads, listings and fsync
-parents select the confined user root. Deliberate operator reads stay in the
-operator namespace. Absence is only the kernel's `-8` ENOENT; `-2` EBADF, `-5`
-EIO, `-4` ENOTSUP and unsafe-path failures remain hard errors, so a broken
-descriptor or I/O fault is never silently treated as a missing object. P1's
-`MutLock` is the P0-mediated shared userland lease: `1` acquired, `0` contended
-and a negative code for a non-owner release.
+Build the wasm32 adapters with:
 
-ABI 3.1 (`skrynia_v3_1`) moves all host buffer arguments to `u64` offsets into
-the calling root's exported non-shared linear memory. This compiled P1 guest
-has no direct kernel imports: it reaches descriptors only through the
-unchanged `p0.invoke` byte protocol, so its zero/one-callback `eval` semantics
-and application authority are unaffected. The staged paths, code, random
-bytes and bulk data live in P0's private memory; the lease and owner tags are
-the only deliberate shared-RAM protocol and remain userland coordination.
+```sh
+cargo build --locked --release --target wasm32-unknown-unknown \
+  -p skrynia-native-service --features cb-io
+```
 
-A successful host test is not compiled guest acceptance. Use the pinned
-disposable integration harness, independently verify source and artifact
-identity, and test least-authority delegation, concurrent mutation, restart
-and recovery before release.
+`native-service/integration/verify_target_wasm.py` remains the import-surface
+verifier used by the Apps shared-grant CI; its regression test is next to it.
+
+This crate is not the root program and has no deployment authority. Host
+tests cover malformed callback frames, descriptor leaks, atomic-write
+ordering and retry after each ancestor-sync failure. A host pass is not
+compiled-guest acceptance.

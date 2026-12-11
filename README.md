@@ -12,8 +12,9 @@ protocols are entirely userland.
   replacement and deletion. It cooperates with Program 0 using the common
   [repository protocol](docs/program-repository-protocol.md).
 - `program-repository/`: shared layout constants and path encoding.
-- `native-service/`: ordinary capability-authorized data, sealed versions,
-  revision CAS, exact-key push subscriptions and durable hints.
+- `native-service/`: generic wasm32 callback adapters (disk, random, lock,
+  descriptor streams) for ordinary guests; the shared grant service consumes
+  them.
 - `web-admin-v3/`: static grant administration and file installation, plus a
   separate program-management page for the ordinary management program.
 - `grant-cli/`: minimal CLI for the shared grant interface; see

@@ -11,8 +11,10 @@ ordinary user-supplied programs. Tools provides optional components:
   authorization. It creates, replaces and deletes executable files according
   to the common [repository protocol](program-repository-protocol.md).
   Installed programs are trusted software; the protocol is cooperative.
-- **Ordinary native service:** capability-authorized data, immutable sealed code
-  versions, revision-checked active pointers and exact-key change hints.
+- **Callback SDK:** generic descriptor, disk, random and lock adapters for
+  ordinary guests, reached through the evaluator's `p0.invoke` transport. The
+  shared grant service is its consumer; it is not an application registry or
+  a separate service entrypoint.
 - **Web administration:** static assets on a separate trusted origin;
   ordinary grant operations for objects, grants and static application files,
   with operator-supplied credentials per session. A separate page operates the

@@ -1,20 +1,14 @@
-// The shared P2 interpreter is linked through a module-directory symlink.
-// The self-alias resolves its Eval capability in both library contexts.
-extern crate self as skrynia_native_service;
-pub mod p2;
+//! Generic callback SDK for ordinary Skrynia guests.
+//!
+//! The shared grant guest consumes `cap`, `mlock` and `cb_guest::{cap,fd}`.
+//! The callback adapters use the evaluator-supplied `p0.invoke` transport in
+//! `gateway::{codes,ops,stream,Transport}`. No namespace registry, old service
+//! protocol or application entrypoint is part of this crate.
 
-pub mod auth;
 pub mod cap;
 #[cfg(all(target_arch = "wasm32", feature = "cb-io"))]
 pub mod cb_guest;
 pub mod gateway;
 pub mod mlock;
-pub mod protocol;
-pub mod registry;
 
-pub use auth::{CAP_LEN, hash_bytes, read_cap, read_cap_vec};
 pub use mlock::{MutLock, NoLock};
-pub use protocol::{handle, wdec, wenc, wire};
-pub use registry::appdata::{AppErr, PushErr, WriteAuth};
-pub use registry::{id, reg, reg_ops, store, store_io, store_ls};
-pub use store_io::index;

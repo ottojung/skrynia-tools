@@ -360,6 +360,85 @@ fn delivery_is_generic_and_status_mapped() {
 }
 
 #[test]
+fn provider_retry_after_floors_the_retry_delay() {
+    let cfg = config(std::path::Path::new("/nonexistent"));
+    let clock = TestClock(Cell::new(1000));
+    // Backoff for attempt 2 is 2000ms; a 45s provider delay must win so the
+    // durable receipt does not schedule an early retry.
+    let mut transport = FakeTransport::new(429);
+    transport.reply.retry_after_ms = Some(45_000);
+    let outcome = deliver(
+        &record(&"a".repeat(32)),
+        &pending(4, 1, 0),
+        &vapid_key(&vapid()).unwrap(),
+        &cfg,
+        &public(),
+        &transport,
+        &TestRng(3),
+        &clock,
+    );
+    assert_eq!(
+        outcome,
+        Delivery::Retry {
+            attempts: 2,
+            next_at: 46_000
+        }
+    );
+    // A provider delay below local backoff never shortens it.
+    let mut transport = FakeTransport::new(503);
+    transport.reply.retry_after_ms = Some(500);
+    let outcome = deliver(
+        &record(&"a".repeat(32)),
+        &pending(4, 1, 0),
+        &vapid_key(&vapid()).unwrap(),
+        &cfg,
+        &public(),
+        &transport,
+        &TestRng(3),
+        &clock,
+    );
+    assert_eq!(
+        outcome,
+        Delivery::Retry {
+            attempts: 2,
+            next_at: 3000
+        }
+    );
+}
+
+#[test]
+fn durable_retry_receipt_survives_restart_without_early_redelivery() {
+    let dir = temp("restart-retry");
+    let cfg = config(&dir);
+    write_state(&cfg.push_state, 1);
+    let store = ReceiptStore::open(cfg.receipt_dir.clone()).unwrap();
+    let transport = FakeTransport::new(500);
+    let first = Sender {
+        cfg: &cfg,
+        resolver: &public(),
+        transport: &transport,
+        rng: &TestRng(3),
+        clock: &TestClock(Cell::new(0)),
+    };
+    let report = first.run_once(&store).unwrap();
+    assert_eq!((report.due, report.retried), (1, 1));
+    assert_eq!(transport.requests().len(), 1);
+    // A fresh sender over the same durable receipts applies the retry before
+    // selecting due work, so nothing is redelivered before next_at.
+    let second = Sender {
+        cfg: &cfg,
+        resolver: &public(),
+        transport: &transport,
+        rng: &TestRng(3),
+        clock: &TestClock(Cell::new(0)),
+    };
+    let report = second.run_once(&store).unwrap();
+    assert_eq!(report.due, 0);
+    assert_eq!(transport.requests().len(), 1);
+    assert_eq!(store.list().unwrap().len(), 1);
+}
+
+#[test]
 fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
     let cfg = config(std::path::Path::new("/nonexistent"));
     let clock = TestClock(Cell::new(0));

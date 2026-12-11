@@ -74,8 +74,17 @@ fn mapped(record: &Record, pending: &Pending, key: &VapidKey, cfg: &GrantSenderC
         200..=299 => Delivery::Ack,
         404 | 410 => Delivery::Retire,
         // Historical grant delivery: non-2xx responses are retryable except
-        // explicit gone. Per-sub errors are turned into receipts by `deliver`.
-        _ => retry(pending, clock.now_ms()),
+        // explicit gone. Honor a provider Retry-After as a floor on the local
+        // backoff; the transport already caps it. Per-sub errors are turned
+        // into receipts by `deliver`.
+        _ => {
+            let attempts = pending.attempts.saturating_add(1);
+            let delay = backoff(attempts).max(reply.retry_after_ms.unwrap_or(0));
+            Delivery::Retry {
+                attempts,
+                next_at: clock.now_ms().saturating_add(delay),
+            }
+        }
     })
 }
 

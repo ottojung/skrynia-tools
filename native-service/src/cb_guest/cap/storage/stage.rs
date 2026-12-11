@@ -5,7 +5,7 @@
 //! staging file; startup cleanup removes those, never a referenced one.
 
 use super::disk_read::close;
-use super::disk_rm::rename_sync;
+use super::disk_rm::publish_staged;
 use super::disk_write::{mkdir_p, open_write, sync, write_raw};
 
 pub struct StagedFile {
@@ -51,7 +51,7 @@ impl StagedFile {
     pub fn publish(staged: &str, path: &str) -> Result<(), i32> {
         let (dir, _) = path.rsplit_once('/').ok_or(-3)?;
         mkdir_p(dir)?;
-        rename_sync(staged, path, dir)
+        publish_staged(staged, path, dir)
     }
     /// Make a file's directory entry durable before a journal references it.
     pub fn sync_parent(path: &str) -> Result<(), i32> {

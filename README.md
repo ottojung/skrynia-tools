@@ -12,17 +12,17 @@ protocols are entirely userland.
   replacement and deletion. It cooperates with Program 0 using the common
   [repository protocol](docs/program-repository-protocol.md).
 - `program-repository/`: shared layout constants and path encoding.
-- `native-service/`: ordinary capability-authorized data, sealed versions,
-  revision CAS, exact-key push subscriptions and durable hints.
+- `native-service/`: generic wasm32 callback adapters (disk, random, lock,
+  descriptor streams) for ordinary guests; the shared grant service consumes
+  them.
 - `web-admin-v3/`: static grant administration and file installation, plus a
   separate program-management page for the ordinary management program.
 - `grant-cli/`: minimal CLI for the shared grant interface; see
   [grant client](docs/grant-client.md).
 - `publication-root/` and `publish-provider/`: separate private publication
   lifecycle and explicit symlinks into a distinct nginx root.
-- `webpush-sender/`: generic WebPush cryptography and transport library used
-  by `grant-delivery/`.
-- `fullchain-integration/`: disposable compiled-stack acceptance.
+- `webpush-sender/`: standalone WebPush cryptography and transport library.
+- `grant-delivery/`: grant-backed sender library built on `webpush-sender`.
 
 Public invocation consists of a 32-byte program ID and opaque program payload.
 IDs are not secrets. No global Program 0 authentication or specialized gateway
@@ -35,8 +35,8 @@ See the [owner intent](docs/intent-records/program-dispatch.md),
 
 ## Qualification
 
-Use the pinned compiled stack and the exact artifact verification procedure.
-The reusable kit includes the ordinary management guest and its digest.
+Use the independent dispatcher, management and publication qualification tests.
+The Apps repository pins and qualifies the shared grant service and its tools.
 Initial provisioning is described in [program-management](program-management/README.md).
 Run the tests and structural checks required by [AGENTS.md](AGENTS.md).
 Hosted disposable acceptance is not authorization for production deployment.

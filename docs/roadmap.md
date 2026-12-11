@@ -2,9 +2,9 @@
 
 ## Current components
 
-Native Rust/WASM clients, optional cooperative data protocols, public program-ID
-dispatch and ordinary management, ordinary native storage and code registry, browser
-administration and isolated outbound push sender.
+Public program-ID dispatch, ordinary program management, shared grant CLI and
+web administration, explicit publication root/provider, an isolated outbound
+push sender, and the generic callback SDK used by ordinary guests.
 
 ## Release work
 
@@ -13,12 +13,12 @@ administration and isolated outbound push sender.
 - Qualify the installed grant admin against the shared grant service,
   including retained application files and atomic entry-point switching by
   digest CAS.
-- Qualify exact-key wake delivery, recovery, authorization and resource bounds.
 - Provide a repeatable Git-based build and explicit `publish`/`unpublish`
   publication path with web-based version management and constant-work code
   rollback. Never rely on direct static serving of private storage.
-- Validate per-app migration, backup, data authority and stable service-worker
-  origin independently of code publication.
+- Keep the generic callback SDK limited to the adapters ordinary guests use;
+  application registries and service protocols belong outside it.
+- Validate stable service-worker origins independently of code publication.
 
 The application and operator determine data semantics. Production cutover is
 distinct from source integration and disposable acceptance.

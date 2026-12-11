@@ -11,12 +11,5 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = []
+# Enables the generic callback disk/random/lock/descriptor adapters on wasm32.
 cb-io = []
-cb-guest = ["cb-io"]
-
-[dependencies]
-sha2 = "0.10"
-wasmi = { version = "2.0.3", default-features = false, features = ["std", "validate", "portable-dispatch"] }
-
-[dev-dependencies]
-wat = "1.263"

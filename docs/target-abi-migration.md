@@ -10,11 +10,11 @@ parity requirement and no old-ABI qualification reused as acceptance.
 ## Scope of this change
 
 `src/sdk/` is the portable, kernel-independent SDK layer with independently
-runnable tests. Program 0 is migrated on its own topic branch; native-service
-and publication-root sources are owned by the P1 lane. This crate checks the
-hand-authored child WAT fixtures, the SDK discovery/deployment contract, the
-exact kernel pin and the ABI identity in disposable CI. Ownership boundaries
-are recorded, not silently crossed.
+runnable tests. Program 0 and publication-root are separate explicit owners;
+`native-service/` is the generic callback SDK, not an application service.
+This crate checks the hand-authored child WAT fixtures, the SDK
+discovery/deployment contract, the exact kernel pin and the ABI identity in
+disposable CI. Ownership boundaries are recorded, not silently crossed.
 
 ## Fixed ABI 3.1
 
@@ -85,6 +85,6 @@ children.
 CI pins the exact published kernel source and checks both the source and
 compiled-binary ABI identity. The gates run the SDK's own tests, default
 rustfmt, structural lints and strict Clippy. Old-ABI qualification artifacts
-remain historical and are not promoted to target acceptance. P0, P1 and
-kernel lane evidence is integrated by exact topic commit, not by replaying
-superseded results.
+remain historical and are not promoted to target acceptance. P0 and
+publication-root lane evidence is integrated by exact topic commit, not by
+replaying superseded results.

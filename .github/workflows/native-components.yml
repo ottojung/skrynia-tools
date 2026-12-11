@@ -7,9 +7,9 @@ on:
 permissions:
   contents: read
 env:
-  SKRYNIA_KERNEL_HEAD: d51924cbea3245144c7f96c3fdeb5415448c6734
+  SKRYNIA_KERNEL_HEAD: 094fe5ca50a38156aa9450d7d3027ca34f45b171
 jobs:
-  native-components:
+  host:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -23,9 +23,9 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: ABI 3.1 publication fixture self-tests
         run: python3 publication-root/tests/test_abi_fixtures.py
-      - name: Full-chain harness host tests
-        run: cargo test --manifest-path fullchain-integration/Cargo.toml --locked
-  compiled-stack:
+      - name: Guest import-surface verifier regression
+        run: python3 native-service/integration/test_verify_target_wasm.py
+  program0-components:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -44,11 +44,12 @@ jobs:
           workspaces: |
             . -> target
             upstream-skrynia -> target
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Build generic kernel
         working-directory: upstream-skrynia
         run: cargo build --locked --release -p libskrynia --bin skrynia-server
-      - name: Exact deployment kit verifier regressions
-        run: python3 tests/v3_proxy/test_verify_kit.py
       - name: Verify ABI 3.1 identity in the pinned kernel
         run: python3 tests/v3_proxy/check_kernel_abi.py --kernel-source upstream-skrynia --kernel-bin "$PWD/upstream-skrynia/target/release/skrynia-server"
       - name: Kernel generic eval and callback regressions
@@ -58,24 +59,12 @@ jobs:
           cargo test --locked -p libskrynia --test vm eval:: -- --list > "$RUNNER_TEMP/eval-tests.txt"
           grep -q '^eval::.*: test$' "$RUNNER_TEMP/eval-tests.txt"
           cargo test --locked -p libskrynia --test vm eval::
-      - name: Build ordinary guests
+      - name: Check ordinary callback SDK on wasm32
+        run: cargo +1.93.0 check --locked --target wasm32-unknown-unknown -p skrynia-native-service --features cb-io
+      - name: Build generic dispatcher and management programs
         env:
           RUSTFLAGS: "-C link-arg=--export-table -C opt-level=z -C strip=symbols"
-        run: |
-          cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-program0 -p skrynia-program-management
-          cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-native-service --features cb-guest
-      - name: Check guest import surface and arena fit
-        run: |
-          python3 native-service/integration/test_verify_target_wasm.py
-          python3 native-service/integration/verify_target_wasm.py target/wasm32-unknown-unknown/release/skrynia_native_service.wasm
-          test "$(wc -c < target/wasm32-unknown-unknown/release/skrynia_native_service.wasm)" -le 2096000
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Reject malformed scalar replies in the compiled ordinary service
-        run: |
-          node native-service/integration/test_gateway_scalars.mjs target/wasm32-unknown-unknown/release/skrynia_native_service.wasm
-          node native-service/integration/test_gateway_empty_payload.mjs target/wasm32-unknown-unknown/release/skrynia_native_service.wasm
+        run: cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-program0 -p skrynia-program-management
       - name: Real Program0 exact staging boundary and overflow recovery
         run: |
           python3 program0/integration/staging_boundary.py \
@@ -110,235 +99,14 @@ jobs:
           python3 program0/integration/target_p0_ops.py --kernel "$KERNEL" --p0 "$P0" --guest "$RUNNER_TEMP/descriptor_guest.wasm"
           python3 program0/integration/target_p0_ops.py --kernel "$KERNEL" --p0 "$P0" --guest "$RUNNER_TEMP/random_guest.wasm" --want RANDOM_OK --label random
           python3 program0/integration/t10_lock_http.py --kernel "$KERNEL" --p0 "$P0" --guest "$RUNNER_TEMP/t10_lock_guest.wasm"
-      - name: Real compiled nested callback and failure recovery
+      - name: Program management lifecycle against the generic dispatcher
         run: |
           set -eu
-          KERNEL="$PWD/upstream-skrynia/target/release/skrynia-server"
-          P0="$PWD/target/wasm32-unknown-unknown/release/skrynia_program0.wasm"
-          P1="$PWD/target/wasm32-unknown-unknown/release/skrynia_native_service.wasm"
-          for fixture in probe invalid; do
-            rustc +1.93.0 --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols "native-service/integration/nested/${fixture}.rs" -o "$RUNNER_TEMP/nested-${fixture}.wasm"
-          done
-          PROBE="$RUNNER_TEMP/nested-probe.wasm"
-          INVALID="$RUNNER_TEMP/nested-invalid.wasm"
-          python3 native-service/integration/nested/nested_cb.py --kernel "$KERNEL" --p0 "$P0" --p1 "$P1" --probe "$PROBE" --invalid "$INVALID" \
-            --kernel-sha256 "$(sha256sum "$KERNEL" | cut -d' ' -f1)" --p0-sha256 "$(sha256sum "$P0" | cut -d' ' -f1)" --p1-sha256 "$(sha256sum "$P1" | cut -d' ' -f1)" \
-            --probe-sha256 "$(sha256sum "$PROBE" | cut -d' ' -f1)" --invalid-sha256 "$(sha256sum "$INVALID" | cut -d' ' -f1)"
-      - name: Build current Theorem P2 guest
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-          RUSTFLAGS: "-C link-arg=--export-table -C opt-level=z -C strip=symbols"
-        run: cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown --manifest-path examples/theorem_lab_feedback_p2/Cargo.toml
-      - name: Real compiled registry recovery (interrupted stage and I/O obstruction)
-        run: |
-          python3 tests/v3_proxy/registry_recovery.py \
-            --kernel "$PWD/upstream-skrynia/target/release/skrynia-server" \
-            --p0 "$PWD/target/wasm32-unknown-unknown/release/skrynia_program0.wasm" \
-            --p1 "$PWD/target/wasm32-unknown-unknown/release/skrynia_native_service.wasm" \
-            --guest "$PWD/target/wasm32-unknown-unknown/release/theorem_lab_feedback_p2.wasm"
-      - name: Real compiled-stack P2 adversarial fixture
-        run: |
-          set -eu
-          KERNEL="$PWD/upstream-skrynia/target/release/skrynia-server"
-          P0="$PWD/target/wasm32-unknown-unknown/release/skrynia_program0.wasm"
-          P1="$PWD/target/wasm32-unknown-unknown/release/skrynia_native_service.wasm"
-          P2="$PWD/target/wasm32-unknown-unknown/release/theorem_lab_feedback_p2.wasm"
-          python3 examples/theorem_lab_feedback_p2/tests/real_kit_p2.py \
-            --kernel "$KERNEL" --p0 "$P0" --p1 "$P1" --p2 "$P2" \
-            --kernel-sha256 "$(sha256sum "$KERNEL" | cut -d' ' -f1)" \
-            --p0-sha256 "$(sha256sum "$P0" | cut -d' ' -f1)" \
-            --p1-sha256 "$(sha256sum "$P1" | cut -d' ' -f1)" \
-            --p2-sha256 "$(sha256sum "$P2" | cut -d' ' -f1)"
-      - name: Compiled service and build exact kit
-        run: |
-          export SKRYNIA_REQUIRE_KIT=1
-          export SKRYNIA_V3_SERVER_BIN="$PWD/upstream-skrynia/target/release/skrynia-server"
-          export SKRYNIA_V3_PROGRAM0_WASM="$PWD/target/wasm32-unknown-unknown/release/skrynia_program0.wasm"
-          export SKRYNIA_V3_NATIVE_SERVICE_WASM="$PWD/target/wasm32-unknown-unknown/release/skrynia_native_service.wasm"
-          git rev-parse HEAD
-          git -C upstream-skrynia rev-parse HEAD
-          sha256sum "$SKRYNIA_V3_SERVER_BIN" "$SKRYNIA_V3_PROGRAM0_WASM" "$SKRYNIA_V3_NATIVE_SERVICE_WASM"
-          export FC_ARTIFACTS="$RUNNER_TEMP/skrynia-fullchain-artifacts"
-          mkdir "$FC_ARTIFACTS"
-          rustc +1.93.0 --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols tests/v3_proxy/fixtures/p2_echo.rs -o "$FC_ARTIFACTS/echo.wasm"
-          install -m 700 "$SKRYNIA_V3_SERVER_BIN" "$FC_ARTIFACTS/kernel"
-          cp "$SKRYNIA_V3_PROGRAM0_WASM" "$FC_ARTIFACTS/root.wasm"
-          cp "$SKRYNIA_V3_NATIVE_SERVICE_WASM" "$FC_ARTIFACTS/service.wasm"
-          cp "$PWD/target/wasm32-unknown-unknown/release/theorem_lab_feedback_p2.wasm" "$FC_ARTIFACTS/theorem_lab_feedback_p2.wasm"
-          cp "$PWD/target/wasm32-unknown-unknown/release/skrynia_program_management.wasm" "$FC_ARTIFACTS/management.wasm"
-          # fullchain-integration validates SHA256SUMS as an exact 4-entry roster.
-          # Keep it to those 4; publish the P2 and management digests separately.
-          (cd "$FC_ARTIFACTS"; sha256sum kernel root.wasm service.wasm echo.wasm > SHA256SUMS)
-          (cd "$FC_ARTIFACTS"; sha256sum theorem_lab_feedback_p2.wasm > SHA256SUMS.p2)
-          (cd "$FC_ARTIFACTS"; sha256sum management.wasm > SHA256SUMS.management)
-          {
-            echo "tools_head=$(git rev-parse HEAD)"
-            echo "kernel_head=$(git -C upstream-skrynia rev-parse HEAD)"
-            echo "kernel=$SKRYNIA_KERNEL_HEAD"
-            echo "sha256_kernel=$(sha256sum "$SKRYNIA_V3_SERVER_BIN" | cut -d' ' -f1)"
-            echo "sha256_p0=$(sha256sum "$SKRYNIA_V3_PROGRAM0_WASM" | cut -d' ' -f1)"
-            echo "sha256_p1=$(sha256sum "$SKRYNIA_V3_NATIVE_SERVICE_WASM" | cut -d' ' -f1)"
-            echo "sha256_echo=$(sha256sum "$FC_ARTIFACTS/echo.wasm" | cut -d' ' -f1)"
-            echo "sha256_p2=$(sha256sum "$FC_ARTIFACTS/theorem_lab_feedback_p2.wasm" | cut -d' ' -f1)"
-            echo "sha256_management=$(sha256sum "$FC_ARTIFACTS/management.wasm" | cut -d' ' -f1)"
-          } > "$FC_ARTIFACTS/COMMIT_MANIFEST.txt"
-          python3 tests/v3_proxy/verify_kit.py --kit "$FC_ARTIFACTS" --tools-head "$(git rev-parse HEAD)" --kernel-head "$SKRYNIA_KERNEL_HEAD"
-      - name: Test the exact packaged management guest against the packaged dispatcher
-        run: |
-          set -eu
-          A="$RUNNER_TEMP/skrynia-fullchain-artifacts"
           for fixture in echo_guest marker_guest; do
             rustc +1.93.0 --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols "program0/integration/guests/${fixture}.rs" -o "$RUNNER_TEMP/${fixture}.wasm"
           done
           python3 program0/integration/program_id_lifecycle.py \
-            --kernel "$A/kernel" --p0 "$A/root.wasm" --management "$A/management.wasm" \
-            --echo "$RUNNER_TEMP/echo_guest.wasm" --marker "$RUNNER_TEMP/marker_guest.wasm"
-      - name: Upload exact compiled stack (reuse by downstream CI)
-        uses: actions/upload-artifact@v4
-        with:
-          name: exact-compiled-stack
-          path: ${{ runner.temp }}/skrynia-fullchain-artifacts/
-          if-no-files-found: error
-
-  fullchain:
-    needs: [compiled-stack]
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with:
-          name: exact-compiled-stack
-          path: ${{ runner.temp }}/exact-stack
-      - name: Verify source and artifact pins
-        run: |
-          A="$RUNNER_TEMP/exact-stack"
-          python3 tests/v3_proxy/verify_kit.py --kit "$A" --tools-head "$(git rev-parse HEAD)" --kernel-head "$SKRYNIA_KERNEL_HEAD"
-          chmod 700 "$A/kernel"
-      - uses: dtolnay/rust-toolchain@1.93.0
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: fullchain-integration -> target
-      - name: Real full-chain Web Push and ordinary service
-        shell: bash
-        run: |
-          set -euo pipefail
-          export FC_ARTIFACTS="$RUNNER_TEMP/exact-stack"
-          cargo +1.93.0 run --manifest-path fullchain-integration/Cargo.toml --locked 2>&1 | tee "$RUNNER_TEMP/fullchain.log"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: fullchain-evidence
-          path: ${{ runner.temp }}/fullchain.log
-          if-no-files-found: warn
-
-  enospc-recovery:
-    # Genuine ENOSPC on a private, disposable 8 MiB tmpfs. Reuses the exact
-    # compiled stack built by compiled-stack (explicit-root kernel, P0/P1/P2).
-    # No kernel or guest rebuild; no shared-host fills and no privileged mounts
-    # outside this disposable runner. sudo is used only for mount/umount of VOL.
-    needs: [compiled-stack]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: exact-compiled-stack
-          path: ${{ runner.temp }}/exact-stack
-      - name: Pin exact source, kernel source and artifact hashes
-        shell: bash
-        run: |
-          set -euo pipefail
-          A="$RUNNER_TEMP/exact-stack"
-          (cd "$A" && sha256sum -c SHA256SUMS && sha256sum -c SHA256SUMS.p2)
-          grep -qx "kernel=$SKRYNIA_KERNEL_HEAD" "$A/COMMIT_MANIFEST.txt"
-          grep -qx "kernel_head=$SKRYNIA_KERNEL_HEAD" "$A/COMMIT_MANIFEST.txt"
-          # The compiled artifact and this job check out the same workflow commit.
-          grep -qx "tools_head=$(git rev-parse HEAD)" "$A/COMMIT_MANIFEST.txt"
-          python3 tests/v3_proxy/verify_kit.py --kit "$A" --tools-head "$(git rev-parse HEAD)" --kernel-head "$SKRYNIA_KERNEL_HEAD"
-      - name: Unit-test ENOSPC harness (safe, no mounts or fills)
-        run: python3 tests/v3_proxy/enospc_recovery.py --self-test
-      - name: Genuine ENOSPC on private tmpfs (real compiled ordinary P1)
-        shell: bash
-        run: |
-          set -euxo pipefail
-          A="$RUNNER_TEMP/exact-stack"
-          VOL="$RUNNER_TEMP/skrynia-enospc-volume"
-          LOGS="$RUNNER_TEMP/skrynia-enospc-logs"
-          mkdir -p "$VOL" "$LOGS"
-          cleanup() {
-            sudo umount "$VOL" 2>/dev/null || true
-            rm -rf "$VOL"
-          }
-          trap cleanup EXIT
-          sudo mount -t tmpfs -o size=8m,nosuid,nodev,noexec tmpfs "$VOL"
-          df -hT "$VOL"
-          chmod 700 "$A/kernel"
-          python3 tests/v3_proxy/enospc_recovery.py \
-            --kernel "$A/kernel" \
-            --p0 "$A/root.wasm" \
-            --p1 "$A/service.wasm" \
-            --guest "$A/theorem_lab_feedback_p2.wasm" \
-            --volume "$VOL" \
-            --log-dir "$LOGS" \
-            --manifest "$A/COMMIT_MANIFEST.txt" \
-            --kernel-head "$SKRYNIA_KERNEL_HEAD" \
-            --tools-head "$(git rev-parse HEAD)"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: enospc-recovery-log
-          path: ${{ runner.temp }}/skrynia-enospc-logs/kernel.log
-          if-no-files-found: warn
-
-  publication-wasm:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
-        with:
-          repository: ottojung/Skrynia
-          # Target-ABI kernel: typed /syscalls_list discovery and byte-scalar
-          # root imports. Pre-typed kernels reject the {"functions": ...} body.
-          ref: ${{ env.SKRYNIA_KERNEL_HEAD }}
-          path: upstream-skrynia
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@1.93.0
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            . -> target
-            upstream-skrynia -> target
-      - name: Install real nginx for the publication chain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y nginx
-      - name: Build real kernel, provider and produced root WASM
-        run: |
-          set -eu
-          cargo build --locked --release --manifest-path upstream-skrynia/Cargo.toml -p libskrynia --bin skrynia-server
-          cargo +1.93.0 build --locked --release --manifest-path publish-provider/Cargo.toml
-          cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown \
-            -p skrynia-publication-root -p skrynia-program0
-          python3 publication-root/tests/check_wasm_abi.py \
-            --root target/wasm32-unknown-unknown/release/skrynia_publication_root.wasm \
-            --generic-p0 target/wasm32-unknown-unknown/release/skrynia_program0.wasm
-      - name: Real WASM publication lifecycle with kernel, provider and nginx
-        run: |
-          python3 publication-root/tests/real_wasm_chain.py \
             --kernel "$PWD/upstream-skrynia/target/release/skrynia-server" \
-            --provider "$PWD/publish-provider/target/release/skrynia-publish-provider" \
-            --root "$PWD/target/wasm32-unknown-unknown/release/skrynia_publication_root.wasm" \
-            --overlap-total 300 --overlap-workers 8 \
-            --results "$RUNNER_TEMP/wasm-publication-results.json"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: wasm-publication-results
-          path: ${{ runner.temp }}/wasm-publication-results.json
+            --p0 "$PWD/target/wasm32-unknown-unknown/release/skrynia_program0.wasm" \
+            --management "$PWD/target/wasm32-unknown-unknown/release/skrynia_program_management.wasm" \
+            --echo "$RUNNER_TEMP/echo_guest.wasm" --marker "$RUNNER_TEMP/marker_guest.wasm"

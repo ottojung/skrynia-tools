@@ -84,7 +84,10 @@ fn mapped<R: Resolver, T: PushTransport, G: Rng, C: Clock>(
         topic: topic_for(&caps.cfg.topic, pending.generation, record.id.as_bytes()),
         body,
     };
-    let reply = caps.transport.send(&req).map_err(|_| Error::Transport("push-io"))?;
+    let reply = caps
+        .transport
+        .send(&req)
+        .map_err(|_| Error::Transport("push-io"))?;
     Ok(match reply.status {
         200..=299 => Delivery::Ack,
         404 | 410 => Delivery::Retire,

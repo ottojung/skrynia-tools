@@ -39,8 +39,12 @@ pub fn apply(snapshot: &mut PushSnapshot, receipt: &Receipt, max_attempts: u32) 
         return Applied::Ignored;
     };
     if pending.generation != receipt.generation
-        || record_hash(&sub.endpoint, &sub.keys.p256dh, &sub.keys.auth, &sub.cap_hash)
-            != receipt.record_hash
+        || record_hash(
+            &sub.endpoint,
+            &sub.keys.p256dh,
+            &sub.keys.auth,
+            &sub.cap_hash,
+        ) != receipt.record_hash
     {
         return Applied::Ignored;
     }
@@ -70,7 +74,11 @@ fn retire(snapshot: &mut PushSnapshot, id: &str) -> Applied {
 }
 
 /// Due entries, oldest deadline first, bounded by the caller.
-pub fn due(snapshot: &PushSnapshot, now: u64, limit: usize) -> Vec<(String, Pending, Option<Record>)> {
+pub fn due(
+    snapshot: &PushSnapshot,
+    now: u64,
+    limit: usize,
+) -> Vec<(String, Pending, Option<Record>)> {
     let mut ready: Vec<_> = snapshot
         .outbox
         .iter()
@@ -101,8 +109,8 @@ impl<R: Resolver, T: PushTransport, G: Rng, C: Clock> Sender<'_, R, T, G, C> {
     /// applies and removes them in its own durable transaction.
     pub fn run_once(&self, store: &ReceiptStore) -> Result<Report> {
         let _lock = Lock::acquire(store.dir())?;
-        let bytes =
-            fs::read(&self.cfg.push_state).map_err(|_| webpush_sender::Error::Config("grant-state-io"))?;
+        let bytes = fs::read(&self.cfg.push_state)
+            .map_err(|_| webpush_sender::Error::Config("grant-state-io"))?;
         let mut snap = parse(&bytes)?;
         let vapid = snap
             .vapid
@@ -136,20 +144,48 @@ impl<R: Resolver, T: PushTransport, G: Rng, C: Clock> Sender<'_, R, T, G, C> {
             );
             let (receipt, applied) = match outcome {
                 Delivery::Ack => (
-                    Receipt { id, generation: pending.generation, outcome: Outcome::Ack, attempts: 0, next_at: 0, record_hash: hash },
+                    Receipt {
+                        id,
+                        generation: pending.generation,
+                        outcome: Outcome::Ack,
+                        attempts: 0,
+                        next_at: 0,
+                        record_hash: hash,
+                    },
                     Applied::Acked,
                 ),
                 Delivery::Retry { attempts, .. } if attempts >= self.cfg.max_attempts => (
                     // The guest ignores exhausted retry receipts; make retirement explicit.
-                    Receipt { id, generation: pending.generation, outcome: Outcome::Retire, attempts, next_at: 0, record_hash: hash },
+                    Receipt {
+                        id,
+                        generation: pending.generation,
+                        outcome: Outcome::Retire,
+                        attempts,
+                        next_at: 0,
+                        record_hash: hash,
+                    },
                     Applied::Retired(String::new()),
                 ),
                 Delivery::Retry { attempts, next_at } => (
-                    Receipt { id, generation: pending.generation, outcome: Outcome::Retry, attempts, next_at, record_hash: hash },
+                    Receipt {
+                        id,
+                        generation: pending.generation,
+                        outcome: Outcome::Retry,
+                        attempts,
+                        next_at,
+                        record_hash: hash,
+                    },
                     Applied::Retried,
                 ),
                 Delivery::Retire => (
-                    Receipt { id, generation: pending.generation, outcome: Outcome::Retire, attempts: pending.attempts, next_at: 0, record_hash: hash },
+                    Receipt {
+                        id,
+                        generation: pending.generation,
+                        outcome: Outcome::Retire,
+                        attempts: pending.attempts,
+                        next_at: 0,
+                        record_hash: hash,
+                    },
                     Applied::Retired(String::new()),
                 ),
             };

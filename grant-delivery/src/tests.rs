@@ -1,9 +1,9 @@
 //! Host-only tests with injected capabilities. No sockets, DNS or timers.
 use crate::{
-    Applied, Caps, Delivery, GrantSenderConfig, Keys, Lock, Outcome, Pending, PushConfig, PushSnapshot,
-    Receipt, ReceiptStore, Record, Sender, StateFile, Vapid, apply, backoff, deliver, due,
-    parse_receipt, parse_state, receipt_name, record_hash, valid_receipt, valid_state, vapid_key,
-    write_receipt,
+    Applied, Caps, Delivery, GrantSenderConfig, Keys, Lock, Outcome, Pending, PushConfig,
+    PushSnapshot, Receipt, ReceiptStore, Record, Sender, StateFile, Vapid, apply, backoff, deliver,
+    due, parse_receipt, parse_state, receipt_name, record_hash, valid_receipt, valid_state,
+    vapid_key, write_receipt,
 };
 use std::{
     cell::Cell,
@@ -65,7 +65,9 @@ fn keys() -> Keys {
     use p256::{SecretKey, elliptic_curve::sec1::ToEncodedPoint};
     let key = SecretKey::from_slice(&[7u8; 32]).unwrap();
     Keys {
-        p256dh: Base64UrlUnpadded::encode_string(key.public_key().to_encoded_point(false).as_bytes()),
+        p256dh: Base64UrlUnpadded::encode_string(
+            key.public_key().to_encoded_point(false).as_bytes(),
+        ),
         auth: Base64UrlUnpadded::encode_string(&[9u8; 16]),
     }
 }
@@ -93,7 +95,9 @@ fn vapid() -> Vapid {
     let secret = SecretKey::from_slice(&[5u8; 32]).unwrap();
     Vapid {
         private_key: Base64UrlUnpadded::encode_string(&[5u8; 32]),
-        public_key: Base64UrlUnpadded::encode_string(secret.public_key().to_encoded_point(false).as_bytes()),
+        public_key: Base64UrlUnpadded::encode_string(
+            secret.public_key().to_encoded_point(false).as_bytes(),
+        ),
     }
 }
 fn config(dir: &std::path::Path) -> GrantSenderConfig {
@@ -229,7 +233,8 @@ fn record_hash_is_the_exact_compact_array() {
     let r = record(&"a".repeat(32));
     let expected = {
         use sha2::{Digest, Sha256};
-        let bytes = serde_json::to_vec(&[&r.endpoint, &r.keys.p256dh, &r.keys.auth, &r.cap_hash]).unwrap();
+        let bytes =
+            serde_json::to_vec(&[&r.endpoint, &r.keys.p256dh, &r.keys.auth, &r.cap_hash]).unwrap();
         let mut out = String::new();
         for b in Sha256::digest(&bytes) {
             out.push_str(&format!("{b:02x}"));
@@ -253,9 +258,19 @@ fn receipts_are_atomic_complete_and_lock_excludes_second_sender() {
     write_receipt(store.dir(), &receipt(Outcome::Ack, 3, 0, 0)).unwrap();
     let listed = store.list().unwrap();
     assert_eq!(listed.len(), 1);
-    assert!(!listed[0].0.file_name().unwrap().to_string_lossy().starts_with('.'));
+    assert!(
+        !listed[0]
+            .0
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with('.')
+    );
     let loaded = &listed[0].1;
-    assert_eq!(listed[0].0.file_name().unwrap().to_string_lossy(), receipt_name(loaded));
+    assert_eq!(
+        listed[0].0.file_name().unwrap().to_string_lossy(),
+        receipt_name(loaded)
+    );
     // stale temp from a dead sender is ignored/cleaned and does not block.
     std::fs::write(dir.join(".dead.tmp"), b"partial").unwrap();
     let listed = store.list().unwrap();
@@ -269,15 +284,24 @@ fn receipts_are_atomic_complete_and_lock_excludes_second_sender() {
 #[test]
 fn apply_requires_exact_generation_and_record_identity() {
     let mut snap = snapshot(2);
-    assert_eq!(apply(&mut snap, &receipt(Outcome::Ack, 1, 0, 0), 12), Applied::Ignored);
+    assert_eq!(
+        apply(&mut snap, &receipt(Outcome::Ack, 1, 0, 0), 12),
+        Applied::Ignored
+    );
     let mut changed = snap.clone();
     changed
         .subscriptions
         .get_mut(&"a".repeat(32))
         .unwrap()
         .endpoint = "https://push.example.com/other".into();
-    assert_eq!(apply(&mut changed, &receipt(Outcome::Ack, 2, 0, 0), 12), Applied::Ignored);
-    assert_eq!(apply(&mut snap, &receipt(Outcome::Ack, 2, 0, 0), 12), Applied::Acked);
+    assert_eq!(
+        apply(&mut changed, &receipt(Outcome::Ack, 2, 0, 0), 12),
+        Applied::Ignored
+    );
+    assert_eq!(
+        apply(&mut snap, &receipt(Outcome::Ack, 2, 0, 0), 12),
+        Applied::Acked
+    );
     assert!(snap.outbox.is_empty());
 }
 
@@ -285,8 +309,14 @@ fn apply_requires_exact_generation_and_record_identity() {
 fn retry_advances_then_retires_at_limit() {
     let mut snap = snapshot(2);
     snap.outbox.get_mut(&"a".repeat(32)).unwrap().attempts = 2;
-    assert_eq!(apply(&mut snap, &receipt(Outcome::Retry, 2, 2, 99), 12), Applied::Ignored);
-    assert_eq!(apply(&mut snap, &receipt(Outcome::Retry, 2, 3, 99), 12), Applied::Retried);
+    assert_eq!(
+        apply(&mut snap, &receipt(Outcome::Retry, 2, 2, 99), 12),
+        Applied::Ignored
+    );
+    assert_eq!(
+        apply(&mut snap, &receipt(Outcome::Retry, 2, 3, 99), 12),
+        Applied::Retried
+    );
     assert_eq!(snap.outbox.values().next().unwrap().attempts, 3);
     assert_eq!(
         apply(&mut snap, &receipt(Outcome::Retry, 2, 12, 99), 12),
@@ -461,8 +491,17 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
             clock: &clock,
         },
     );
-    assert_eq!(no_public, Delivery::Retry { attempts: 1, next_at: 1000 });
-    let mixed = TestResolver(vec![IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))]);
+    assert_eq!(
+        no_public,
+        Delivery::Retry {
+            attempts: 1,
+            next_at: 1000
+        }
+    );
+    let mixed = TestResolver(vec![
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)),
+    ]);
     let mixed_outcome = deliver(
         &record(&"a".repeat(32)),
         &pending(1, 0, 0),
@@ -494,10 +533,19 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
             clock: &clock,
         },
     );
-    assert_eq!(dns, Delivery::Retry { attempts: 1, next_at: 1000 });
+    assert_eq!(
+        dns,
+        Delivery::Retry {
+            attempts: 1,
+            next_at: 1000
+        }
+    );
     struct FailTransport;
     impl webpush_sender::push::PushTransport for FailTransport {
-        fn send(&self, _: &webpush_sender::push::PushRequest) -> Result<webpush_sender::push::Reply, webpush_sender::error::IoFailure> {
+        fn send(
+            &self,
+            _: &webpush_sender::push::PushRequest,
+        ) -> Result<webpush_sender::push::Reply, webpush_sender::error::IoFailure> {
             Err(webpush_sender::error::IoFailure)
         }
     }
@@ -513,7 +561,13 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
             clock: &clock,
         },
     );
-    assert_eq!(io, Delivery::Retry { attempts: 1, next_at: 1000 });
+    assert_eq!(
+        io,
+        Delivery::Retry {
+            attempts: 1,
+            next_at: 1000
+        }
+    );
 }
 
 #[test]
@@ -524,7 +578,11 @@ fn exhausted_retry_becomes_explicit_retire_receipt() {
     // pending already attempted once; next failure reaches max => retire.
     let mut snap = snapshot(1);
     snap.outbox.get_mut(&"a".repeat(32)).unwrap().attempts = 1;
-    std::fs::write(&cfg.push_state, serde_json::to_vec(&StateFile { push: snap }).unwrap()).unwrap();
+    std::fs::write(
+        &cfg.push_state,
+        serde_json::to_vec(&StateFile { push: snap }).unwrap(),
+    )
+    .unwrap();
     let store = ReceiptStore::open(cfg.receipt_dir.clone()).unwrap();
     let transport = FakeTransport::new(500);
     let sender = Sender {

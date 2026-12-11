@@ -39,7 +39,10 @@ impl Clock for OsClock {
 
 struct OsResolver;
 impl Resolver for OsResolver {
-    fn resolve(&self, host: &str) -> core::result::Result<Vec<IpAddr>, webpush_sender::error::IoFailure> {
+    fn resolve(
+        &self,
+        host: &str,
+    ) -> core::result::Result<Vec<IpAddr>, webpush_sender::error::IoFailure> {
         let out: Vec<IpAddr> = (host, 443u16)
             .to_socket_addrs()
             .map_err(|_| webpush_sender::error::IoFailure)?

@@ -3,7 +3,7 @@
 //! and run the real sender against an actual guest-produced snapshot.
 use crate::{GrantSenderConfig, ReceiptStore, Sender, parse_state};
 use std::path::Path;
-use webpush_sender::{Result, pump::Clock, push::PushTransport, sub::Resolver};
+use webpush_sender::{Result, clock::Clock, push::PushTransport, sub::Resolver};
 
 pub struct FixedClock(pub u64);
 impl Clock for FixedClock {

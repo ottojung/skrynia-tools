@@ -20,7 +20,8 @@ protocols are entirely userland.
   [grant client](docs/grant-client.md).
 - `publication-root/` and `publish-provider/`: separate private publication
   lifecycle and explicit symlinks into a distinct nginx root.
-- `webpush-sender/`: independently operated least-privilege outbound sender.
+- `webpush-sender/`: generic WebPush cryptography and transport library used
+  by `grant-delivery/`.
 - `fullchain-integration/`: disposable compiled-stack acceptance.
 
 Public invocation consists of a 32-byte program ID and opaque program payload.

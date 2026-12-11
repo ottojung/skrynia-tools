@@ -13,8 +13,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 use webpush_sender::{
+    clock::Clock,
     error::IoFailure,
-    pump::Clock,
     push::{FakeTransport, Rng},
     sub::Resolver,
 };

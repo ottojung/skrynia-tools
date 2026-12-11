@@ -1514,15 +1514,10 @@ dependencies = [
  "aes-gcm",
  "base64ct",
  "hkdf",
- "libc",
  "p256",
  "reqwest",
- "rustls",
- "rustls-pki-types",
  "serde_json",
  "sha2",
- "tokio",
- "tokio-rustls",
 ]
 
 [[package]]

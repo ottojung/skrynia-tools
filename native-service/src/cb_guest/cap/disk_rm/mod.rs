@@ -27,18 +27,6 @@ pub fn sync_dir(dir: &str) -> Result<(), i32> {
     sync?;
     close_res
 }
-pub fn rename_sync(tmp: &str, path: &str, dir: &str) -> Result<(), i32> {
-    let mut rn = vec![wire::RENAME];
-    wire::put_bytes(&mut rn, tmp.as_bytes());
-    wire::put_bytes(&mut rn, path.as_bytes());
-    match call::status(&rn) {
-        Err(wire::StatusError::Rejected(n)) => {
-            let mut d = vec![wire::DELETE];
-            wire::put_bytes(&mut d, tmp.as_bytes());
-            let _ = call::status(&d);
-            Err(n)
-        }
-        Ok(()) => sync_dir(dir),
-        Err(e) => Err(e.code()),
-    }
-}
+
+mod rename;
+pub use rename::{publish_staged, rename_sync};

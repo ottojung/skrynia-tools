@@ -1,6 +1,6 @@
 //! Host-only tests with injected capabilities. No sockets, DNS or timers.
 use crate::{
-    Applied, Delivery, GrantSenderConfig, Keys, Lock, Outcome, Pending, PushConfig, PushSnapshot,
+    Applied, Caps, Delivery, GrantSenderConfig, Keys, Lock, Outcome, Pending, PushConfig, PushSnapshot,
     Receipt, ReceiptStore, Record, Sender, StateFile, Vapid, apply, backoff, deliver, due,
     parse_receipt, parse_state, receipt_name, record_hash, valid_receipt, valid_state, vapid_key,
     write_receipt,
@@ -309,11 +309,13 @@ fn deliver_with(status: u16) -> (Delivery, Vec<webpush_sender::push::PushRequest
         &record(&"a".repeat(32)),
         &pending(4, 1, 0),
         &vapid_key(&vapid()).unwrap(),
-        &cfg,
-        &public(),
-        &transport,
-        &TestRng(3),
-        &clock,
+        Caps {
+            cfg: &cfg,
+            resolver: &public(),
+            transport: &transport,
+            rng: &TestRng(3),
+            clock: &clock,
+        },
     );
     (outcome, transport.requests())
 }
@@ -371,11 +373,13 @@ fn provider_retry_after_floors_the_retry_delay() {
         &record(&"a".repeat(32)),
         &pending(4, 1, 0),
         &vapid_key(&vapid()).unwrap(),
-        &cfg,
-        &public(),
-        &transport,
-        &TestRng(3),
-        &clock,
+        Caps {
+            cfg: &cfg,
+            resolver: &public(),
+            transport: &transport,
+            rng: &TestRng(3),
+            clock: &clock,
+        },
     );
     assert_eq!(
         outcome,
@@ -391,11 +395,13 @@ fn provider_retry_after_floors_the_retry_delay() {
         &record(&"a".repeat(32)),
         &pending(4, 1, 0),
         &vapid_key(&vapid()).unwrap(),
-        &cfg,
-        &public(),
-        &transport,
-        &TestRng(3),
-        &clock,
+        Caps {
+            cfg: &cfg,
+            resolver: &public(),
+            transport: &transport,
+            rng: &TestRng(3),
+            clock: &clock,
+        },
     );
     assert_eq!(
         outcome,
@@ -447,11 +453,13 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
         &record(&"a".repeat(32)),
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
-        &cfg,
-        &loopback,
-        &FakeTransport::new(201),
-        &TestRng(3),
-        &clock,
+        Caps {
+            cfg: &cfg,
+            resolver: &loopback,
+            transport: &FakeTransport::new(201),
+            rng: &TestRng(3),
+            clock: &clock,
+        },
     );
     assert_eq!(no_public, Delivery::Retry { attempts: 1, next_at: 1000 });
     let mixed = TestResolver(vec![IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))]);
@@ -459,11 +467,13 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
         &record(&"a".repeat(32)),
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
-        &cfg,
-        &mixed,
-        &FakeTransport::new(201),
-        &TestRng(3),
-        &clock,
+        Caps {
+            cfg: &cfg,
+            resolver: &mixed,
+            transport: &FakeTransport::new(201),
+            rng: &TestRng(3),
+            clock: &clock,
+        },
     );
     assert_eq!(mixed_outcome, Delivery::Ack);
     struct ErrResolver;
@@ -476,11 +486,13 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
         &record(&"a".repeat(32)),
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
-        &cfg,
-        &ErrResolver,
-        &FakeTransport::new(201),
-        &TestRng(3),
-        &clock,
+        Caps {
+            cfg: &cfg,
+            resolver: &ErrResolver,
+            transport: &FakeTransport::new(201),
+            rng: &TestRng(3),
+            clock: &clock,
+        },
     );
     assert_eq!(dns, Delivery::Retry { attempts: 1, next_at: 1000 });
     struct FailTransport;
@@ -493,11 +505,13 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
         &record(&"a".repeat(32)),
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
-        &cfg,
-        &public(),
-        &FailTransport,
-        &TestRng(3),
-        &clock,
+        Caps {
+            cfg: &cfg,
+            resolver: &public(),
+            transport: &FailTransport,
+            rng: &TestRng(3),
+            clock: &clock,
+        },
     );
     assert_eq!(io, Delivery::Retry { attempts: 1, next_at: 1000 });
 }
@@ -580,11 +594,13 @@ fn crypto_failure_is_retry_not_immediate_retire() {
         &bad,
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
-        &cfg,
-        &public(),
-        &FakeTransport::new(201),
-        &TestRng(3),
-        &clock,
+        Caps {
+            cfg: &cfg,
+            resolver: &public(),
+            transport: &FakeTransport::new(201),
+            rng: &TestRng(3),
+            clock: &clock,
+        },
     );
     assert_eq!(
         outcome,

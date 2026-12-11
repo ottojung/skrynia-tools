@@ -1,5 +1,5 @@
 use crate::config::GrantSenderConfig;
-use crate::deliver::{Delivery, deliver};
+use crate::deliver::{Caps, Delivery, deliver};
 use crate::receipt::{Outcome, Receipt, record_hash};
 use crate::snapshot::{Pending, PushSnapshot, Record, parse};
 use crate::store::{Lock, ReceiptStore, write_receipt};
@@ -126,18 +126,20 @@ impl<R: Resolver, T: PushTransport, G: Rng, C: Clock> Sender<'_, R, T, G, C> {
                 &record,
                 &pending,
                 &key,
-                self.cfg,
-                self.resolver,
-                self.transport,
-                self.rng,
-                self.clock,
+                Caps {
+                    cfg: self.cfg,
+                    resolver: self.resolver,
+                    transport: self.transport,
+                    rng: self.rng,
+                    clock: self.clock,
+                },
             );
             let (receipt, applied) = match outcome {
                 Delivery::Ack => (
                     Receipt { id, generation: pending.generation, outcome: Outcome::Ack, attempts: 0, next_at: 0, record_hash: hash },
                     Applied::Acked,
                 ),
-                Delivery::Retry { attempts, next_at } if attempts >= self.cfg.max_attempts => (
+                Delivery::Retry { attempts, .. } if attempts >= self.cfg.max_attempts => (
                     // The guest ignores exhausted retry receipts; make retirement explicit.
                     Receipt { id, generation: pending.generation, outcome: Outcome::Retire, attempts, next_at: 0, record_hash: hash },
                     Applied::Retired(String::new()),

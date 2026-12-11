@@ -18,9 +18,15 @@ pub mod testkit;
 mod tests;
 
 pub use config::GrantSenderConfig;
-pub use deliver::{Delivery, backoff, deliver};
-pub use receipt::{Outcome, Receipt, name as receipt_name, parse as parse_receipt, record_hash, valid as valid_receipt};
+pub use deliver::{Caps, Delivery, backoff, deliver};
+pub use receipt::{
+    Outcome, Receipt, name as receipt_name, parse as parse_receipt, record_hash,
+    valid as valid_receipt,
+};
 pub use run::{Applied, Report, Sender, apply, due};
-pub use snapshot::{Keys, Pending, PushConfig, PushSnapshot, Record, StateFile, Vapid, parse as parse_state, valid as valid_state};
+pub use snapshot::{
+    Keys, Pending, PushConfig, PushSnapshot, Record, StateFile, Vapid, parse as parse_state,
+    valid as valid_state,
+};
 pub use store::{Lock, ReceiptStore, write_receipt};
 pub use vapid::key as vapid_key;

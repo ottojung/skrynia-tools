@@ -20,7 +20,7 @@ pub enum Delivery {
     Retire,
 }
 
-/// Historical bounded exponential backoff (10cbf0d5 `push/delivery/retry.rs`).
+/// Bounded exponential backoff (10cbf0d5 `push/delivery/retry.rs`).
 pub fn backoff(attempts: u32) -> u64 {
     let shift = attempts.saturating_sub(1).min(30);
     1000u64.saturating_mul(1u64 << shift).min(30 * 60 * 1000)
@@ -42,18 +42,33 @@ fn retry(pending: &Pending, now: u64) -> Delivery {
     }
 }
 
-fn mapped(record: &Record, pending: &Pending, key: &VapidKey, cfg: &GrantSenderConfig, resolver: &impl Resolver, transport: &impl PushTransport, rng: &impl Rng, clock: &impl Clock) -> Result<Delivery> {
-    let target = validate_url(&record.endpoint, resolver)?;
+/// Injected delivery capabilities. Bundled so one delivery cannot mix
+/// capabilities from different senders.
+pub struct Caps<'a, R, T, G, C> {
+    pub cfg: &'a GrantSenderConfig,
+    pub resolver: &'a R,
+    pub transport: &'a T,
+    pub rng: &'a G,
+    pub clock: &'a C,
+}
+
+fn mapped<R: Resolver, T: PushTransport, G: Rng, C: Clock>(
+    record: &Record,
+    pending: &Pending,
+    key: &VapidKey,
+    caps: Caps<'_, R, T, G, C>,
+) -> Result<Delivery> {
+    let target = validate_url(&record.endpoint, caps.resolver)?;
     let sub = Subscription {
         endpoint: record.endpoint.clone(),
         p256dh: decode(&record.keys.p256dh, 65)?,
         auth: decode(&record.keys.auth, 16)?,
     };
-    let body = encrypt(CHANGED, &sub, rng)?;
+    let body = encrypt(CHANGED, &sub, caps.rng)?;
     if body.is_empty() || body.len() > 4096 {
         return Err(Error::Quota);
     }
-    let exp = clock.now_ms() / 1000 + u64::from(cfg.ttl_secs);
+    let exp = caps.clock.now_ms() / 1000 + u64::from(caps.cfg.ttl_secs);
     let aud = if target.port == 443 {
         format!("https://{}", target.host)
     } else {
@@ -64,41 +79,49 @@ fn mapped(record: &Record, pending: &Pending, key: &VapidKey, cfg: &GrantSenderC
         ip: target.ip,
         port: target.port,
         path: target.path.clone(),
-        authorization: authorization(key, &key.sign(&aud, exp, &cfg.vapid_subject)?),
-        ttl: cfg.ttl_secs,
-        topic: topic_for(&cfg.topic, pending.generation, record.id.as_bytes()),
+        authorization: authorization(key, &key.sign(&aud, exp, &caps.cfg.vapid_subject)?),
+        ttl: caps.cfg.ttl_secs,
+        topic: topic_for(&caps.cfg.topic, pending.generation, record.id.as_bytes()),
         body,
     };
-    let reply = transport.send(&req).map_err(|_| Error::Transport("push-io"))?;
+    let reply = caps
+        .transport
+        .send(&req)
+        .map_err(|_| Error::Transport("push-io"))?;
     Ok(match reply.status {
         200..=299 => Delivery::Ack,
         404 | 410 => Delivery::Retire,
-        // Historical grant delivery: non-2xx responses are retryable except
-        // explicit gone. Per-sub errors are turned into receipts by `deliver`.
-        _ => retry(pending, clock.now_ms()),
+        // Non-2xx responses are retryable except
+        // explicit gone. Honor a provider Retry-After as a floor on the local
+        // backoff; the transport already caps it. Per-sub errors are turned
+        // into receipts by `deliver`.
+        _ => {
+            let attempts = pending.attempts.saturating_add(1);
+            let delay = backoff(attempts).max(reply.retry_after_ms.unwrap_or(0));
+            Delivery::Retry {
+                attempts,
+                next_at: caps.clock.now_ms().saturating_add(delay),
+            }
+        }
     })
 }
 
 /// Per-sub delivery. DNS/transport/crypto/auth/status failures never abort the
 /// whole cycle: blocked endpoints retire, transient failures retry, exhausted
 /// retries become explicit retire receipts at the caller.
-#[allow(clippy::too_many_arguments)]
-pub fn deliver(
+pub fn deliver<R: Resolver, T: PushTransport, G: Rng, C: Clock>(
     record: &Record,
     pending: &Pending,
     key: &VapidKey,
-    cfg: &GrantSenderConfig,
-    resolver: &impl Resolver,
-    transport: &impl PushTransport,
-    rng: &impl Rng,
-    clock: &impl Clock,
+    caps: Caps<'_, R, T, G, C>,
 ) -> Delivery {
-    match mapped(record, pending, key, cfg, resolver, transport, rng, clock) {
+    let clock = caps.clock;
+    match mapped(record, pending, key, caps) {
         Ok(outcome) => outcome,
         Err(Error::Ssrf(_)) => Delivery::Retire,
         // Malformed snapshot material is structural; retire it.
         Err(Error::Wire(_)) => Delivery::Retire,
-        // Historical contract: crypto failures (including recipient key
+        // Crypto failures (including recipient key
         // material and injected-RNG failures) are retryable, not immediate
         // retirement. DNS/transport/auth failures are likewise transient or
         // ambiguous. Exhaustion is converted to an explicit retire receipt by

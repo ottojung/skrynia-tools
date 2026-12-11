@@ -57,7 +57,9 @@ impl ReceiptStore {
         let mut out = Vec::new();
         for item in fs::read_dir(&self.dir).map_err(io)? {
             let path = item.map_err(io)?.path();
-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
             if name.starts_with('.') && name.ends_with(".tmp") {
                 // Stale sender temp file; safe to remove under sender lock.
                 let _ = fs::remove_file(&path);
@@ -102,8 +104,11 @@ pub fn write_receipt(dir: &Path, receipt: &Receipt) -> webpush_sender::Result<()
         .mode(0o600)
         .open(&tmp)
         .map_err(io)?;
-    let bytes = serde_json::to_vec(receipt).map_err(|_| webpush_sender::Error::Wire("grant-receipt"))?;
-    file.write_all(&bytes).and_then(|_| file.sync_all()).map_err(io)?;
+    let bytes =
+        serde_json::to_vec(receipt).map_err(|_| webpush_sender::Error::Wire("grant-receipt"))?;
+    file.write_all(&bytes)
+        .and_then(|_| file.sync_all())
+        .map_err(io)?;
     drop(file);
     match fs::rename(&tmp, &final_path) {
         Ok(()) => sync_dir(dir),

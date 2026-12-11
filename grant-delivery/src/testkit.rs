@@ -31,7 +31,8 @@ pub fn run_once<R: Resolver, T: PushTransport>(
     now_ms: u64,
     rng_fill: u8,
 ) -> Result<crate::Report> {
-    let bytes = std::fs::read(&cfg.push_state).map_err(|_| webpush_sender::Error::Config("grant-state-io"))?;
+    let bytes = std::fs::read(&cfg.push_state)
+        .map_err(|_| webpush_sender::Error::Config("grant-state-io"))?;
     parse_state(&bytes)?;
     let store = ReceiptStore::open(cfg.receipt_dir.clone())?;
     let sender = Sender {

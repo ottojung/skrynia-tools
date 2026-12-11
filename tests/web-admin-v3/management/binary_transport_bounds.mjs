@@ -37,7 +37,7 @@ let rejectedCancelled = false;
 const rejected = fixture(() => new Response(new ReadableStream({
   cancel(){ rejectedCancelled = true; }
 }),{status:403}));
-await assert.rejects(rejected.post(new Uint8Array()), e=>e.code==='rejected'&&e.status===403&&!('body' in e));
+await assert.rejects(rejected.post(new Uint8Array()), e=>e.code==='transport_unknown'&&e.status===403&&!('body' in e));
 assert.equal(rejectedCancelled,true);
 assert.equal(calls,5,'one request per call; no replay');
 console.log('Bounded native browser response, strict URL, no ambient credentials and no replay');

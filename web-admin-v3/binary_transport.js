@@ -82,10 +82,9 @@ export function createBinaryPostTransport(endpoint, fetchImpl = globalThis.fetch
       }
       if (response.status !== 200) {
         if (response.body?.cancel) void response.body.cancel().catch(() => {});
-        throw Object.assign(Error('Unexpected endpoint response (HTTP ' + response.status + ')'), {
-          code: 'rejected',
-          status: response.status,
-        });
+        // A non-200 reply cannot prove the POST had no effect. Keep the status
+        // for diagnostics but classify the mutation outcome as unknown.
+        throw Object.assign(unknown(), {status: response.status});
       }
       try { return await readBounded(response, maxFrame); } catch { throw unknown(); }
     },

@@ -290,6 +290,9 @@ await assert.rejects(install(fakeService(), relA,
   const third = await installBootstrap(service, {app, token, html, script: 'location.replace("/y")'});
   assert.equal(third['bootstrap.js'], 'updated');
   assert.equal(service.calls.filter(c => c.op === 'modify').length, 1);
+  service.denyNext('modify', bootstrapKey(app), 'content_mismatch');
+  await assert.rejects(installBootstrap(service, {app, token, html, script: 'location.replace("/z")'}),
+    error => error.code === 'conflict' && /changed concurrently/.test(error.message));
 }
 
 // File ordering and manifest identity are canonical ASCII, not locale order.

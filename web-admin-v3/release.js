@@ -242,8 +242,15 @@ async function writeExactCas(client, token, key, bytes, localSha) {
     }
   }
   if (current.sha256 === localSha) return 'unchanged';
-  const {result} = await client.request(...grantHeaders.modify(token, key, current.sha256, bytes));
-  acknowledged(result, localSha);
+  try {
+    const {result} = await client.request(...grantHeaders.modify(token, key, current.sha256, bytes));
+    acknowledged(result, localSha);
+  } catch (error) {
+    if (error.code === 'denied' && error.error === 'content_mismatch') {
+      throw conflict('Object changed concurrently; reconcile before retrying: ' + key);
+    }
+    throw error;
+  }
   return 'updated';
 }
 

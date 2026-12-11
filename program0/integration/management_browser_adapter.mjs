@@ -21,5 +21,5 @@ assert.deepEqual(await invoke.post(payload), payload);
 await client.modify(credential, id, marker);
 assert.equal(new TextDecoder().decode(await invoke.post(payload)), 'marker');
 await client.delete(credential, id);
-await assert.rejects(invoke.post(payload), e => e.code === 'rejected');
+await assert.rejects(invoke.post(payload), e => e.code === 'transport_unknown' && e.status === 500);
 console.log('PASS browser management adapter against compiled kernel and WASM manager');

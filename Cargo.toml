@@ -15,7 +15,6 @@ anyhow = "1"
 hex = "0.4"
 serde_json = "1"
 sha2 = "0.10"
-wasmi = { version = "2.0.3", default-features = false, features = ["std", "validate", "portable-dispatch"] }
 skrynia-native-service = { path = "native-service" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -30,4 +29,5 @@ resolver = "2"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 skrynia-native-service = { path = "native-service" }
+wasmi = { version = "2.0.3", default-features = false, features = ["std", "validate", "portable-dispatch"] }
 wat = "1.263"

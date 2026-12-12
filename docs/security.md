@@ -47,13 +47,13 @@ corruption but cannot restore lost data.
 
 Private `open_disk` storage is not a static website root. The dedicated
 generic publication root program exercises `syscall.publish`/
-`syscall.unpublish` under its own credential; under the direct ABI the
-configured FFI is available to evaluated programs too, so the boundary is
-installation trust plus credential possession, not an import rejection.
-Program 0 remains a public program-ID dispatcher with
-no app policy and no mailbox authority. The mailbox remains on the private user root. The K10 migration explicitly
-addresses it as `user/publication-requests/<8 lower hex>`;
-the provider mounts only that directory read-only and nginx never mounts it.
+`syscall.unpublish` under its own credential. Configure the provider on the
+private publication instance only, not on public Program 0. Evaluated
+programs can also import any functions configured for their instance.
+The boundary is separate configuration, a private credential and trusted
+installed programs, not a root-only import rule. The mailbox is
+`user/publication-requests/<8 lower hex>`; the provider reads that directory
+and nginx never mounts it.
 
 The publication root authenticates its publication credential against
 `operator/security/publication-root.sha256`, accepts a bounded UTF-8 relative
@@ -69,7 +69,7 @@ import; it is removed after the import returns on every non-trapping path.
 Outcome is reported in the response: 0 means the provider confirmed success;
 1..6 are provider failures; -1 invalid request/path, -2 mailbox failure before
 the import, -3 unknown outcome (the import may have taken effect), -4 cleanup
-failure after a confirmed result. A trap produces no response and is therefore
+failure after confirmed provider success. A trap produces no response and is therefore
 an unknown outcome, never a success. A pre-invoke write or close failure removes
 only the ticket file the root just created, never a pre-existing colliding file;
 a trap or uncertain outcome can still leave a ticket. No age-based janitor or

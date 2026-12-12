@@ -38,19 +38,17 @@ Private disk bytes are never assumed to be nginx-servable. Publication is an
 explicit operation performed by the dedicated publication root program,
 which authenticates its own credential and mints each ticket. Under the
 direct ABI every evaluated program can import the configured `syscall`
-FFI, including `publish`/`unpublish`; the boundary is installation trust
-and credential possession, not an import rejection. Installed code is
-trusted software, so only the publication root artifact is given the
-mailbox and credential.
-A dedicated generic root WASM, `skrynia-publication-root`, makes those imports
-directly. The public Program 0 dispatcher has no
-publication policy, and the native service keeps application semantics.
+functions. Configure this provider only on the private instance running
+`skrynia-publication-root`, not on the public Program 0 instance. The
+separate instance, private credential and trusted installed programs
+form the boundary; the kernel does not enforce root-only imports.
+The public Program 0 dispatcher has no publication policy.
 
 The separate publication root authenticates its own publication credential, accepts a bounded
 framed request containing one relative path, validates only generic path
 grammar and private-root exclusion, writes the path to
-`user/publication-requests/<8 hex>` (the target namespace convention) on its private root-writable disk with a fresh
-create-only u32 ticket, invokes the named import synchronously, removes its
+`user/publication-requests/<8 hex>` in the publication instance's private
+user root, using a fresh, create-only u32 ticket, invokes the named import synchronously, removes its
 request file, and returns the exact outcome. There is no queue and no effect
 after the response: a trapping import yields no response and therefore an
 unknown outcome. App/version authority stays in the application and deployment

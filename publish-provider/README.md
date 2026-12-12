@@ -16,7 +16,7 @@ There are three disjoint roots, mounted separately:
 | Environment variable | Provider access | Purpose |
 | --- | --- | --- |
 | `PATH_TO_PUBLICATION_REQUESTS` | read-only | Operator-private mailbox of ticket files |
-| `PATH_TO_SKRYNIA_DISK` | read-only | Source regular files (private operator disk) |
+| `PATH_TO_SKRYNIA_DISK` | read-only | Source artifact root, separate from the publication instance's operator root and mailbox |
 | `PATH_TO_NGINX_SKRYNIA_ROOT` | read/write | Publication symlinks served by nginx |
 
 The same relative path is the key in both the source and publication roots.
@@ -52,7 +52,8 @@ HTTP 200 with the same layout. Invalid version, count, type, length or
 trailing bytes receive HTTP 400 before any publication effect. Unknown
 function routes receive HTTP 404. The old four-byte wire is not accepted.
 
-Set `SKRYNIA_SYSCALL_URL` to the provider origin with no path prefix.
+Set `SKRYNIA_SYSCALL_URL` to the provider origin on the dedicated private
+publication kernel instance, not the public Program 0 instance.
 `GET /syscalls_list` returns ordered type metadata:
 
 ```json

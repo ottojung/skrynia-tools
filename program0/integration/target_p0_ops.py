@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Disposable real-kernel check of framed descriptor ops 5-10 through P0.
+"""Disposable real-kernel check of direct descriptor ops through P0.
 
-Boots a compiled K4 kernel with a freshly built target-ABI Program 0 and a
-single-import guest that issues MKDIR/OPEN_DISK/WRITE/SYNC/RENAME/DELETE/
-OPEN_DIRECTORY/NEXT_ENTRY frames. Public fixture ID, isolated temp dirs, no
+Boots a compiled kernel with a freshly built direct-ABI Program 0 and a
+direct-ABI guest that issues MKDIR/OPEN_DISK/WRITE/SYNC/RENAME/DELETE/
+OPEN_DIRECTORY/NEXT_ENTRY calls. Public fixture ID, isolated temp dirs, no
 production. The seeded listing file and all guest writes live in the user
 root under K10's explicit `user/` token; operator root is empty.
 """

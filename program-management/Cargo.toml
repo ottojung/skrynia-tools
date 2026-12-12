@@ -7,8 +7,15 @@ license = "AGPL-3.0-or-later"
 
 [dependencies]
 skrynia-program-repository = { path = "../program-repository" }
+skrynia-native-service = { path = "../native-service" }
 sha2 = "0.10"
 subtle = "2.6"
 
 [lib]
 crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["supervisor-entry"]
+# The supervisor artifact's entrypoint. The mutation worker depends on this
+# library with default features off so only the worker entrypoint links.
+supervisor-entry = []

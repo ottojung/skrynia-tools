@@ -1,29 +1,29 @@
-# Generic callback SDK
+# Direct guest helpers
 
-This crate supplies the ordinary-guest callback adapters used by the shared
-grant service. The public surface consumed there is:
+This crate supplies the shared ordinary-guest helpers used by the direct
+grant service. The public surface is:
 
-- `cap`: the `Disk`, `Eval` and `Random` capability traits;
+- `cap`: the `Random` capability trait;
 - `mlock`: `MutLock`, `NoLock` and the host `StdLock`;
-- `cb_guest::cap`: `CbDisk`, `CbLock`, `CbRandom`, `FileReader` and
-  `StagedFile`;
-- `cb_guest::fd`: framed request input and response output.
+- `direct`: bulk transport I/O, disk (`Disk`, `Reader`, `Staged`,
+  `publish_staged`), stateless CAS locks (`Lock`), entropy (`Random`,
+  `fill`), hex names, the shared import declarations (`direct::abi`) and
+  the deterministic host fake (`direct::fake`).
 
-The adapters reach the evaluator through `p0.invoke` using
-`gateway::{codes, ops, stream, Transport}`. The transport carries opaque
-bytes; it does not interpret application payloads.
+Every helper calls the fixed `skrynia_v3_2` imports against the caller's
+own private memory. There is no callback transport, gateway, selector or
+injected import. A fresh descriptor may never alias the invocation
+transport handles; only `ENOENT` means absence. Lock bytes are
+caller-chosen: byte 0 is reserved for the grant service application lock
+and byte 80 is the registry lease (see `skrynia-program-repository` and
+`docs/direct-sdk.md`).
 
-Build the wasm32 adapters with:
+Run the host tests with:
 
 ```sh
-cargo build --locked --release --target wasm32-unknown-unknown \
-  -p skrynia-native-service --features cb-io
+cargo test --locked -p skrynia-native-service
 ```
 
-`native-service/integration/verify_target_wasm.py` remains the import-surface
-verifier used by the Apps shared-grant CI; its regression test is next to it.
-
-This crate is not the root program and has no deployment authority. Host
-tests cover malformed callback frames, descriptor leaks, atomic-write
-ordering and retry after each ancestor-sync failure. A host pass is not
+Host tests cover atomic-write ordering, recoverable removal, lock
+exclusivity and owner checks, and transport pumps. A host pass is not
 compiled-guest acceptance.

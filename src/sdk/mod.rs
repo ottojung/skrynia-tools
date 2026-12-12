@@ -1,15 +1,16 @@
-//! Userland SDK surface for the target `skrynia_v3_1` ABI.
+//! Userland SDK surface for the target `skrynia_v3_2` ABI.
 //!
 //! Fixed buffer pointers and lengths are u64 offsets into the caller's
 //! exported non-shared linear memory. Bulk `read`/`write` transfer bytes
 //! between a descriptor and that memory; `read1`/`write1`, CAS and relative
-//! seek stay scalar. No import is injected into evaluated children.
+//! seek stay scalar. Every evaluated program imports the same fixed kernel
+//! imports and configured FFI as the root, against its own private memory;
+//! there is no supplied callback function or selector.
 mod abi;
 mod decode;
 mod deploy;
 mod discovery;
 mod fallback;
-mod invoke;
 mod scalar;
 mod typed;
 mod wire;
@@ -55,7 +56,6 @@ pub use fallback::{
     BufferedCopyFailure, BulkIo, ByteIo, CopyFailure, Progress, copy_buffered, copy_bytes,
     skip_input,
 };
-pub use invoke::{BindingError, NO_FUNCTION, check_binding};
-pub use scalar::{ScalarError, bulk, cas1, read1, seek, status, write1};
+pub use scalar::{ScalarError, bulk, cas1, eval_status, read1, seek, status, write1};
 pub use typed::{FixedSignature, Signature, ValType};
 pub use wire::{COUNT_EXTENDED, TAG_I32, TAG_I64, VERSION, encode};

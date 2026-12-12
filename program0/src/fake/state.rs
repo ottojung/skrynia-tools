@@ -8,7 +8,6 @@ pub enum Kind {
     Output,
     Ram,
     Disk(usize),
-    Dir(usize),
 }
 #[derive(Default)]
 pub struct State {
@@ -18,11 +17,12 @@ pub struct State {
     pub ram: Vec<u8>,
     pub files: Vec<(String, Vec<u8>)>,
     pub fpos: Vec<usize>,
-    pub dirs: Vec<String>,
     pub fds: Vec<Kind>,
     pub eval_code: Vec<u8>,
     pub eval_result: i64,
     pub eval_calls: usize,
+    pub eval_input: i32,
+    pub eval_output: i32,
     pub ram_read_error: bool,
     pub ram_write_error_at: Option<usize>,
     pub read_result: Option<i64>,

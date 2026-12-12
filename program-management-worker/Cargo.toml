@@ -1,0 +1,15 @@
+[package]
+name = "skrynia-program-management-worker"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+license = "AGPL-3.0-or-later"
+description = "Mutation worker evaluated by the program-management supervisor"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+skrynia-program-management = { path = "../program-management", default-features = false }
+skrynia-native-service = { path = "../native-service" }
+skrynia-program-repository = { path = "../program-repository" }

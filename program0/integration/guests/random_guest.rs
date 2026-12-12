@@ -1,39 +1,37 @@
-//! Verify the real P0 random-fill frame and response before filesystem mutations.
-#[link(wasm_import_module = "p0")]
+//! Verify the direct-ABI random-fill import and response before filesystem
+//! mutations: two 128-bit fills succeed and differ.
+
+#[link(wasm_import_module = "skrynia_v3_2")]
 unsafe extern "C" {
-    fn invoke(ctx: i32, op: i32, value: i32) -> i64;
+    fn read(fd: i32, dst: u64, len: u64) -> i64;
+    fn write(fd: i32, src: u64, len: u64) -> i64;
+    fn secure_random_bits(dst: u64, bits: u64) -> i32;
 }
-fn receive() -> Vec<u8> {
-    let mut out = Vec::new();
-    loop {
-        let b = unsafe { invoke(0, 0, 0) };
-        if b < 0 {
-            return out;
+
+fn fill(buf: &mut [u8]) -> i32 {
+    unsafe { secure_random_bits(buf.as_mut_ptr() as u64, (buf.len() * 8) as u64) }
+}
+
+fn send(fd: i32, bytes: &[u8]) -> bool {
+    let mut done = 0;
+    while done < bytes.len() {
+        let n = unsafe { write(fd, bytes[done..].as_ptr() as u64, (bytes.len() - done) as u64) };
+        if n <= 0 {
+            return false;
         }
-        out.push(b as u8);
+        done += n as usize;
     }
+    true
 }
-fn call(frame: &[u8]) -> Vec<u8> {
-    for &b in frame {
-        assert_eq!(unsafe { invoke(0, 1, i32::from(b)) }, 0);
-    }
-    assert_eq!(unsafe { invoke(0, 2, 0) }, 0);
-    receive()
-}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn _start() {
-    receive();
-    let first = call(&[11, 128, 0, 0, 0]);
-    let second = call(&[11, 128, 0, 0, 0]);
-    let ok = first.len() == 20
-        && second.len() == 20
-        && first[..4] == 16i32.to_le_bytes()
-        && second[..4] == 16i32.to_le_bytes()
-        && first[4..] != second[4..];
+pub extern "C" fn skrynia_main(input_fd: i32, output_fd: i32) -> i32 {
+    let mut sink = [0u8; 4096];
+    while unsafe { read(input_fd, sink.as_mut_ptr() as u64, sink.len() as u64) } > 0 {}
+    let mut first = [0u8; 16];
+    let mut second = [0u8; 16];
+    let ok = fill(&mut first) == 0 && fill(&mut second) == 0 && first != second;
     let body: &[u8] = if ok { b"RANDOM_OK" } else { b"RANDOM_FAIL" };
-    let mut frame = vec![3];
-    frame.extend_from_slice(&1u32.to_le_bytes());
-    frame.extend_from_slice(&(body.len() as u32).to_le_bytes());
-    frame.extend_from_slice(body);
-    call(&frame);
+    let _ = send(output_fd, body);
+    0
 }

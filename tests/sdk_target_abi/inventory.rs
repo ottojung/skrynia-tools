@@ -1,11 +1,11 @@
 use skrynia_tools::sdk::{
-    ERR_NOENT, FFI_MODULE, MODULE, ScalarError, ValType, bulk, cas1, fixed, names, read1, seek,
-    status, write1,
+    ERR_NOENT, FFI_MODULE, MODULE, ScalarError, ValType, bulk, cas1, eval_status, fixed, names,
+    read1, seek, status, write1,
 };
 
 #[test]
 fn fixed_inventory_is_linear_memory_and_u64_addressed() {
-    assert_eq!(MODULE, "skrynia_v3_1");
+    assert_eq!(MODULE, "skrynia_v3_2");
     assert_eq!(FFI_MODULE, "syscall");
     assert_eq!(names().count(), 21);
     let read = fixed("read").unwrap();
@@ -22,13 +22,7 @@ fn fixed_inventory_is_linear_memory_and_u64_addressed() {
     assert_eq!(fixed("cas1").unwrap().params.len(), 4);
     assert_eq!(
         fixed("eval").unwrap().params,
-        [
-            ValType::I64,
-            ValType::I64,
-            ValType::I32,
-            ValType::I32,
-            ValType::I32
-        ]
+        [ValType::I64, ValType::I64, ValType::I32, ValType::I32]
     );
     assert!(fixed("copy").is_none());
 }
@@ -46,6 +40,9 @@ fn scalar_and_bulk_encodings_follow_target_abi() {
     assert_eq!(bulk(0), Ok(0));
     assert_eq!(bulk(7), Ok(7));
     assert_eq!(bulk(-5), Err(ScalarError(-5)));
+    assert_eq!(eval_status(0), Ok(()));
+    assert_eq!(eval_status(-5), Err(ScalarError(-5)));
+    assert_eq!(eval_status(1), Err(ScalarError(1)));
     assert_eq!(ERR_NOENT, -8);
     assert_eq!(read1(ERR_NOENT), Err(ScalarError(-8)));
 }

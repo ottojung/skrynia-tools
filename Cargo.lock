@@ -974,8 +974,18 @@ name = "skrynia-program-management"
 version = "0.1.0"
 dependencies = [
  "sha2",
+ "skrynia-native-service",
  "skrynia-program-repository",
  "subtle",
+]
+
+[[package]]
+name = "skrynia-program-management-worker"
+version = "0.1.0"
+dependencies = [
+ "skrynia-native-service",
+ "skrynia-program-management",
+ "skrynia-program-repository",
 ]
 
 [[package]]

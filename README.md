@@ -6,15 +6,17 @@ protocols are entirely userland.
 
 ## Components
 
-- `program0/`: public program-ID dispatch, durable executable loading,
-  advisory shared RAM caching and generic callback relay.
+- `program0/`: public program-ID dispatch, durable executable loading and
+  advisory shared RAM caching. It releases every shared resource before
+  evaluating the selected program; there is no gateway or relay.
 - `program-management/`: ordinary, independently authorized program creation,
-  replacement and deletion. It cooperates with Program 0 using the common
+  replacement and deletion (supervisor plus embedded mutation worker). It
+  cooperates with Program 0 using the common
   [repository protocol](docs/program-repository-protocol.md).
 - `program-repository/`: shared layout constants and path encoding.
-- `native-service/`: generic wasm32 callback adapters (disk, random, lock,
-  descriptor streams) for ordinary guests; the shared grant service consumes
-  them.
+- `native-service/`: shared direct-ABI guest helpers (bulk transport I/O,
+  disk, random, CAS locks) for ordinary guests; the shared grant service
+  consumes them. See [direct SDK](docs/direct-sdk.md).
 - `web-admin-v3/`: static grant administration and file installation, plus a
   separate program-management page for the ordinary management program.
 - `grant-cli/`: minimal CLI for the shared grant interface; see

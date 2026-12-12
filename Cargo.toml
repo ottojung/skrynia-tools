@@ -24,7 +24,7 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 thiserror = "2"
 
 [workspace]
-members = [".", "program0", "native-service", "publication-root", "program-management", "program-repository", "grant-cli"]
+members = [".", "program0", "native-service", "publication-root", "program-management", "program-management-worker", "program-repository", "grant-cli"]
 resolver = "2"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

@@ -1,11 +1,6 @@
 //! Monotone metadata initialization and per-request owner tags.
 use super::{BUSY, ERR_RANGE, FREE, META_AT, SLOTS, abi};
 
-#[cfg(test)]
-pub fn ensure(fd: i32) -> Result<(), i32> {
-    ensure_to(fd, super::META_END)
-}
-
 /// Query the actual cursor and return the descriptor to offset zero.
 fn rewind(fd: i32) -> Result<(), i32> {
     let pos = unsafe { abi::seek(fd, 0) };

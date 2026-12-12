@@ -22,9 +22,29 @@ cached code before persistent mutation, and publish durably. A verifier is
 separate from public program IDs. Failed verification does not perform any
 mutation. An uncertain outcome is not success and must not be replayed blindly.
 
-The WASM entry exports `_start` and imports only the ordinary `p0.invoke`
-callback. Its adapter implements the cooperative disk/RAM protocol. The
-loader's WASM validation remains authoritative.
+The WASM entry is a thin supervisor: it reads the 32-byte credential,
+verifies it, claims the registry lease (byte 80, writer tag 17), evaluates
+the embedded mutation worker (`program-management-worker`) with the
+remaining request on the same input descriptor, releases the lease on
+every eval outcome, and returns the worker's status. A trapped worker is
+a negative eval result, so the lease cannot stay held; recovery lives in
+management userland, never in Program 0. Ordering note: the lease is now
+claimed before worker evaluation rather than inside the mutation itself;
+denial and busy are still answered before any mutation, and a release
+failure after a successful worker makes the outcome uncertain. The worker
+imports only the fixed `skrynia_v3_2` kernel imports against its own
+private memory. Build order matters: build the worker first so the
+supervisor embeds the real bytes (the build script warns and embeds a
+placeholder otherwise):
+
+    cargo build --locked --release --target wasm32-unknown-unknown \
+      -p skrynia-program-management-worker
+    cargo build --locked --release --target wasm32-unknown-unknown \
+      -p skrynia-program-management
+
+Override the worker location with `SKRYNIA_MGMT_WORKER_WASM`. The
+supervisor artifact embeds the worker and must stay within the
+2,096,000-byte program limit.
 The header check merely rejects obviously invalid submissions. The management
 program must be installed by an operator who trusts installed software.
 

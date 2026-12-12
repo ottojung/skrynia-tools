@@ -1,14 +1,8 @@
 //! Host-side deterministic tests for target-ABI P0 (fake capabilities only).
-mod access;
 mod arena;
-mod descriptors;
-mod frames;
-mod hardening;
-mod lock;
-mod ops;
 mod regressions;
 mod support;
-use super::{abi, alloc, code, entry, fake, invoke, repository};
+use super::{abi, alloc, code, entry, fake, repository};
 use support::seed;
 
 #[test]
@@ -18,6 +12,7 @@ fn loads_by_id_then_invokes_guest_exactly_once() {
     assert_eq!(entry::skrynia_main(i, o), 0);
     fake::inspect(|b| {
         assert_eq!(b.eval_calls, 1);
+        assert_eq!((b.eval_input, b.eval_output), (i, o));
         assert_eq!(b.eval_code, b"guest-bytes");
         assert_eq!(b.ram.len(), repository::CACHE_END as usize);
         let meta = &b.ram[alloc::META_AT as usize..alloc::META_END as usize];

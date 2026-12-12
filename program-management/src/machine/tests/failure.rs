@@ -1,33 +1,48 @@
-use super::{Machine, Repository, Script, fd, open, read};
-use crate::Failure;
-use skrynia_program_repository::STATE_AT;
+//! Authorization, lock, validation and cache failures.
+use super::{WASM, machine, request, verifier};
+use skrynia_native_service::direct::fake;
+
+fn status(request: &[u8]) -> [u8; 4] {
+    crate::handle(&machine(), request)[..4].try_into().unwrap()
+}
 
 #[test]
-fn verifier_rejects_trailing_byte_and_closes() {
-    let s = Script::default();
-    s.expect(open(b"user/security/program-management.sha256", 1), 5, &[]);
-    s.expect(read(5, 33), 33, &[9; 33]);
-    s.expect(fd(4, 5), 0, &[]);
-    let m = Machine(s);
-    assert_eq!(m.verifier(), Ok(None));
-    m.0.done();
+fn wrong_secret_is_denied_without_any_mutation() {
+    fake::seed(vec![], vec![verifier()]);
+    let mut bad = request(0, WASM);
+    bad[0] ^= 1;
+    assert_eq!(status(&bad), (-100i32).to_le_bytes());
+    assert!(fake::S.with(|s| s.borrow().files.iter().all(|(p, _)| !p.ends_with(".wasm"))));
 }
+
 #[test]
-fn failed_cache_invalidation_closes_handle() {
-    let s = Script::default();
-    s.expect(vec![16], 6, &[]);
-    let cas = [fd(19, 6), STATE_AT.to_le_bytes().to_vec(), vec![1, 0]].concat();
-    s.expect(cas, -7, &[]);
-    s.expect(fd(4, 6), 0, &[]);
-    let m = Machine(s);
-    assert_eq!(m.invalidate(&[0; 32]), Err(Failure::Uncertain));
-    m.0.done();
+fn missing_verifier_is_denied() {
+    fake::seed(vec![], vec![]);
+    assert_eq!(status(&request(0, WASM)), (-100i32).to_le_bytes());
 }
+
 #[test]
-fn malformed_random_reply_is_never_an_id() {
-    let s = Script::default();
-    s.expect(vec![11, 0, 1, 0, 0], 32, &[1; 31]);
-    let m = Machine(s);
-    assert_eq!(m.random_id(), Err(Failure::Uncertain));
-    m.0.done();
+fn busy_lease_reports_busy() {
+    fake::seed(vec![], vec![verifier()]);
+    fake::S.with(|s| {
+        s.borrow_mut().ram.resize(81, 0);
+        s.borrow_mut().ram[80] = 3;
+    });
+    assert_eq!(status(&request(0, WASM)), (-103i32).to_le_bytes());
+}
+
+#[test]
+fn malformed_code_is_invalid() {
+    fake::seed(vec![], vec![verifier()]);
+    assert_eq!(status(&request(0, b"\0asm")), (-101i32).to_le_bytes());
+}
+
+#[test]
+fn unexpected_cache_byte_is_uncertain() {
+    fake::seed(vec![], vec![verifier()]);
+    fake::S.with(|s| {
+        s.borrow_mut().ram.resize(118, 0);
+        s.borrow_mut().ram[117] = 5;
+    });
+    assert_eq!(status(&request(0, WASM)), (-104i32).to_le_bytes());
 }

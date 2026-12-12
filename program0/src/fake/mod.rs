@@ -1,18 +1,14 @@
 //! Host fakes for the target ABI. Never compiled into WASM.
-mod dir;
-mod edit;
+mod eval;
 mod io;
-mod scan;
+mod path;
 mod state;
 mod stream;
-pub use dir::*;
-pub use edit::*;
+pub use eval::*;
 pub use io::*;
-pub use path::*;
+pub use path::open_disk;
 pub use ram::*;
-pub use scan::*;
 pub use setup::*;
-mod path;
 mod setup;
 pub use state::*;
 pub use stream::*;

@@ -4,17 +4,20 @@ Skrynia is a generic WASM execution kernel. Application protocols belong to
 ordinary user-supplied programs. Tools provides optional components:
 
 - **Program 0:** operator-selected root WASM, reading a public routing ID,
-  loading executable bytes from disk or advisory shared RAM, and evaluating
-  the selected program with the opaque payload. It has no authentication,
-  application policy or transport awareness.
+  coherently loading executable bytes from disk or advisory shared RAM,
+  releasing every shared resource before evaluation, and evaluating the
+  selected program with the transport descriptors. It has no
+  authentication, application policy, transport awareness or post-eval
+  cleanup.
 - **Program management:** an ordinary program with independent management
   authorization. It creates, replaces and deletes executable files according
   to the common [repository protocol](program-repository-protocol.md).
   Installed programs are trusted software; the protocol is cooperative.
-- **Callback SDK:** generic descriptor, disk, random and lock adapters for
-  ordinary guests, reached through the evaluator's `p0.invoke` transport. The
-  shared grant service is its consumer; it is not an application registry or
-  a separate service entrypoint.
+- **Direct SDK:** generic bulk transport I/O, disk, random and CAS-lock
+  helpers for ordinary guests, calling the fixed `skrynia_v3_2` imports
+  against each guest's own private memory. The shared grant service is its
+  consumer; it is not an application registry or a separate service
+  entrypoint. See [direct SDK](direct-sdk.md).
 - **Web administration:** static assets on a separate trusted origin;
   ordinary grant operations for objects, grants and static application files,
   with operator-supplied credentials per session. A separate page operates the
@@ -32,8 +35,13 @@ deployment concerns, not kernel operations.
 ## Explicit publication
 
 Private disk bytes are never assumed to be nginx-servable. Publication is an
-explicit root-only operation. Only the selected root WASM may import `syscall.publish` and
-`syscall.unpublish`; the kernel rejects those imports in evaluated children.
+explicit operation performed by the dedicated publication root program,
+which authenticates its own credential and mints each ticket. Under the
+direct ABI every evaluated program can import the configured `syscall`
+FFI, including `publish`/`unpublish`; the boundary is installation trust
+and credential possession, not an import rejection. Installed code is
+trusted software, so only the publication root artifact is given the
+mailbox and credential.
 A dedicated generic root WASM, `skrynia-publication-root`, makes those imports
 directly. The public Program 0 dispatcher has no
 publication policy, and the native service keeps application semantics.

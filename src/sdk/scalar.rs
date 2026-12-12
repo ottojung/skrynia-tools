@@ -46,6 +46,16 @@ pub fn cas1(raw: i32) -> Result<u8, ScalarError> {
     read1(raw)
 }
 
+/// eval: zero is success, negative is a failure (traps included); a
+/// positive result is invalid and never success.
+pub fn eval_status(raw: i64) -> Result<(), ScalarError> {
+    if raw == 0 {
+        Ok(())
+    } else {
+        Err(ScalarError(raw))
+    }
+}
+
 /// read/write: nonnegative is bytes transferred (0 at EOF is success);
 /// negative is an error before progress.
 pub fn bulk(raw: i64) -> Result<u64, ScalarError> {

@@ -13,6 +13,7 @@ pub const FREE: i32 = 0;
 pub const BUSY: i32 = 1;
 pub use skrynia_program_repository::{LOCK_AT, META_AT, SLOTS};
 /// One absolute, slot-independent byte: the generic userland lease owner.
+#[cfg(test)]
 pub const META_END: u64 = LOCK_AT + 1;
 /// Non-owner or unheld release attempt, reported as a precise protocol error.
 pub const ERR_NOT_OWNER: i32 = -4;

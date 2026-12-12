@@ -1,14 +1,12 @@
-//! Generic callback SDK for ordinary Skrynia guests.
+//! Direct-ABI guest helpers for ordinary Skrynia programs.
 //!
-//! The shared grant guest consumes `cap`, `mlock` and `cb_guest::{cap,fd}`.
-//! The callback adapters use the evaluator-supplied `p0.invoke` transport in
-//! `gateway::{codes,ops,stream,Transport}`. No namespace registry, old service
-//! protocol or application entrypoint is part of this crate.
+//! Every helper calls the fixed `skrynia_v3_2` imports against the caller's
+//! own private memory; there is no callback transport, gateway, selector, or
+//! injected import. `cap` holds the capability traits, `direct` the shared
+//! disk, lock, random and transport-fd adapters, and `mlock` the lock trait.
 
 pub mod cap;
-#[cfg(all(target_arch = "wasm32", feature = "cb-io"))]
-pub mod cb_guest;
-pub mod gateway;
+pub mod direct;
 pub mod mlock;
 
 pub use mlock::{MutLock, NoLock};

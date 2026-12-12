@@ -129,8 +129,15 @@ def checks(port, program_id, operator, user, verifier, guest):
 
     status, _ = request(port, bytes(32), b'\x01' + b'user/data/allowed')
     assert status != 200, ('unknown program ID', status)
-    status, _ = request(port, program_id, b'\xff')
-    assert status != 200, ('trap', status)
+    # A trap after output starts cannot replace an already-sent HTTP status.
+    # The kernel must abort the response rather than acknowledge a complete
+    # successful body. Verify the precise partial bytes in that case.
+    try:
+        status, _ = request(port, program_id, b'\xff')
+    except http.client.IncompleteRead as exc:
+        assert exc.partial == struct.pack('<i', 0) + b'before-trap', exc.partial
+    else:
+        assert status != 200, ('trap acknowledged', status)
     assert read(b'user/data/allowed') == (0, b'allowed user data')
     print('PASS: compiled direct-ABI child reaches both roots and survives a trap', flush=True)
 

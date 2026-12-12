@@ -1,27 +1,24 @@
-//! Minimal `p0`/`invoke` child for disposable P0 validation: byte echo using
-//! the T3-agreed GET/PUT/FLUSH ops and framed generic WRITE opcode.
-#[link(wasm_import_module = "p0")]
+//! Direct ABI echo through the invocation descriptors.
+#[link(wasm_import_module = "skrynia_v3_2")]
 unsafe extern "C" {
-    fn invoke(ctx: i32, op: i32, value: i32) -> i64;
+    fn read(fd: i32, ptr: u64, len: u64) -> i64;
+    fn write(fd: i32, ptr: u64, len: u64) -> i64;
 }
-const GET: i32 = 0;
-const PUT: i32 = 1;
-const FLUSH: i32 = 2;
-
 #[unsafe(no_mangle)]
-pub extern "C" fn _start() {
-    let mut data = Vec::new();
-    unsafe {
-        loop {
-            let b = invoke(0, GET, 0);
-            if b < 0 || b > 255 { break }
-            data.push(b as u8);
+pub extern "C" fn skrynia_main(input: i32, output: i32) -> i32 {
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = unsafe { read(input, buf.as_mut_ptr() as u64, buf.len() as u64) };
+        if n <= 0 {
+            return n as i32;
         }
-        let mut frame = vec![3u8];
-        frame.extend_from_slice(&1u32.to_le_bytes());
-        frame.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        frame.extend_from_slice(&data);
-        for b in frame { invoke(0, PUT, i32::from(b)); }
-        invoke(0, FLUSH, 0);
+        let mut pos = 0;
+        while pos < n {
+            let w = unsafe { write(output, buf.as_ptr() as u64 + pos as u64, (n - pos) as u64) };
+            if w <= 0 {
+                return -5;
+            }
+            pos += w;
+        }
     }
 }

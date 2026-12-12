@@ -1,13 +1,12 @@
-//! Trap-after-one-byte child: verifies software trap recovery in P0, with no
-//! engine budget or native lock involved.
-#[link(wasm_import_module = "p0")]
+//! Direct-ABI child traps after consuming one byte.
+#[link(wasm_import_module = "skrynia_v3_2")]
 unsafe extern "C" {
-    fn invoke(ctx: i32, op: i32, value: i32) -> i64;
+    fn read1(fd: i32) -> i32;
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn _start() {
+pub extern "C" fn skrynia_main(input: i32, _: i32) -> i32 {
     unsafe {
-        let _ = invoke(0, 0, 0);
-        core::arch::wasm32::unreachable();
+        read1(input);
     }
+    core::arch::wasm32::unreachable()
 }

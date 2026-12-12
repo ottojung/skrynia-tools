@@ -58,6 +58,8 @@ $('grant-form').addEventListener('submit', async event => {
       case 'create': [header, payload] = grantHeaders.create(user, key, body); break;
       case 'modify': [header, payload] = grantHeaders.modify(user, key, expect, body); break;
       case 'delete': [header, payload] = grantHeaders.remove(user, key, expect); break;
+      case 'publish': [header, payload] = grantHeaders.publish(user, key, expect); break;
+      case 'unpublish': [header, payload] = grantHeaders.unpublish(user, key); break;
       case 'list': {
         const limit = $('grant-limit').value.trim() === '' ? 1000 : unsigned($('grant-limit').value.trim());
         const after = $('grant-after').value.trim() || undefined;
@@ -76,7 +78,7 @@ $('grant-form').addEventListener('submit', async event => {
       case 'revoke-grant': [header, payload] = grantHeaders.revokeGrant(issuer, id); break;
       default: throw Error('Unknown operation');
     }
-    const needsUser = ['create', 'modify', 'delete', 'list', 'delegate', 'inspect'].includes(op);
+    const needsUser = ['create', 'modify', 'delete', 'publish', 'unpublish', 'list', 'delegate', 'inspect'].includes(op);
     const needsIssuer = ['issue-token', 'revoke-token', 'revoke-grant'].includes(op);
     if (needsUser && !user) throw Object.assign(Error('A grant user token is required'), {code: 'invalid_input'});
     if (needsIssuer && !issuer) throw Object.assign(Error('The exact grant issuer token is required'), {code: 'invalid_input'});
@@ -116,7 +118,7 @@ $('install-form').addEventListener('submit', async event => {
       files,
       onStep: (status, key) => { installStatus.textContent = status + ' ' + key; },
     });
-    installStatus.textContent = 'Install complete.';
+    installStatus.textContent = 'Upload complete. No objects were published.';
     report.textContent = JSON.stringify(result, null, 2);
   } catch (error) {
     // Unknown outcomes are never retried here; reconcile authoritative keys first.

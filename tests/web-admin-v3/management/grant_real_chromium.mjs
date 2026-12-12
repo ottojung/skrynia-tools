@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Real Chromium proof of the installed grant admin bundle against an ordinary
 // shared grant guest. No simulator, no special admin WASM. Boots disposable
-// kernel + dumb P0 + compiled grant guest, installs the bundle through ordinary
-// grant operations, serves it as a static origin that reverse-proxies
+// kernel + dumb P0 + compiled grant guest + FFI publication provider. Installs
+// the bundle through ordinary grants, serves only the provider's public output,
+// and reverse-proxies
 // /_skrynia/ to the kernel, then drives the real UI to mint a scoped child
 // credential, install and A-B-A activate versioned releases and install the
 // stable bootstrap.
@@ -10,7 +11,8 @@
 // Run with a durable compiled stack, for example:
 //   SKRYNIA_KERNEL_BIN=<kernel-release> SKRYNIA_P0_WASM=<program0.wasm> \
 //   SKRYNIA_GRANT_GUEST_WASM=<skrynia_grant_guest.wasm> \
-//   SKRYNIA_GRANT_BOOTSTRAP=<grant-bootstrap> SKRYNIA_GRANT_CLI=<grant-cli> CHROME_BIN=chromium \
+//   SKRYNIA_GRANT_BOOTSTRAP=<grant-bootstrap> SKRYNIA_GRANT_CLI=<grant-cli> \
+//   SKRYNIA_PUBLISH_PROVIDER_BIN=<publish-provider> CHROME_BIN=chromium \
 //   node tests/web-admin-v3/management/grant_real_chromium.mjs
 
 import assert from 'node:assert/strict';
@@ -132,7 +134,8 @@ async function main() {
   const guestWasm = need('SKRYNIA_GRANT_GUEST_WASM');
   const bootstrapBin = need('SKRYNIA_GRANT_BOOTSTRAP');
   const cliBin = need('SKRYNIA_GRANT_CLI');
-  const missing = ['SKRYNIA_KERNEL_BIN','SKRYNIA_P0_WASM','SKRYNIA_GRANT_GUEST_WASM','SKRYNIA_GRANT_BOOTSTRAP','SKRYNIA_GRANT_CLI'].filter(n => !process.env[n]);
+  const providerBin = need('SKRYNIA_PUBLISH_PROVIDER_BIN');
+  const missing = ['SKRYNIA_KERNEL_BIN','SKRYNIA_P0_WASM','SKRYNIA_GRANT_GUEST_WASM','SKRYNIA_GRANT_BOOTSTRAP','SKRYNIA_GRANT_CLI','SKRYNIA_PUBLISH_PROVIDER_BIN'].filter(n => !process.env[n]);
   if (missing.length) {
     console.log('SKIP grant_real_chromium: missing ' + missing.join(', '));
     return;
@@ -148,9 +151,12 @@ async function main() {
     const operator = join(tmp, 'operator');
     const registry = join(user, 'p0-programs');
     const store = join(user, 'grant-service', 'store');
-    await mkdir(operator, {recursive: true});
-    await mkdir(registry, {recursive: true});
-    await mkdir(store, {recursive: true});
+    const requests = join(user, 'grant-service', 'publication-requests');
+    const staging = join(tmp, 'provider-stage');
+    const publicRoot = join(tmp, 'public');
+    for (const dir of [operator, registry, store, requests, staging, publicRoot]) {
+      await mkdir(dir, {recursive: true});
+    }
     const programId = randomBytes(32);
     await writeFile(join(registry, programId.toString('hex') + '.wasm'), await readFile(guestWasm));
 
@@ -166,15 +172,36 @@ async function main() {
     const rootId = rootInfo.id;
     const rootIssuer = rootInfo.issuerToken;
 
+    const {createWriteStream} = await import('node:fs');
+    const providerPort = await freePort();
+    const providerLogPath = join(tmp, 'provider.log');
+    const providerLog = createWriteStream(providerLogPath);
+    const provider = spawn(providerBin, [], {
+      env: {
+        ...process.env,
+        PUBLICATION_PROVIDER_BIND: `127.0.0.1:${providerPort}`,
+        PATH_TO_PUBLICATION_REQUESTS: requests,
+        PATH_TO_SKRYNIA_DISK: store,
+        PATH_TO_PUBLICATION_STAGE: staging,
+        PATH_TO_NGINX_SKRYNIA_ROOT: publicRoot,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    provider.stdout.pipe(providerLog);
+    provider.stderr.pipe(providerLog);
+    procs.push(provider);
+    await waitTcp(providerPort, provider, providerLogPath);
+
     const kernelPort = await freePort();
     const logPath = join(tmp, 'kernel.log');
-    const log = (await import('node:fs')).createWriteStream(logPath);
+    const log = createWriteStream(logPath);
     const kernel = spawn(kernelBin, [], {
       env: {
         ...process.env,
         SKRYNIA_ROOT_WASM: p0Wasm,
         SKRYNIA_OPERATOR_DIR: operator,
         SKRYNIA_USER_DIR: user,
+        SKRYNIA_SYSCALL_URL: `http://127.0.0.1:${providerPort}`,
         SKRYNIA_BIND: `127.0.0.1:${kernelPort}`,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -183,7 +210,7 @@ async function main() {
     procs.push(kernel);
     await waitTcp(kernelPort, kernel, logPath);
 
-    // Serve the actual grant-owned admin files and proxy /_skrynia/ to kernel.
+    // Only published admin bytes are static; /_skrynia/ is a separate POST proxy.
     const appPort = await freePort();
     const seen = [];
     let holdList;
@@ -212,7 +239,7 @@ async function main() {
         res.writeHead(404); res.end(); return;
       }
       let data;
-      try { data = await readFile(join(store, 'apps/admin', name)); }
+      try { data = await readFile(join(publicRoot, 'apps/admin', name)); }
       catch { res.writeHead(404); res.end(); return; }
       res.writeHead(200, {'Content-Type': MIME[extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-store'});
       res.end(data);
@@ -236,9 +263,17 @@ async function main() {
     for (const source of ASSETS) {
       const name = source === 'grant.html' ? 'index.html' : source;
       assert.deepEqual(await readFile(join(store, adminPrefix + name)), await readFile(join(WEB, source)));
+      assert.deepEqual(await readFile(join(publicRoot, adminPrefix + name)), await readFile(join(WEB, source)));
     }
     assert.deepEqual(JSON.parse(await readFile(join(store, 'apps/admin/active.json'), 'utf8')), {release: adminRelease});
-    assert.match(await readFile(join(store, 'apps/admin/index.html'), 'utf8'), /src="\/bootstrap\.js"/);
+    assert.match(await readFile(join(publicRoot, 'apps/admin/index.html'), 'utf8'), /src="\/bootstrap\.js"/);
+    assert.equal((await fetch(appOrigin + '/releases/' + adminRelease + '/ready.json')).status, 404);
+    const privateKey = 'apps/admin/integration-private.txt';
+    const privateBody = Buffer.from('not a static site asset');
+    await call(appOrigin, programId, {v: 1, op: 'create', key: privateKey, token: rootUser}, privateBody);
+    assert.equal((await fetch(appOrigin + '/integration-private.txt')).status, 404);
+    assert.deepEqual(await readFile(join(store, privateKey)), privateBody);
+    console.log('PASS a raw grant creation is absent from the static URL tree');
     // Real Chromium drives the installed page.
     const cdpPort = await freePort();
     const profile = join(tmp, 'chrome');
@@ -260,7 +295,7 @@ async function main() {
     await set('grant-program', programId.toString('hex'));
     await set('grant-user', rootUser);
     await set('grant-locations', 'apps/demo/*');
-    await set('grant-operations', 'create,modify,delete,list');
+    await set('grant-operations', 'create,modify,delete,list,publish');
     await set('grant-max-bytes', '100000');
     await set('grant-max-objects', '50');
     await set('grant-op', 'delegate');
@@ -296,7 +331,7 @@ async function main() {
     // Directory enumeration completes asynchronously after the CDP command.
     await until(evaluate, "JSON.stringify(Array.from(document.getElementById('install-directory').files, f => f.webkitRelativePath).sort()) === JSON.stringify(['demo/assets/app.js','demo/index.html'])", 'directory enumerated');
     await evaluate("document.getElementById('install-form').requestSubmit(); true");
-    await until(evaluate, "document.getElementById('install-status').textContent.includes('Install complete')", 'install complete', 400);
+    await until(evaluate, "document.getElementById('install-status').textContent.includes('Upload complete')", 'install complete', 400);
     const report = JSON.parse(await evaluate("document.getElementById('install-report').textContent"));
     assert.deepEqual(report.created.sort(), ['apps/demo/releases/1/assets/app.js', 'apps/demo/releases/1/index.html']);
     console.log('PASS Chromium grant admin installs a nested static app directory with the child token');
@@ -304,6 +339,7 @@ async function main() {
     // Verify through ordinary shared guest reads (public get).
     const gotIndex = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/releases/1/index.html'});
     assert.equal(Buffer.from(gotIndex.body).toString('utf8'), '<!doctype html><h1>demo</h1>\n');
+    await assert.rejects(readFile(join(publicRoot, 'apps/demo/releases/1/index.html')), {code: 'ENOENT'});
     const gotJs = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/releases/1/assets/app.js'});
     assert.equal(Buffer.from(gotJs.body).toString('utf8'), 'console.log("demo")\n');
 
@@ -351,6 +387,7 @@ async function main() {
     await activateUiRelease(relA);
     const activeReply = await call(appOrigin, programId, {v: 1, op: 'get', key: 'apps/demo/active.json'});
     assert.deepEqual(JSON.parse(Buffer.from(activeReply.body).toString('utf8')), {release: relA});
+    assert.deepEqual(JSON.parse(await readFile(join(publicRoot, 'apps/demo/active.json'), 'utf8')), {release: relA});
     for (const id of [relA, relB]) {
       const ready = await call(appOrigin, programId, {v: 1, op: 'get', key: `apps/demo/releases/${id}/ready.json`});
       assert.equal(JSON.parse(Buffer.from(ready.body).toString('utf8')).release, id);

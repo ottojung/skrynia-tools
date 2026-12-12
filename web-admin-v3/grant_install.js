@@ -1,6 +1,7 @@
 // Static file installation over ordinary grant operations only.
 // No admin route, no backend: create the key, or compare its public
-// SHA-256 and modify with a byte precondition. Unknown outcomes stop.
+// SHA-256 and modify with a byte precondition. These writes never publish.
+// Unknown outcomes stop.
 import {assertKey, grantHeaders, sha256Hex} from './grant.js';
 
 const HEX64 = /^[0-9a-f]{64}$/;

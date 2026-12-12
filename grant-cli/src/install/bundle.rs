@@ -32,7 +32,7 @@ impl Bundle {
         let manifest = serde_json::to_vec(&rows).map_err(|e| e.to_string())?;
         let release = hex::encode(Sha256::digest(manifest));
         // Same byte encoding and field order as web-admin release.js.
-        let marker = format!(r#"{{"v":1,"schema":"skrynia-static-release-v1","app":"admin","release":"{release}","files":{},"manifest":"{release}"}}"#, assets.len()).into_bytes();
+        let marker = format!(r#"{{"v":1,"schema":"skrynia-static-release-v2","app":"admin","release":"{release}","files":{},"manifest":"{release}"}}"#, assets.len()).into_bytes();
         Ok(Self {
             assets,
             release,

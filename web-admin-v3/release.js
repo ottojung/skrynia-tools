@@ -1,14 +1,13 @@
 // Cooperative immutable release management over ordinary shared grant
-// operations. No special opcode, backend or account model: releases are
-// create-only objects, the ready marker seals one release, and the active
-// pointer is a one-object digest CAS.
+// operations. Release objects are create-only; ready certifies explicit
+// publication, and activation publishes one pointer after a digest CAS.
 import {grantHeaders, sha256Hex} from './grant.js';
 
 export const MANIFEST_FILE = 'manifest.json';
 export const READY_FILE = 'ready.json';
 export const ACTIVE_FILE = 'active.json';
 export const BOOTSTRAP_FILE = 'bootstrap.js';
-export const RELEASE_SCHEMA = 'skrynia-static-release-v1';
+export const RELEASE_SCHEMA = 'skrynia-static-release-v2';
 
 const APP_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const GIT_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -179,7 +178,7 @@ function acknowledged(result, localSha) {
   }
 }
 
-async function headPublic(client, key) {
+async function headObject(client, key) {
   try {
     const {result} = await client.request(...grantHeaders.head(key));
     if (!result || typeof result.sha256 !== 'string' || !Number.isSafeInteger(result.bytes)) {
@@ -192,7 +191,7 @@ async function headPublic(client, key) {
   }
 }
 
-async function getPublic(client, key) {
+async function getObject(client, key) {
   try {
     return await client.request(...grantHeaders.get(key));
   } catch (error) {
@@ -218,7 +217,7 @@ async function writeImmutable(client, token, key, bytes, localSha, onStep) {
     onStep('created', key);
     return 'created';
   }
-  const current = await headPublic(client, key);
+  const current = await headObject(client, key);
   if (!current) throw conflict('Existing object disappeared during release install: ' + key);
   if (current.sha256 !== localSha) {
     throw conflict('Release file already has different bytes: ' + key);
@@ -228,7 +227,7 @@ async function writeImmutable(client, token, key, bytes, localSha, onStep) {
 }
 
 async function writeExactCas(client, token, key, bytes, localSha) {
-  const current = await headPublic(client, key);
+  const current = await headObject(client, key);
   if (!current) {
     try {
       const {result} = await client.request(...grantHeaders.create(token, key, bytes));
@@ -261,10 +260,10 @@ function sameBytes(left, right) {
 }
 
 async function verifySealed(client, app, release, entries) {
-  const claimReply = await getPublic(client, manifestKey(app, release));
+  const claimReply = await getObject(client, manifestKey(app, release));
   if (!claimReply) throw conflict('Sealed release has no manifest claim');
   const claim = parseReadyMarker(claimReply.body, app, release);
-  const markerReply = await getPublic(client, readyKey(app, release));
+  const markerReply = await getObject(client, readyKey(app, release));
   if (!markerReply) throw notReady('Release has no ready marker: ' + release);
   const marker = parseReadyMarker(markerReply.body, app, release);
   if (claim.files !== marker.files || claim.manifest !== marker.manifest) {
@@ -274,7 +273,7 @@ async function verifySealed(client, app, release, entries) {
     throw conflict('Provided files do not match the sealed release manifest');
   }
   for (const entry of entries) {
-    const current = await headPublic(client, releaseKey(app, release, entry.path));
+    const current = await headObject(client, releaseKey(app, release, entry.path));
     if (!current || current.sha256 !== entry.sha256) {
       throw conflict('Sealed release file differs: ' + entry.path);
     }
@@ -289,7 +288,7 @@ export async function installRelease(client, {app, release, token, files, allowS
   const entries = await releaseEntries(files);
   const markerBytes = await readyMarker(app, release, entries);
   const markerSha = await sha256Hex(markerBytes);
-  const existingReady = await headPublic(client, readyKey(app, release));
+  const existingReady = await headObject(client, readyKey(app, release));
   if (existingReady) {
     if (!allowSealedVerify) {
       throw sealed('Release is already sealed; explicit verification is required');
@@ -301,11 +300,11 @@ export async function installRelease(client, {app, release, token, files, allowS
   // installer with different files is refused here, never after partial writes.
   const claim = await createExact(client, token, manifestKey(app, release), markerBytes, markerSha);
   if (claim === 'exists') {
-    const existing = await getPublic(client, manifestKey(app, release));
+    const existing = await getObject(client, manifestKey(app, release));
     if (!existing || !sameBytes(existing.body, markerBytes)) {
       throw conflict('Release manifest claim exists with a different file set');
     }
-    const readyAfterClaim = await headPublic(client, readyKey(app, release));
+    const readyAfterClaim = await headObject(client, readyKey(app, release));
     if (readyAfterClaim) {
       if (!allowSealedVerify) {
         throw sealed('Release was sealed concurrently; explicit verification is required');
@@ -321,9 +320,16 @@ export async function installRelease(client, {app, release, token, files, allowS
     const outcome = await writeImmutable(client, token, key, entry.bytes, entry.sha256, onStep);
     (outcome === 'created' ? created : unchanged).push(entry.path);
   }
+  // Every immutable source is present before any static asset is made public.
+  // Linking to the release is safe only after all publications acknowledge.
+  for (const entry of entries) {
+    const key = releaseKey(app, release, entry.path);
+    await publishExact(client, token, key, entry.sha256);
+    onStep('published', key);
+  }
   const seal = await createExact(client, token, readyKey(app, release), markerBytes, markerSha);
   if (seal === 'exists') {
-    const current = await getPublic(client, readyKey(app, release));
+    const current = await getObject(client, readyKey(app, release));
     if (!current || !sameBytes(current.body, markerBytes)) {
       throw conflict('Release ready marker already exists with different contents');
     }
@@ -333,7 +339,7 @@ export async function installRelease(client, {app, release, token, files, allowS
 }
 
 export async function readActive(client, app) {
-  const reply = await getPublic(client, activeKey(app));
+  const reply = await getObject(client, activeKey(app));
   if (!reply) return null;
   return {release: parseActive(reply.body), body: reply.body,
     sha256: reply.result && reply.result.sha256};
@@ -343,45 +349,54 @@ export async function activateRelease(client, {app, release, token}) {
   assertAppName(app);
   assertReleaseId(release);
   assertToken(token);
-  const ready = await getPublic(client, readyKey(app, release));
+  const ready = await getObject(client, readyKey(app, release));
   if (!ready) throw notReady('Release is not sealed: ' + release);
   const marker = parseReadyMarker(ready.body, app, release);
-  const claimReply = await getPublic(client, manifestKey(app, release));
+  const claimReply = await getObject(client, manifestKey(app, release));
   if (!claimReply) throw conflict('Sealed release has no manifest claim');
   const claim = parseReadyMarker(claimReply.body, app, release);
   if (claim.files !== marker.files || claim.manifest !== marker.manifest) {
     throw conflict('Manifest claim and ready marker disagree');
   }
   const current = await readActive(client, app);
+  const key = activeKey(app);
   const body = activeBody(release);
-  if (current && current.release === release) {
-    return {active: release, previous: current.release, changed: false};
-  }
-  if (!current) {
-    try {
-      const {result} = await client.request(...grantHeaders.create(token, activeKey(app), body));
-      acknowledged(result, await sha256Hex(body));
-      return {active: release, previous: null, changed: true};
-    } catch (error) {
-      if (error.code === 'denied' && error.error === 'object_exists') {
-        throw conflict('Active pointer was created concurrently; reconcile before retrying');
-      }
-      throw error;
-    }
-  }
-  if (typeof current.sha256 !== 'string' || !HEX64.test(current.sha256)) {
+  const digest = await sha256Hex(body);
+  const changed = await writeActive(client, token, key, body, digest, current);
+  // A matching private pointer may come from a prior publication failure.
+  // An explicit activation publishes it, without silently repeating a failed call.
+  await publishExact(client, token, key, digest);
+  return {active: release, previous: current?.release ?? null, changed};
+}
+
+async function writeActive(client, token, key, body, digest, current) {
+  if (current?.sha256 === digest) return false;
+  if (current && (typeof current.sha256 !== 'string' || !HEX64.test(current.sha256))) {
     throw invalidData('Active pointer has no verifiable digest');
   }
+  const request = current ? grantHeaders.modify(token, key, current.sha256, body)
+    : grantHeaders.create(token, key, body);
   try {
-    const {result} = await client.request(...grantHeaders.modify(token, activeKey(app), current.sha256, body));
-    acknowledged(result, await sha256Hex(body));
+    const {result} = await client.request(...request);
+    acknowledged(result, digest);
   } catch (error) {
-    if (error.code === 'denied' && error.error === 'content_mismatch') {
+    if (error.code === 'denied' && ['object_exists', 'content_mismatch'].includes(error.error)) {
       throw conflict('Active pointer changed concurrently; reconcile before retrying');
     }
     throw error;
   }
-  return {active: release, previous: current.release, changed: true};
+  return true;
+}
+
+async function publishExact(client, token, key, digest) {
+  try {
+    await client.request(...grantHeaders.publish(token, key, digest));
+  } catch (error) {
+    if (error.code === 'denied' && error.error === 'content_mismatch') {
+      throw conflict('Publication source changed concurrently; reconcile before retrying: ' + key);
+    }
+    throw error;
+  }
 }
 
 async function listKeys(client, token, locations, limit) {
@@ -426,7 +441,7 @@ export async function listReadyReleases(client, {app = '', token, limit = 1000})
   for (const entry of candidates.sort((a, b) =>
     asciiCompare(a.app, b.app) || asciiCompare(a.release, b.release))) {
     try {
-      const reply = await getPublic(client, entry.key);
+      const reply = await getObject(client, entry.key);
       if (!reply) throw notReady('Ready marker disappeared');
       entries.push({...entry, marker: parseReadyMarker(reply.body, entry.app, entry.release)});
     } catch (error) {
@@ -443,11 +458,15 @@ export async function installBootstrap(client, {app, token, html, script}) {
     throw invalidInput('Bootstrap HTML and script are required');
   }
   const report = {};
-  // Script first: the stable HTML must never reference a missing script.
-  report[BOOTSTRAP_FILE] = await writeExactCas(client, token, bootstrapKey(app),
-    textEncoder.encode(script), await sha256Hex(textEncoder.encode(script)));
-  report['index.html'] = await writeExactCas(client, token, stableIndexKey(app),
-    textEncoder.encode(html), await sha256Hex(textEncoder.encode(html)));
+  // Publish the script before exposing stable HTML that loads it.
+  for (const [name, key, text] of [
+    [BOOTSTRAP_FILE, bootstrapKey(app), script], ['index.html', stableIndexKey(app), html],
+  ]) {
+    const body = textEncoder.encode(text);
+    const digest = await sha256Hex(body);
+    report[name] = await writeExactCas(client, token, key, body, digest);
+    await publishExact(client, token, key, digest);
+  }
   return report;
 }
 

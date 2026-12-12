@@ -18,6 +18,7 @@ pub enum Operation {
     List,
     Delegate,
     Subscribe,
+    Publish,
 }
 
 impl Operation {
@@ -29,6 +30,7 @@ impl Operation {
             Self::List => "list",
             Self::Delegate => "delegate",
             Self::Subscribe => "subscribe",
+            Self::Publish => "publish",
         }
     }
     pub fn parse(text: &str) -> Result<Self, anyhow::Error> {
@@ -39,6 +41,7 @@ impl Operation {
             "list" => Ok(Self::List),
             "delegate" => Ok(Self::Delegate),
             "subscribe" => Ok(Self::Subscribe),
+            "publish" => Ok(Self::Publish),
             _ => Err(anyhow::anyhow!("unknown operation")),
         }
     }

@@ -158,6 +158,9 @@ function frame(header, body = Buffer.alloc(0)) {
 
 const requests = [];
 const adminStore = new Map();
+const staticOutput = new Map();
+let corruptPublicationAck;
+let rejectPublication;
 const bigStore = new Map();
 const liarStore = new Map();
 let corruptAck = false;
@@ -181,6 +184,21 @@ const server = http.createServer((req, res) => {
         const current = adminStore.get(header.key);
         res.end(frame({v: 1, ok: true, result: {bytes: current.length, sha256: await clientSha(current)}}));
       }
+    } else if (admin && header.op === 'publish') {
+      const current = adminStore.get(header.key);
+      assert.equal(body.length, 0);
+      assert.match(header.ifSha256, /^[0-9a-f]{64}$/);
+      if (header.key === rejectPublication) res.end(frame({v: 1, ok: false, error: 'publication_rejected'}));
+      else if (!current || header.ifSha256 !== await clientSha(current)) {
+        res.end(frame({v: 1, ok: false, error: 'content_mismatch'}));
+      } else {
+        staticOutput.set(header.key, current);
+        res.end(frame({v: 1, ok: true, result: header.key === corruptPublicationAck ? {} : null}));
+      }
+    } else if (admin && header.op === 'unpublish') {
+      assert.equal(body.length, 0);
+      staticOutput.delete(header.key);
+      res.end(frame({v: 1, ok: true, result: null}));
     } else if (admin && header.op === 'create') {
       if (adminStore.has(header.key)) res.end(frame({v: 1, ok: false, error: 'object_exists'}));
       else {
@@ -224,6 +242,7 @@ const base = ['--endpoint', endpoint, '--program-id', programId];
 const work = await mkdtemp(join(tmpdir(), 'skrynia-grant-cli-'));
 try {
   const before = requests.length;
+  assert.throws(() => grantHeaders.publish('tok', 'k'), /SHA-256/);
   const init = await run(['init-local', '--dir', work, '--endpoint', endpoint, '--program-id', programId]);
   assert.equal(init.code, 0);
   const config = JSON.parse(await readFile(join(work, 'grant-admin.json'), 'utf8'));
@@ -250,6 +269,33 @@ try {
   const denied = await run(['create', ...base, '--token', 'user-token', '--key', 'k', '--file', outFile]);
   assert.equal(denied.code, 1);
   assert.match(denied.stdout, /denied: grant_quota_exceeded/);
+
+  // Publishing and revoking one exact stored version do not modify the object.
+  const staticKey = 'apps/admin/example.txt';
+  const directBase = [...base, '--token', 'user-token', '--key', staticKey];
+  assert.equal((await run(['create', ...directBase, '--file', outFile])).code, 0);
+  assert.ok(!staticOutput.has(staticKey));
+  const sha = await clientSha(adminStore.get(staticKey));
+  const noDigest = await run(['publish', ...directBase]);
+  assert.equal(noDigest.code, 3);
+  const exposed = await run(['publish', ...directBase, '--expect', sha]);
+  assert.equal(exposed.code, 0, exposed.stdout + exposed.stderr);
+  assert.equal(staticOutput.get(staticKey).toString(), 'hello');
+  const hidden = await run(['unpublish', ...directBase]);
+  assert.equal(hidden.code, 0);
+  assert.ok(!staticOutput.has(staticKey));
+  assert.equal(adminStore.get(staticKey).toString(), 'hello');
+  adminStore.delete(staticKey);
+  const browserClient = createGrantClient({endpoint, programId});
+  adminStore.set(staticKey, Buffer.from('hello'));
+  corruptPublicationAck = staticKey;
+  await assert.rejects(browserClient.request(...grantHeaders.publish('tok', staticKey, sha)),
+    e => e.code === 'transport_unknown');
+  assert.deepEqual(await browserClient.request(...grantHeaders.unpublish('tok', staticKey)), {
+    result: null, body: new Uint8Array(),
+  });
+  corruptPublicationAck = undefined;
+  adminStore.delete(staticKey);
 
   // Subscription operations are the same shared wire, not new operations.
   const frameOp = raw => {
@@ -330,28 +376,52 @@ try {
   assert.equal(firstWrites[0].key, prefixA + 'manifest.json');
   assert.equal(firstWrites.at(-1).key, 'apps/admin/active.json');
   assert.ok(firstWrites.findIndex(h => h.key === prefixA + 'ready.json') > firstWrites.findIndex(h => h.key === prefixA + 'index.html'));
+  const firstOps = requests.slice(markA).map(opOf);
+  const publications = firstOps.filter(h => h.op === 'publish');
+  assert.deepEqual(publications.map(h => h.key), [...shipped.map(n => prefixA + (n === 'grant.html' ? 'index.html' : n)).sort(),
+    'apps/admin/bootstrap.js', 'apps/admin/index.html', 'apps/admin/active.json']);
+  const readyAt = firstOps.findIndex(h => h.op === 'create' && h.key === prefixA + 'ready.json');
+  assert.ok(firstOps.indexOf(publications.at(-4)) < readyAt, 'last release asset publishes before ready');
+  assert.equal(firstOps.at(-1).op, 'publish');
+  assert.deepEqual([...staticOutput.keys()], publications.map(h => h.key));
+  assert.ok(!staticOutput.has(prefixA + 'manifest.json') && !staticOutput.has(prefixA + 'ready.json'));
   assert.deepEqual(adminStore.get('apps/admin/index.html'), await readFile(join(assets, 'app_bootstrap.html')));
   assert.deepEqual(adminStore.get('apps/admin/bootstrap.js'), await readFile(join(assets, 'app_bootstrap.js')));
   assert.ok(!adminStore.has('apps/admin/program_management.html'));
 
   const writes = () => requests.map(opOf).filter(h => ['create','modify','delete'].includes(h.op));
   const beforeRepeat = writes().length;
+  const markRepeat = requests.length;
   const second = await run(['install-web-admin', ...installBase]);
   assert.equal(second.code, 0, second.stdout + second.stderr);
   assert.match(second.stdout, /unchanged apps\/admin\/active\.json/);
   assert.equal(writes().length, beforeRepeat);
+  assert.deepEqual(requests.slice(markRepeat).map(opOf).filter(h => h.op === 'publish').map(h => h.key),
+    ['apps/admin/bootstrap.js', 'apps/admin/index.html', 'apps/admin/active.json']);
 
   const oldActiveSha = await clientSha(adminStore.get('apps/admin/active.json'));
   const oldGrantJs = adminStore.get(prefixA + 'grant.js');
   await writeFile(join(assets, 'grant.js'), Buffer.from('// changed\n'));
   const idB = await manifestDigest(await entries());
   assert.notEqual(idA, idB);
+  const idBReady = 'apps/admin/releases/' + idB + '/ready.json';
+  rejectPublication = 'apps/admin/releases/' + idB + '/grant.js';
+  const beforeFailure = requests.length;
+  const failed = await run(['install-web-admin', ...installBase]);
+  assert.equal(failed.code, 1);
+  assert.match(failed.stdout, /publication_rejected/);
+  assert.equal(requests.slice(beforeFailure).map(opOf)
+    .filter(h => h.op === 'publish' && h.key === rejectPublication).length, 1);
+  assert.ok(!adminStore.has(idBReady));
+  assert.deepEqual(JSON.parse(staticOutput.get('apps/admin/active.json')), {release: idA});
+  rejectPublication = undefined;
   const third = await run(['install-web-admin', ...installBase]);
   assert.equal(third.code, 0, third.stdout + third.stderr);
   assert.match(third.stdout, /updated apps\/admin\/active\.json/);
   assert.equal(adminStore.get('apps/admin/releases/' + idB + '/grant.js').toString(), '// changed\n');
   assert.deepEqual(adminStore.get(prefixA + 'grant.js'), oldGrantJs);
   assert.deepEqual(JSON.parse(adminStore.get('apps/admin/active.json')), {release: idB});
+  assert.deepEqual(JSON.parse(staticOutput.get('apps/admin/active.json')), {release: idB});
   const modifies = requests.map(opOf).filter(h => h.op === 'modify');
   assert.equal(modifies.length, 1);
   assert.equal(modifies[0].key, 'apps/admin/active.json');

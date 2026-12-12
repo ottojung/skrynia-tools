@@ -17,10 +17,12 @@ const token = 'user-token';
 
 function fakeService(initial = {}) {
   const objects = new Map(Object.entries(initial).map(([k, v]) => [k, typeof v === 'string' ? bytes(v) : v.slice()]));
+  const publications = new Map();
   const calls = [];
   const faults = [];
   const service = {
     objects,
+    publications,
     calls,
     denyNext(op, key, error) { faults.push({op, key, error}); },
     unknownNext(op, key) { faults.push({op, key, unknown: true}); },
@@ -54,6 +56,15 @@ function fakeService(initial = {}) {
         }
         objects.set(header.key, body.slice());
         return await ack(body);
+      }
+      if (header.op === 'publish') {
+        assert.equal(body.length, 0);
+        assert.match(header.ifSha256, /^[0-9a-f]{64}$/);
+        if (!current || header.ifSha256 !== await sha256Hex(current)) {
+          throw Object.assign(Error('Denied: content_mismatch'), {code: 'denied', error: 'content_mismatch'});
+        }
+        publications.set(header.key, current.slice());
+        return {result: null, body: new Uint8Array()};
       }
       if (header.op === 'list') {
         const scope = header.locations;
@@ -100,6 +111,11 @@ assert.throws(() => assertReleaseId('ready.json'), /Release identifier/);
   assert.equal(creates[0], manifestKey(app, relA), 'manifest claim is first');
   assert.equal(creates.at(-1), readyKey(app, relA), 'ready marker is last');
   assert.equal(creates.filter(k => k.endsWith('/ready.json')).length, 1);
+  const publishes = service.calls.filter(c => c.op === 'publish');
+  assert.deepEqual(publishes.map(c => c.key), fileA.map(f => releaseKey(app, relA, f.rel)).sort());
+  assert.ok(service.calls.indexOf(publishes.at(-1)) < service.calls.findIndex(c => c.key === readyKey(app, relA) && c.op === 'create'));
+  assert.equal(service.publications.has(readyKey(app, relA)), false);
+  assert.equal(service.publications.has(manifestKey(app, relA)), false);
   assert.deepEqual(service.objects.get(manifestKey(app, relA)), service.objects.get(readyKey(app, relA)));
   const marker = parseReadyMarker(service.objects.get(readyKey(app, relA)), app, relA);
   assert.equal(marker.files, 2);
@@ -177,7 +193,7 @@ await assert.rejects(install(fakeService(), relA,
     error => error.code === 'conflict');
 }
 
-// Activation refuses an unsealed release and performs a fixed four requests.
+// Activation refuses an unsealed release and otherwise touches only the pointer and markers.
 {
   const service = fakeService();
   await assert.rejects(activateRelease(service, {app, release: relA, token}),
@@ -191,19 +207,47 @@ await assert.rejects(install(fakeService(), relA,
   let before = service.calls.length;
   assert.equal((await activateRelease(service, {app, release: relA, token})).changed, true);
   assert.deepEqual(service.calls.slice(before).map(c => c.op + ':' + c.key),
-    ['get:' + readyKey(app, relA), 'get:' + manifestKey(app, relA), 'get:' + activeKey(app), 'create:' + activeKey(app)]);
+    ['get:' + readyKey(app, relA), 'get:' + manifestKey(app, relA), 'get:' + activeKey(app),
+      'create:' + activeKey(app), 'publish:' + activeKey(app)]);
   before = service.calls.length;
   assert.equal((await activateRelease(service, {app, release: relB, token})).changed, true);
   assert.deepEqual(service.calls.slice(before).map(c => c.op + ':' + c.key),
-    ['get:' + readyKey(app, relB), 'get:' + manifestKey(app, relB), 'get:' + activeKey(app), 'modify:' + activeKey(app)]);
+    ['get:' + readyKey(app, relB), 'get:' + manifestKey(app, relB), 'get:' + activeKey(app),
+      'modify:' + activeKey(app), 'publish:' + activeKey(app)]);
   before = service.calls.length;
   assert.equal((await activateRelease(service, {app, release: relA, token})).changed, true);
-  assert.equal(service.calls.length - before, 4, 'A-B-A stays constant work');
+  assert.equal(service.calls.length - before, 5, 'A-B-A stays constant work');
+  assert.equal(parseActive(service.publications.get(activeKey(app))), relA);
   assert.equal(parseActive(service.objects.get(activeKey(app))), relA);
   const modifies = service.calls.filter(c => c.op === 'modify');
   assert.equal(modifies.length, 2);
   assert.equal(modifies[0].ifSha256, await sha256Hex(activeBody(relA)));
   assert.equal(modifies[1].ifSha256, await sha256Hex(activeBody(relB)));
+}
+
+// Publication must be acknowledged before ready. A dropped reply is not replayed.
+{
+  const service = fakeService();
+  const asset = releaseKey(app, relA, 'index.html');
+  service.unknownNext('publish', asset);
+  await assert.rejects(install(service, relA, fileA), error => error.code === 'transport_unknown');
+  assert.equal(service.calls.filter(c => c.op === 'publish' && c.key === asset).length, 1);
+  assert.ok(service.objects.has(asset));
+  assert.ok(!service.objects.has(readyKey(app, relA)));
+  await assert.rejects(activateRelease(service, {app, release: relA, token}),
+    error => error.code === 'release_not_ready');
+}
+
+// A v1 marker says only that private data was written, not that it was published.
+{
+  const service = fakeService();
+  await install(service, relA, fileA);
+  const marker = decoder.decode(service.objects.get(readyKey(app, relA)));
+  service.objects.set(readyKey(app, relA), bytes(marker.replace('release-v2', 'release-v1')));
+  const before = service.calls.length;
+  await assert.rejects(activateRelease(service, {app, release: relA, token}),
+    error => error.code === 'invalid_data');
+  assert.ok(service.calls.slice(before).every(c => c.op === 'get'));
 }
 
 // Activation validates the actual ready marker body, not mere existence.
@@ -260,6 +304,40 @@ await assert.rejects(install(fakeService(), relA,
   assert.ok(!service.objects.has(activeKey(app)));
 }
 
+// Losing the publish reply does not re-run it or erase the previous public pointer.
+// An explicit, fresh activation can recover even when the private pointer is unchanged.
+{
+  const service = fakeService();
+  await install(service, relA, fileA);
+  await install(service, relB, fileB);
+  await activateRelease(service, {app, release: relA, token});
+  const key = activeKey(app);
+  const before = service.calls.length;
+  service.unknownNext('publish', key);
+  await assert.rejects(activateRelease(service, {app, release: relB, token}),
+    error => error.code === 'transport_unknown');
+  assert.equal(service.calls.slice(before).filter(c => c.op === 'publish').length, 1);
+  assert.equal(parseActive(service.objects.get(key)), relB);
+  assert.equal(parseActive(service.publications.get(key)), relA);
+  assert.equal((await activateRelease(service, {app, release: relB, token})).changed, false);
+  assert.equal(parseActive(service.publications.get(key)), relB);
+}
+
+// The final publish carries the digest of the exact pointer selected.
+{
+  const service = fakeService();
+  await install(service, relA, fileA);
+  const call = service.request.bind(service);
+  const key = activeKey(app);
+  service.request = async (header, body) => {
+    if (header.op === 'publish' && header.key === key) service.objects.set(key, activeBody(relB));
+    return await call(header, body);
+  };
+  await assert.rejects(activateRelease(service, {app, release: relA, token}),
+    error => error.code === 'conflict');
+  assert.equal(service.publications.has(key), false);
+}
+
 // Retained versions paginate through ordinary list and ignore non-ready keys.
 {
   const service = fakeService();
@@ -299,6 +377,7 @@ await assert.rejects(install(fakeService(), relA,
   const script = 'location.replace("/x")';
   const first = await installBootstrap(service, {app, token, html, script});
   assert.deepEqual(first, {'index.html': 'created', 'bootstrap.js': 'created'});
+  assert.deepEqual([...service.publications.keys()], [bootstrapKey(app), stableIndexKey(app)]);
   assert.equal(decoder.decode(service.objects.get(stableIndexKey(app))), html);
   assert.equal(decoder.decode(service.objects.get(bootstrapKey(app))), script);
   const creates = service.calls.filter(c => c.op === 'create').map(c => c.key);

@@ -58,7 +58,7 @@ $('release-install-form').addEventListener('submit', async event => {
       files: await selectedFiles(),
       onStep: (step, key) => status('release-status', step + ' ' + key),
     });
-    status('release-status', result.verified ? 'Sealed release verified.' : 'Release sealed.');
+    status('release-status', result.verified ? 'Sealed release verified.' : 'Release sealed and assets published.');
     report('release-report', result);
   } catch (error) {
     status('release-status', failure(error));
@@ -81,7 +81,7 @@ async function activate(id, bound, targetApp) {
     if (bound) assertReleaseSelection(bound, current);
     // No list traversal here: activation stays a constant number of requests.
     const result = await activateRelease(client(current), {app: targetApp ?? app(), release: id, token: token()});
-    status('release-active-status', result.changed ? 'Active release changed.' : 'Release already active.');
+    status('release-active-status', result.changed ? 'Active release changed.' : 'Active publication confirmed.');
     report('release-active-report', result);
   } catch (error) {
     status('release-active-status', failure(error));

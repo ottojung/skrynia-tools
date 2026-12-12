@@ -39,5 +39,5 @@ fn token_check_is_shape_validated() {
     assert_eq!(auth::require(&mut fake, 99).unwrap(), token);
     let mut wrong = super::with_verifier(&token);
     wrong.input = [vec![1u8], vec![9u8; 32]].concat();
-    assert_eq!(auth::require(&mut wrong, 99), Err(-4));
+    assert_eq!(auth::require(&mut wrong, 99), Err(bridge::INVALID));
 }

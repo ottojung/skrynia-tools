@@ -1,17 +1,17 @@
 # Publication root program
 
-A dedicated, generic root WASM for the operator-defined `publish` and
-`unpublish` functions. Configure the provider URL only on this private kernel
-instance, independently of the public Program 0 dispatcher. The publication
-instance has its own operator root, private credential and user-root mailbox.
-The provider reads the mailbox and a separate source artifact root, and
-writes only to the distinct nginx publication root.
+A standalone root WASM for the operator-defined `publish` and `unpublish`
+functions. To use **this root**, configure a separate private kernel instance
+with its own operator root, publication credential and private mailbox. The
+provider accepts explicit tickets and creates hard links in a distinct static
+tree. nginx mounts that public subtree only.
 
-The public dispatcher does not import these functions and is not configured
-with this provider. The kernel exposes configured functions to both the
-root and any evaluated programs; it does not make publication imports
-root-only. Keep the publication instance private and don't run unrelated
-programs there. Publication is synchronous, not queued.
+This root is not necessary for the shared grant service. A kernel hosting the
+grants program may configure the privately bound provider, and grant callers
+request scoped publication through that program. Program 0 still has no
+publication policy. The kernel resolves configured imports for both root and
+evaluated programs, so install only code trusted for the exposed capabilities.
+Neither deployment exposes the provider itself to public HTTP clients.
 
 Provision the binary SHA-256 digest of a fresh 32-byte **publication**
 credential at `security/publication-root.sha256` inside the publication
@@ -67,12 +67,17 @@ names (`security`, `programs`, `p0-programs`, `publication-requests`, `operator`
 invoked. App names, release identity, manifest hashes and activation policy
 remain application/deployment concerns; this program never encodes them.
 
-Directory outcomes are precise: a missing source directory is an invalid source
-(provider code 3), an existing non-symlink destination node is a conflict
-(code 4) and is never replaced, and unpublish of an absent path is idempotent
-(code 0). The mailbox directory uses create-if-absent `mkdir`, so it works
-whether the directory was missing or already present, and fails closed with a
-mailbox error when a non-directory obstructs that path.
+A missing source or ancestor yields provider code 3. A symlink, directory
+or special file obstructing the public key yields code 4, not a replacement.
+An existing published regular-file link can be replaced explicitly; the
+provider stages a hard link to the current source inode and swaps the public
+name atomically. Unpublish of an absent public key succeeds without looking
+up the source. For deployment, including `PATH_TO_PUBLICATION_STAGE` and
+the single provider-visible mount, see the
+[provider layout](../publish-provider/README.md#operator-layout).
+
+The mailbox directory uses create-if-absent `mkdir`: a non-directory
+obstruction fails the call before the import.
 
 ## Target ABI 3.2 port
 
@@ -89,21 +94,12 @@ semantics. The root exports `skrynia_main(i32,i32)->i32` plus `memory`;
 ordinary `syscall` namespace. The configured provider receives the i32 ticket
 in a typed frame; it cannot see the program's memory or descriptors.
 
-The old 256-slot CAS staging arena is gone. There is no shared-RAM occupancy
-byte, no cross-request fixed offset and no request-dependent resize, so
-concurrent roots cannot overwrite each other's staged bytes. The only
-application-level shared RAM protocol in this repository remains Program 0's
-16 one-byte owner tags and its resource lease; this root does not use it.
-
-`tests/check_target_abi.py` parses the compiled WASM and asserts the exact 3.2
-signatures, the `skrynia_v3_2` namespace and the preserved provider signature.
-The disposable `tests/real_wasm_chain.py` boots the real kernel and real
-provider, drives the compiled root and checks root-token, path/security,
-provider-failure and concurrent publication behaviour. The provider HTTP codec
-is owned and built by the coordinator; this crate never edits it. Its legacy
-`--overlap-total` threshold and `tests/slot_occupancy_model.py` described the
-retired CAS arena; they are kept only as historical evidence, not as ABI 3.2
-acceptance gates.
+Each request uses a unique live mailbox file. This root does not coordinate
+through shared RAM. `tests/check_target_abi.py` verifies the compiled typed
+imports and `tests/real_wasm_chain.py` exercises the real kernel, root WASM,
+provider and nginx. It checks authentication, path validation, concurrent
+tickets, inode identity and explicit pointer republish. The optional overlap
+run holds one ticket at the provider while its peers complete.
 
 ## Release deployment gate
 
@@ -112,25 +108,16 @@ deployment helper that POSTs directly to the HTTP provider is a diagnostic
 convenience path only; it does not satisfy the WASM publication lifecycle gate
 and must not be recorded as its substitute.
 
-The downstream WASM-root gate is now qualified in disposable CI, not "NOT RUN":
-
-- Apps PR #342 merged as `9e1781ec85e8ed4f15ad2b5b30f9a433a475b81e`,
-  integrating the real WASM-root publication lifecycle and bounded activation
-  (39/39 local lifecycle checks, 31/31 unit checks, exact-head CI green).
-- Apps PR #350 head `d6fd2d50038f89f81a96eae07d33cdd307256943` merged as
-  `735d186bd3b2ae8abe057f7b9677a8182a82d263` with 5/5 exact-head check-runs,
-  including the `static-publication` workflow: 31/31 unit checks and a real
-  lifecycle `ALL_OK`, with pinned source identities and the served publication
-  contract recorded.
-
-That evidence is historical and does not qualify changed artifacts or authorize
-production deployment. The current shared-grant app release does not require
-this standalone provider; see the [app release plan](https://github.com/ottojung/skrynia-apps/blob/main/docs/grant-release-plan.md).
+Use exact built artifacts for each qualification. Historical lifecycle
+evidence does not qualify a changed provider or authorize production
+deployment. The shared grant program calls the same provider directly
+through its scoped operations; it does not need this separate root.
 
 ## Build and verify
 
 ```sh
-cargo build --locked --release --target wasm32-unknown-unknown -p skrynia-publication-root
+cargo build --locked --release --target wasm32-unknown-unknown \
+  -p skrynia-publication-root -p skrynia-program0
 python3 publication-root/tests/check_wasm_abi.py \
   --root target/wasm32-unknown-unknown/release/skrynia_publication_root.wasm \
   --generic-p0 target/wasm32-unknown-unknown/release/skrynia_program0.wasm
@@ -146,11 +133,9 @@ provider and real nginx:
 ```sh
 python3 publication-root/tests/real_wasm_chain.py \
   --kernel KERNEL --provider PROVIDER --root ROOT_WASM \
-  --results /tmp/opencode/wasm-publication-results.json
-
-python3 publication-root/tests/slot_occupancy_model.py
+  --results /tmp/wasm-publication-results.json
 
 python3 publication-root/tests/real_wasm_chain.py \
   --kernel KERNEL --provider PROVIDER --root ROOT_WASM \
-  --overlap-total 300 --results /tmp/opencode/wasm-publication-overlap-results.json
+  --overlap-total 300 --results /tmp/wasm-publication-overlap-results.json
 ```

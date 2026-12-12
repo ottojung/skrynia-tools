@@ -1,4 +1,4 @@
-use super::{Fake, auth, path};
+use super::{Fake, auth, bridge, path};
 
 fn credential(token: &[u8; 32]) -> Fake {
     let mut fake = super::with_verifier(token);
@@ -11,13 +11,13 @@ fn root_token_rejects_bad_version_short_header_and_long_verifier() {
     let token = [3u8; 32];
     let mut bad_version = credential(&token);
     bad_version.input[0] = 2;
-    assert_eq!(auth::require(&mut bad_version, 1), Err(-4));
+    assert_eq!(auth::require(&mut bad_version, 1), Err(bridge::INVALID));
     let mut short = credential(&token);
     short.input.truncate(10);
-    assert_eq!(auth::require(&mut short, 1), Err(-4));
+    assert_eq!(auth::require(&mut short, 1), Err(bridge::INVALID));
     let mut long_verifier = credential(&token);
     long_verifier.verifier_extra.push(0);
-    assert_eq!(auth::require(&mut long_verifier, 1), Err(-4));
+    assert_eq!(auth::require(&mut long_verifier, 1), Err(bridge::INVALID));
     assert_eq!(auth::require(&mut credential(&token), 1).unwrap(), token);
 }
 

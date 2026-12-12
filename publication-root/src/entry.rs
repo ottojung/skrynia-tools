@@ -34,7 +34,7 @@ fn process<H: Host>(host: &mut H, input_fd: i32) -> i32 {
             Ok(0) => break,
             Ok(n) if rest.len() + n <= MAX_BODY => rest.extend_from_slice(&chunk[..n]),
             Ok(_) => return bridge::INVALID,
-            Err(e) => return e,
+            Err(_) => return bridge::INVALID,
         }
     }
     let mut raw = Vec::with_capacity(33 + rest.len());

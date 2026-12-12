@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  SKRYNIA_KERNEL_HEAD: 094fe5ca50a38156aa9450d7d3027ca34f45b171
+  SKRYNIA_KERNEL_HEAD: adcfa524febd5feda365ce6f3d1c3ac7d709cf51
 jobs:
   host:
     runs-on: ubuntu-latest
@@ -21,7 +21,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo test --locked --workspace --all-targets
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - name: ABI 3.1 publication fixture self-tests
+      - name: ABI 3.2 publication fixture self-tests
         run: python3 publication-root/tests/test_abi_fixtures.py
       - name: Guest import-surface verifier regression
         run: python3 native-service/integration/test_verify_target_wasm.py
@@ -50,45 +50,43 @@ jobs:
       - name: Build generic kernel
         working-directory: upstream-skrynia
         run: cargo build --locked --release -p libskrynia --bin skrynia-server
-      - name: Verify ABI 3.1 identity in the pinned kernel
+      - name: Verify ABI 3.2 identity in the pinned kernel
         run: python3 tests/v3_proxy/check_kernel_abi.py --kernel-source upstream-skrynia --kernel-bin "$PWD/upstream-skrynia/target/release/skrynia-server"
-      - name: Kernel generic eval and callback regressions
+      - name: Kernel generic eval regressions
         working-directory: upstream-skrynia
         run: |
           set -eu
           cargo test --locked -p libskrynia --test vm eval:: -- --list > "$RUNNER_TEMP/eval-tests.txt"
           grep -q '^eval::.*: test$' "$RUNNER_TEMP/eval-tests.txt"
           cargo test --locked -p libskrynia --test vm eval::
-      - name: Check ordinary callback SDK on wasm32
-        run: cargo +1.93.0 check --locked --target wasm32-unknown-unknown -p skrynia-native-service --features cb-io
       - name: Build generic dispatcher and management programs
-        env:
-          RUSTFLAGS: "-C link-arg=--export-table -C opt-level=z -C strip=symbols"
-        run: cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-program0 -p skrynia-program-management
+        run: |
+          cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-program-management-worker
+          SKRYNIA_MGMT_WORKER_WASM="$PWD/target/wasm32-unknown-unknown/release/skrynia_program_management_worker.wasm" cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-program0 -p skrynia-program-management
       - name: Real Program0 exact staging boundary and overflow recovery
         run: |
           python3 program0/integration/staging_boundary.py \
             --kernel "$PWD/upstream-skrynia/target/release/skrynia-server" \
             --p0 "$PWD/target/wasm32-unknown-unknown/release/skrynia_program0.wasm"
-      - name: Compiled Program0 operator-root isolation
+      - name: Compiled direct-ABI operator and user access
         run: |
           rustc +1.93.0 --edition=2024 --target wasm32-unknown-unknown \
             --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols \
-            tests/v3_proxy/callback/probe.rs -o "$RUNNER_TEMP/scope-probe.wasm"
-          python3 tests/v3_proxy/callback/real_scope.py \
+            tests/v3_proxy/direct/probe/main.rs -o "$RUNNER_TEMP/scope-probe.wasm"
+          python3 tests/v3_proxy/direct/real_scope.py \
             --kernel "$PWD/upstream-skrynia/target/release/skrynia-server" \
             --p0 "$PWD/target/wasm32-unknown-unknown/release/skrynia_program0.wasm" \
             --guest "$RUNNER_TEMP/scope-probe.wasm"
-      - name: Compiled Program0 descriptor access-mode validation
+      - name: Compiled direct-ABI descriptor access-mode validation
         run: |
           rustc +1.93.0 --edition=2024 --target wasm32-unknown-unknown \
             --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols \
-            tests/v3_proxy/callback/descriptor_modes.rs -o "$RUNNER_TEMP/descriptor-modes.wasm"
+            tests/v3_proxy/direct/modes/main.rs -o "$RUNNER_TEMP/descriptor-modes.wasm"
           python3 program0/integration/target_p0_ops.py \
             --kernel "$PWD/upstream-skrynia/target/release/skrynia-server" \
             --p0 "$PWD/target/wasm32-unknown-unknown/release/skrynia_program0.wasm" \
             --guest "$RUNNER_TEMP/descriptor-modes.wasm" --want MODES_OK --label MODES
-      - name: Real descriptor, random-byte and shared-lease regressions
+      - name: Real direct descriptor, random-byte and shared-lease regressions
         run: |
           set -eu
           KERNEL="$PWD/upstream-skrynia/target/release/skrynia-server"

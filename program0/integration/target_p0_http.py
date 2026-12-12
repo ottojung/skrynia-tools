@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Real public-ID dispatcher: echo, trap recovery and concurrent requests."""
+"""Real public-ID dispatcher: echo, trap recovery and concurrent requests via
+the direct child ABI."""
 from __future__ import annotations
 import argparse
 import concurrent.futures

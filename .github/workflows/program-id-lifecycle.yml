@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: ottojung/Skrynia
-          ref: 094fe5ca50a38156aa9450d7d3027ca34f45b171
+          ref: adcfa524febd5feda365ce6f3d1c3ac7d709cf51
           path: upstream-skrynia
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.93.0
@@ -29,7 +29,8 @@ jobs:
         run: cargo build --locked --release -p libskrynia --bin skrynia-server
       - name: Build ordinary guests
         run: |
-          cargo build --locked --release --target wasm32-unknown-unknown -p skrynia-program0 -p skrynia-program-management
+          cargo build --locked --release --target wasm32-unknown-unknown -p skrynia-program-management-worker
+          SKRYNIA_MGMT_WORKER_WASM="$PWD/target/wasm32-unknown-unknown/release/skrynia_program_management_worker.wasm" cargo build --locked --release --target wasm32-unknown-unknown -p skrynia-program0 -p skrynia-program-management
           for fixture in echo_guest marker_guest t10_lock_guest trap_guest; do
             rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols "program0/integration/guests/${fixture}.rs" -o "$RUNNER_TEMP/${fixture}.wasm"
           done

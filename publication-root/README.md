@@ -1,16 +1,17 @@
 # Publication root program
 
 A dedicated, generic root WASM for the operator-defined `publish` and
-`unpublish` syscalls. Only the operator-supplied root imports `syscall.*`.
-This publication instance is independent of the public program-ID dispatcher.
-It has its own operator disk, private publication credential and separate user
-mailbox; the source artifact disk and nginx publication root are disjoint.
-It never exposes ordinary application invocation or management operations.
+`unpublish` functions. Configure the provider URL only on this private kernel
+instance, independently of the public Program 0 dispatcher. The publication
+instance has its own operator root, private credential and user-root mailbox.
+The provider reads the mailbox and a separate source artifact root, and
+writes only to the distinct nginx publication root.
 
-The dispatcher imports no publication syscalls. Evaluated children cannot
-import these root-only syscalls. Keep the publication endpoint private and
-bind it independently of the public native endpoint. Publication is
-synchronous: no queue, late effect or fake result.
+The public dispatcher does not import these functions and is not configured
+with this provider. The kernel exposes configured functions to both the
+root and any evaluated programs; it does not make publication imports
+root-only. Keep the publication instance private and don't run unrelated
+programs there. Publication is synchronous, not queued.
 
 Provision the binary SHA-256 digest of a fresh 32-byte **publication**
 credential at `security/publication-root.sha256` inside the publication
@@ -28,7 +29,8 @@ Request body to `POST /`:
 [version=0x01][32-byte publication credential][op: 1 publish | 2 unpublish][u32 LE path length][exact UTF-8 path bytes]
 ```
 
-Response body is one little-endian i32:
+The response to this root's caller is one little-endian i32. This is separate
+from the [typed provider request and response](../publish-provider/README.md#syscall-abi):
 
 | Code | Meaning |
 |---|---|
@@ -37,7 +39,7 @@ Response body is one little-endian i32:
 | -1 | invalid/missing authentication, frame or path |
 | -2 | mailbox allocation/write failure; no import was invoked |
 | -3 | unknown outcome; the import may have taken effect |
-| -4 | confirmed result but request-file cleanup failed |
+| -4 | provider succeeded but request-file cleanup failed |
 
 A trapping syscall produces no response at all; the caller must treat that as
 unknown, never as success. Tickets are fresh random u32 values created with
@@ -83,8 +85,9 @@ count is progress, a negative count is an error before progress); the helpers
 in `host/transfer.rs` repeat partial transfers and fail closed on zero
 progress. `read1`/`write1`, `seek` and `cas1` keep their unchanged scalar
 semantics. The root exports `skrynia_main(i32,i32)->i32` plus `memory`;
-`publish`/`unpublish` keep the typed `(i32)->i32` provider signature in the
-root-only `syscall` namespace.
+`publish` and `unpublish` import the typed `(i32)->i32` signature from the
+ordinary `syscall` namespace. The configured provider receives the i32 ticket
+in a typed frame; it cannot see the program's memory or descriptors.
 
 The old 256-slot CAS staging arena is gone. There is no shared-RAM occupancy
 byte, no cross-request fixed offset and no request-dependent resize, so
@@ -104,7 +107,7 @@ acceptance gates.
 
 ## Release deployment gate
 
-Release deployment must boot this generated root WASM through the kernel. A
+To qualify this standalone publication stack, boot this root WASM through the kernel. A
 deployment helper that POSTs directly to the HTTP provider is a diagnostic
 convenience path only; it does not satisfy the WASM publication lifecycle gate
 and must not be recorded as its substitute.
@@ -120,11 +123,9 @@ The downstream WASM-root gate is now qualified in disposable CI, not "NOT RUN":
   lifecycle `ALL_OK`, with pinned source identities and the served publication
   contract recorded.
 
-That downstream evidence means the real lifecycle has been exercised; it is not
-production authorization. Production DNS/TLS, credentials, application data
-migration and cutover remain separate operator gates, documented downstream in
-`docs/static-host-v3-deployment.md` and
-`qualification/publication-isolation/README.md` in `skrynia-apps`.
+That evidence is historical and does not qualify changed artifacts or authorize
+production deployment. The current shared-grant app release does not require
+this standalone provider; see the [app release plan](https://github.com/ottojung/skrynia-apps/blob/main/docs/grant-release-plan.md).
 
 ## Build and verify
 

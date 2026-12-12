@@ -9,10 +9,12 @@ pub mod abi;
 mod disk;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fake;
+mod input;
 mod io;
 mod lock;
 mod random;
 pub use disk::{Disk, Reader, Staged, publish_staged};
+pub use input::InputReader;
 pub use io::{read_all, write_all};
 pub use lock::Lock;
 pub use random::{Random, fill};
@@ -35,7 +37,7 @@ fn count(raw: i64) -> Result<usize, i32> {
     if raw < 0 {
         Err(i32::try_from(raw).unwrap_or(EIO))
     } else {
-        Ok(raw as usize)
+        usize::try_from(raw).map_err(|_| EIO)
     }
 }
 

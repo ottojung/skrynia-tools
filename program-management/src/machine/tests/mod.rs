@@ -2,7 +2,6 @@ mod cap;
 mod failure;
 mod lifecycle;
 use super::Machine;
-use skrynia_native_service::direct::fake;
 
 const ID: [u8; 32] = [0x29; 32];
 const SECRET: [u8; 32] = [0x49; 32];
@@ -27,8 +26,4 @@ fn verifier() -> (String, Vec<u8>) {
 
 fn program_path(id: &[u8; 32]) -> String {
     String::from_utf8_lossy(&skrynia_program_repository::path(id)).into_owned()
-}
-
-fn log() -> Vec<String> {
-    fake::S.with(|s| s.borrow().log.clone())
 }

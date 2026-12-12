@@ -1,4 +1,4 @@
-use super::{alloc, entry, fake, repository, support};
+use super::{alloc, entry, fake, support};
 
 #[test]
 fn unknown_ids_release_slots_without_resetting_machine() {
@@ -23,16 +23,18 @@ fn contended_reader_never_refills_cache() {
         let mut s = s.borrow_mut();
         s.ram[alloc::LOCK_AT as usize] = 16;
         s.ram[alloc::META_AT as usize + 15] = 1;
-        s.ram[repository::STATE_AT as usize] = 0;
         s.files[0].1 = b"two".to_vec();
     });
     let (i, o) = fake::request(id.to_vec());
     assert_eq!(entry::skrynia_main(i, o), 0);
     fake::inspect(|s| {
         assert_eq!(s.eval_code, b"two");
-        assert_eq!(s.ram[repository::STATE_AT as usize], 0);
         assert_eq!(s.ram[alloc::LOCK_AT as usize], 16);
     });
+    fake::S.with(|s| s.borrow_mut().ram[alloc::LOCK_AT as usize] = 0);
+    let (i, o) = fake::request(id.to_vec());
+    assert_eq!(entry::skrynia_main(i, o), 0);
+    fake::inspect(|s| assert_eq!(s.eval_code, b"one"));
 }
 
 #[test]

@@ -43,3 +43,15 @@ Program 0 is a proxy, not an application service. Do not change the generic
 kernel ABI to implement this design. Downstream designs belong here, not in
 the kernel repository. The fixed-guest dispatch, global operator-token
 authentication and specialized authentication gateway are withdrawn.
+
+$id-1783907431270646
+title: Keep program executables resident in shared RAM
+date: 2026/12/12
+source: @ottojung (voice)
+kind: requirement
+
+Skrynia Tools assumes that shared RAM is large enough to cache all program
+executables together. Loading one program must not evict another, causing
+repeated disk reads when callers alternate between programs. Disk remains the
+durable source of truth; a RAM cache cannot change the meaning of replacing
+or removing a program.

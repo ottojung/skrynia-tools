@@ -14,7 +14,7 @@ pub use io::*;
 pub use mem::*;
 pub use mv::*;
 pub use read::*;
-pub use seed::seed;
+pub use seed::{secure_random_bits, seed};
 pub use seek::*;
 pub use state::{Fd, S, State};
 pub use write::*;

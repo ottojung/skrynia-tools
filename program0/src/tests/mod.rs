@@ -1,6 +1,7 @@
 //! Host-side deterministic tests for target-ABI P0 (fake capabilities only).
 mod arena;
 mod regressions;
+mod resident;
 mod support;
 use super::{abi, alloc, code, entry, fake, repository};
 use support::seed;
@@ -14,13 +15,9 @@ fn loads_by_id_then_invokes_guest_exactly_once() {
         assert_eq!(b.eval_calls, 1);
         assert_eq!((b.eval_input, b.eval_output), (i, o));
         assert_eq!(b.eval_code, b"guest-bytes");
-        assert_eq!(b.ram.len(), repository::CACHE_END as usize);
+        assert!(b.ram.len() > repository::INITIAL_END as usize);
         let meta = &b.ram[alloc::META_AT as usize..alloc::META_END as usize];
         assert!(meta.iter().all(|&byte| byte == alloc::FREE as u8));
-        assert_eq!(
-            b.ram[repository::STATE_AT as usize],
-            repository::VALID as u8
-        );
     });
 }
 

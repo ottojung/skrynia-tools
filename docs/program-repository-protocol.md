@@ -49,11 +49,16 @@ Absolute byte offsets in the kernel-provided shared RAM object:
 | 1..64 | 63 | reserved |
 | 64..80 | 16 | per-request owner tags (existing) |
 | 80 | 1 | global shared CAS lease byte (existing) |
-| 81..113 | 32 | cached program ID |
-| 113..117 | 4 | cached code length, little-endian u32 |
-| 117 | 1 | cache state: `0` invalid, `1` valid |
-| 118..128 | 10 | reserved, zero |
-| 128..2_096_128 | 2_096_000 | cached code bytes (bounded) |
+| 81..88 | 7 | reserved |
+| 88..105 | 17 | next arena allocation offset |
+| 105..128 | 23 | reserved |
+| 128..4_480 | 4_352 | 256 bucket heads; first byte of program ID selects the bucket |
+| 4_480 and above | dynamic | cache entry headers and code allocations |
+
+Program 0 and the management supervisor/worker must use the same layout.
+When replacing these artifacts, stop the instance and install matching
+builds together. Shared RAM then starts empty; executable files and
+public program IDs do not need migration.
 
 The lease byte keeps its existing semantics: `0` free, `1..=16` owner tag.
 Management holds the same byte with writer tag `17` (`MGMT_TAG`), which
@@ -72,34 +77,45 @@ worker's result. A direct CAS lock held across fallible logic can otherwise
 remain held after a trap; the supervisor converts traps into return values
 so recovery never depends on Program 0 cleanup. Do not reuse the registry
 lease byte at 80 or the cache slots for application locking.
-The cache is one bounded entry. Programs beyond the current executable size
-limit are rejected. Program 0 ensures a region of at least 2_096_128 bytes
-with `truncate(ram_fd, 2_096_128, -1)`. The kernel compares and grows shared
-RAM in one operation, so two requests starting from an empty object do not
-need a warmup request or a startup gate, and a smaller minimum cannot shrink
-a larger object. A cooperating program must still preserve the reserved
-prefix and must not set a maximum that shrinks through it; the kernel does
-not enforce that layout.
+Program 0 ensures the fixed 4,480-byte prefix with
+`truncate(ram_fd, 4_480, -1)`. It grows the arena using the same minimum-only
+operation when inserting an entry. The prefix starts zeroed. There is no
+startup scan, warmup request, or startup gate. A cooperating program must
+preserve the prefix and arena and must not truncate shared RAM through them;
+the kernel does not enforce this userland layout.
+
+Each 17-byte address has one active-bank byte (0 or 1), followed by two
+little-endian u64 offsets. Zero means an empty bucket or not-yet-used arena.
+Write the alternate bank completely before switching the active byte. Each
+bucket is a chain of entries, with older offsets below newer ones. Each entry
+has a 56-byte header: validity byte at +0 (0 empty, 1 valid), next offset
+at +8 (u64), allocation capacity at +16 (u32), code length at +20 (u32),
+ID at +24 (32 bytes), with code starting at +56. The node's link and capacity
+stay fixed throughout reuse. The maximum executable size is unchanged.
 
 ## Cache protocol (Program 0, reader)
 
-1. Try CAS byte 80 from `0` to the request's owner tag.
-2. If the lease is not acquired, skip the cache entirely and read disk.
-3. Under the lease: if state is valid, ID matches, and length is in
-   `1..=MAX_CODE`, copy the code to private memory.
-4. Otherwise read disk, and if the code fits the bound, refill:
-   invalidate (state := 0), write ID, length, code, then state := 1 last.
-5. Release the lease **before** evaluating the program. The lease is never
+1. Try CAS byte 80 from `0` to the request's owner tag. On contention, use
+   the durable file directly without reading or filling the cache.
+2. Under the lease, look in the ID's bucket for a live matching entry and
+   copy the code to private memory. A normal hit makes no file lookup.
+3. If absent, read the durable file and attempt to fill that entry. The first
+   successful call after a restart may read disk; loading another ID never
+   displaces an existing entry. Reuse an invalid allocation in the same
+   bucket if it fits, or grow the arena. Mark a reused node live only after
+   writing the full code. Link a new node only after completing its contents
+   and publishing its reserved extent.
+4. Release the lease **before** evaluating the program. The lease is never
    held across `eval`.
 
-A crash or failed I/O mid-refill leaves the state invalid (or the previous
-untouched entry), so a half-written entry is never treated as valid. Cache
-read/allocation errors fall back to disk, and a failed advisory cache fill
-does not prevent execution of a successfully loaded durable snapshot.
-An error in synchronization metadata initialization, acquisition or release
-remains a request failure; cache entry I/O errors are advisory. If a crashed request left the lease owned, the cache is bypassed
-(disk fallback) until the owner or a quiescing operator clears it; correctness
-never depends on the lease.
+Cache reads and fills are advisory on I/O failure. A partial write cannot
+make a not-yet-complete entry live or replace a selected address bank.
+Other IDs’ cached code remains untouched. Deletion and
+replacement make the old allocation reusable; the arena does not shrink
+and active entries are not evicted. A persistent failure in lease
+initialization, acquisition or release is a request failure. If an owner
+leaves the lease taken, later invocations bypass the cache until the lease
+is recovered; correctness does not depend on hitting the cache.
 
 ## Management invalidation (writer)
 
@@ -111,7 +127,7 @@ trapped worker cannot leave the lease held. Before replacing or deleting
 a program file, management must:
 
 1. Acquire the lease (CAS byte 80 from `0` to writer tag `17`).
-2. Set the cache state byte to `0`.
+2. If that exact ID is cached, set its entry validity byte to `0`.
 3. Atomically publish or delete the disk file, syncing the parent directory.
 4. Release the lease only after the mutation completes or fails.
 
@@ -126,7 +142,7 @@ across its own supervised mutation worker evaluation.
 ## Bounds and errors
 
 - Program code: at most 2_096_000 bytes; one extra byte fails closed.
-- Shared RAM cache writes are bounded by the fixed region above.
+- The prefix is fixed; cached code allocations grow on demand, subject to available shared RAM.
 - Program 0 error codes: malformed/truncated ID `-4`; kernel/read errors are
   propagated fail-closed. Evaluation status is returned as before: zero is
   success, a negative status is failure (traps included), and a positive

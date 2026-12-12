@@ -10,6 +10,7 @@ pub unsafe fn write(fd: i32, src: u64, len: u64) -> i64 {
         match b.get(fd) {
             Some(Fd::Output) => b.output.extend_from_slice(&chunk),
             Some(Fd::File { write: true, .. }) => {}
+            Some(Fd::Ram { .. }) => return super::mem::write_ram(&mut b, fd, &chunk),
             _ => return -2,
         }
         if let Some(Fd::File { path, pos, .. }) = b.get(fd) {

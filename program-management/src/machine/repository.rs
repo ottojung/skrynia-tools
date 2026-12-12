@@ -24,8 +24,8 @@ impl Repository for Machine {
     fn exists(&self, id: &ProgramId) -> Result<bool, Failure> {
         disk::exists(&self.disk(), id)
     }
-    fn invalidate(&self, _: &ProgramId) -> Result<(), Failure> {
-        cache::invalidate()
+    fn invalidate(&self, id: &ProgramId) -> Result<(), Failure> {
+        cache::invalidate(id)
     }
     fn publish(&self, id: &ProgramId, code: &[u8]) -> Result<(), Failure> {
         publish::publish(&self.disk(), id, code)

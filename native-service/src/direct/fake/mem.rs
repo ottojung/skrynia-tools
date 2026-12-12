@@ -28,15 +28,18 @@ pub unsafe fn cas1(fd: i32, offset: u64, expected: i32, desired: i32) -> i32 {
     })
 }
 
-pub unsafe fn secure_random_bits(dst: u64, bits: u64) -> i32 {
-    S.with(|s| {
-        let mut b = s.borrow_mut();
-        let n = bits as usize / 8;
-        let out = unsafe { core::slice::from_raw_parts_mut(dst as usize as *mut u8, n) };
-        for byte in out.iter_mut() {
-            b.rand = b.rand.wrapping_add(1).max(1);
-            *byte = b.rand;
-        }
-        0
-    })
+pub(super) fn write_ram(b: &mut super::State, fd: i32, chunk: &[u8]) -> i64 {
+    let Some(Fd::Ram { pos }) = b.get(fd) else {
+        return -2;
+    };
+    let start = *pos;
+    let n = chunk.len().min(b.ram.len().saturating_sub(start));
+    if n == 0 {
+        return -7;
+    }
+    b.ram[start..start + n].copy_from_slice(&chunk[..n]);
+    if let Some(Fd::Ram { pos }) = b.get_mut(fd) {
+        *pos += n;
+    }
+    n as i64
 }

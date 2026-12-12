@@ -4,7 +4,7 @@ Skrynia is a generic WASM execution kernel. Application protocols belong to
 ordinary user-supplied programs. Tools provides optional components:
 
 - **Program 0:** operator-selected root WASM, reading a public routing ID,
-  coherently loading executable bytes from disk or advisory shared RAM,
+  coherently loading executable bytes into a shared RAM cache keyed by program ID,
   releasing every shared resource before evaluation, and evaluating the
   selected program with the transport descriptors. It has no
   authentication, application policy, transport awareness or post-eval

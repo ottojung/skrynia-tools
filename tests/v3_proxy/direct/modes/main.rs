@@ -23,6 +23,5 @@ pub extern "C" fn skrynia_main(input_fd: i32, output_fd: i32) -> i32 {
     more::directory();
     more::invalid();
     more::final_seed();
-    io::answer(output_fd, 0, b"MODES_OK");
-    0
+    match io::send(output_fd, b"MODES_OK") { Ok(()) => 0, Err(e) => e }
 }

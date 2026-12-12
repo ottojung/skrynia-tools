@@ -46,7 +46,11 @@ pub fn sync(fd: i32) -> i32 {
 }
 
 pub fn seek_zero(fd: i32) -> i64 {
-    unsafe { raw::seek(fd, 0) }
+    let current = unsafe { raw::seek(fd, 0) };
+    if current < 0 {
+        return current;
+    }
+    unsafe { raw::seek(fd, -current) }
 }
 
 pub fn dir(path: &[u8]) -> i32 {

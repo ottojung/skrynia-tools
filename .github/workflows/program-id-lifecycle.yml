@@ -34,6 +34,11 @@ jobs:
           for fixture in echo_guest marker_guest t10_lock_guest trap_guest; do
             rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols "program0/integration/guests/${fixture}.rs" -o "$RUNNER_TEMP/${fixture}.wasm"
           done
+      - name: Build isolated trapping management supervisor
+        run: |
+          set -eu
+          rustc --edition=2024 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=s -C panic=abort -C strip=symbols program0/integration/guests/management_trap_worker.rs -o "$RUNNER_TEMP/management-trap-worker.wasm"
+          CARGO_TARGET_DIR="$RUNNER_TEMP/management-trap-target" SKRYNIA_MGMT_WORKER_WASM="$RUNNER_TEMP/management-trap-worker.wasm" cargo build --locked --release --target wasm32-unknown-unknown -p skrynia-program-management
       - name: Check real program ID lifecycle
         run: |
           python3 tests/v3_proxy/check_kernel_abi.py --kernel-source upstream-skrynia --kernel-bin upstream-skrynia/target/release/skrynia-server
@@ -41,7 +46,8 @@ jobs:
             --kernel upstream-skrynia/target/release/skrynia-server \
             --p0 target/wasm32-unknown-unknown/release/skrynia_program0.wasm \
             --management target/wasm32-unknown-unknown/release/skrynia_program_management.wasm \
-            --echo "$RUNNER_TEMP/echo_guest.wasm" --marker "$RUNNER_TEMP/marker_guest.wasm"
+            --echo "$RUNNER_TEMP/echo_guest.wasm" --marker "$RUNNER_TEMP/marker_guest.wasm" \
+            --trapping-management "$RUNNER_TEMP/management-trap-target/wasm32-unknown-unknown/release/skrynia_program_management.wasm"
       - name: Public ID echo, trap recovery and concurrent execution
         run: |
           python3 program0/integration/target_p0_http.py \

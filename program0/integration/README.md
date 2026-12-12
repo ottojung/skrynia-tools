@@ -10,7 +10,8 @@ gateway.
 The `Program ID lifecycle` workflow builds and tests:
 
 - `program_id_lifecycle.py`: separate ordinary management authority, creation,
-  distinct IDs, replacement/cache invalidation, deletion, restart.
+  distinct IDs, replacement/cache invalidation, deletion, restart, and real
+  management worker trap recovery while holding the registry lease.
 - `target_p0_http.py`: exact opaque echo, unknown and truncated IDs, trapped
   child recovery and sixteen concurrent requests.
 - `staging_boundary.py`: exact executable limit and overflow rejection.

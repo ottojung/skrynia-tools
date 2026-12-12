@@ -16,6 +16,8 @@ from http_support import free_port, wait_port
 MANAGER_ID = hashlib.sha256(b"disposable-management-id").digest()
 SECRET = hashlib.sha256(b"disposable-management-credential").digest()
 UNKNOWN_ID = hashlib.sha256(b"disposable-unknown-id").digest()
+TRAP_MANAGER_ID = hashlib.sha256(b"disposable-trap-manager-id").digest()
+TRAP_MARKER = b"management-worker-held-lease"
 
 
 class Machine:
@@ -89,6 +91,10 @@ def run(args, base: Path):
     security.mkdir()
     (security / "program-management.sha256").write_bytes(hashlib.sha256(SECRET).digest())
     (registry / (MANAGER_ID.hex() + ".wasm")).write_bytes(args.management.read_bytes())
+    if args.trapping_management:
+        (registry / (TRAP_MANAGER_ID.hex() + ".wasm")).write_bytes(
+            args.trapping_management.read_bytes()
+        )
     echo, marker = args.echo.read_bytes(), args.marker.read_bytes()
     machine = Machine(base, args.kernel, args.p0)
     with machine.running():
@@ -96,7 +102,24 @@ def run(args, base: Path):
         for _ in range(32):
             machine.reject(UNKNOWN_ID + b"unknown")
         machine.manage(0, echo, -100, credential=bytes(32))
-        assert len(list(registry.glob("*.wasm"))) == 1
+        assert len(list(registry.glob("*.wasm"))) == (2 if args.trapping_management else 1)
+        if args.trapping_management:
+            # A marker emitted only while the real supervisor's lease is held
+            # makes this non-vacuous: failure before eval is not sufficient.
+            assert machine.post(TRAP_MANAGER_ID + bytes(32) + b"\0") == (
+                200, struct.pack("<i", -100)
+            )
+            try:
+                machine.post(TRAP_MANAGER_ID + SECRET + b"\0")
+            except http.client.IncompleteRead as exc:
+                assert exc.partial == TRAP_MARKER, exc.partial
+            else:
+                raise AssertionError("worker must trap after emitting its marker")
+            # Subsequent authenticated create must not report a busy lease.
+            recovered = machine.manage(0, echo)
+            machine.invoke(recovered, b"after management trap", b"after management trap")
+            machine.manage(2, recovered)
+            print("PASS real management worker trap releases registry lease without restart")
         first = machine.manage(0, echo)
         second = machine.manage(0, marker)
         assert len({first, second, MANAGER_ID}) == 3
@@ -137,11 +160,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("kernel", "p0", "management", "echo", "marker"):
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--trapping-management", type=Path)
     args = parser.parse_args()
     for name in ("kernel", "p0", "management", "echo", "marker"):
         value = getattr(args, name).resolve(strict=True)
         setattr(args, name, value)
         print(name, hashlib.sha256(value.read_bytes()).hexdigest())
+    if args.trapping_management:
+        args.trapping_management = args.trapping_management.resolve(strict=True)
+        print("trapping_management", hashlib.sha256(args.trapping_management.read_bytes()).hexdigest())
     with tempfile.TemporaryDirectory(prefix="skrynia-program-id-") as directory:
         run(args, Path(directory))
 

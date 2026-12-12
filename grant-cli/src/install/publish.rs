@@ -22,6 +22,9 @@ pub fn install(writer: &Writer<'_>, bundle: &Bundle) -> Result<&'static str, Fai
             for (name, asset) in &bundle.assets {
                 writer.ensure_file(&format!("{prefix}/{name}"), &asset.path, &asset.digest)?;
             }
+            for (name, asset) in &bundle.assets {
+                writer.publish(&format!("{prefix}/{name}"), &asset.digest)?;
+            }
             writer.ensure_bytes(&ready, &bundle.marker)?;
         }
     }
@@ -36,8 +39,13 @@ pub fn install(writer: &Writer<'_>, bundle: &Bundle) -> Result<&'static str, Fai
         ("index.html", "app_bootstrap.html"),
     ] {
         let asset = &bundle.assets[source];
-        writer.ensure_file(&format!("{ROOT}/{target}"), &asset.path, &asset.digest)?;
+        let key = format!("{ROOT}/{target}");
+        writer.ensure_file(&key, &asset.path, &asset.digest)?;
+        writer.publish(&key, &asset.digest)?;
     }
     let active = format!(r#"{{"release":"{}"}}"#, bundle.release);
-    writer.activate(&format!("{ROOT}/active.json"), active.as_bytes())
+    let key = format!("{ROOT}/active.json");
+    let status = writer.activate(&key, active.as_bytes())?;
+    writer.publish(&key, &writer.digest(active.as_bytes()))?;
+    Ok(status)
 }

@@ -99,6 +99,11 @@ export const grantHeaders = {
     if (ifSha256 !== undefined) header.ifSha256 = ifSha256;
     return [header, new Uint8Array()];
   },
+  publish: (token, key, ifSha256) => [{
+    v: 1, op: 'publish', token, key: assertKey(key),
+    ifSha256: assertHex(ifSha256, 64, 'Publication SHA-256'),
+  }, new Uint8Array()],
+  unpublish: (token, key) => [{v: 1, op: 'unpublish', token, key: assertKey(key)}, new Uint8Array()],
   list: (token, locations, limit = 1000, after) => {
     const header = {v: 1, op: 'list', token, locations: assertScope(locations), limit: assertLimit(limit)};
     if (after !== undefined) header.after = assertKey(after);
@@ -145,6 +150,9 @@ export function createGrantClient({endpoint, programId, fetchImpl = globalThis.f
       if (response.ok === true) {
         const reading = header.op === 'get';
         if (!reading && data.length !== 0) throw unknown('Unexpected trailing bytes');
+        if ((header.op === 'publish' || header.op === 'unpublish') && response.result !== null) {
+          throw unknown('Unexpected publication acknowledgement');
+        }
         if (reading || header.op === 'create' || header.op === 'modify') {
           const expected = reading ? data : bytes;
           const meta = response.result;

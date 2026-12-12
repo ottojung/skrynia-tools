@@ -24,9 +24,10 @@ The ten immutable assets are:
 | `app_bootstrap.html` | `app_bootstrap.html` |
 | `app_bootstrap.js` | `app_bootstrap.js` |
 
-The CLI claims and seals this release using the same manifest format,
-creates or verifies the two stable root bootstrap files, and activates
-by ordinary digest CAS. It never modifies sealed release files. Retained
+The CLI claims the release, publishes its verified assets by digest,
+and seals it using the same manifest format as the web client. It
+writes or verifies and publishes the two stable bootstrap files, then
+updates and publishes the active pointer. It never modifies sealed release files. Retained
 admin releases are visible and can be activated in the ordinary release
 manager, including by the admin itself.
 
@@ -38,16 +39,17 @@ manager, including by the admin itself.
   operations from `src/grant`.
 - `grant_install.js` is the generic raw object installer: ordinary `create`,
   or after a public `head` comparison `modify` plus its byte precondition. It
-  never deletes and never replays a write after an unknown outcome. It is not
-  described as an atomic release install.
+  never deletes, publishes, or replays a write after an unknown outcome.
 - `release.js` + `release_ui.js` provide cooperative immutable releases:
   a create-only `manifest.json` file-set claim before any asset write,
-  create-only asset files under `apps/NAME/releases/ID/`, `ready.json` sealing
-  last with the exact file-set manifest digest, an `apps/NAME/active.json`
-  digest CAS, and retained-version listing via ordinary paginated `list` for
-  one application or all applications with the corresponding list authority.
-  Activation is a constant number of operations. The active pointer CAS is a
-  byte digest CAS, not a revision CAS; it makes no A-B-A replay claim.
+  create-only asset files under `apps/NAME/releases/ID/` and per-asset
+  publication with its exact SHA-256. The private v2 `ready.json` marker
+  seals the release only after publication succeeds; older markers cannot
+  activate. Retained-version listing uses ordinary paginated `list` for one
+  application or all applications with the corresponding list authority.
+  Activation uses a constant number of requests to verify the seal, update
+  the private pointer by digest CAS and publish that exact pointer. It
+  is a byte digest CAS, not a revision CAS; it makes no A-B-A replay claim.
 - `app_bootstrap.html` + `app_bootstrap.js` are the stable entry installed at
   `apps/NAME/index.html` and `apps/NAME/bootstrap.js`. The bootstrap loads
   `/active.json` with no token and redirects once to the immutable release,
@@ -58,11 +60,12 @@ manager, including by the admin itself.
   prefix. It adds no version byte, token or application metadata.
 
 Stable PWA assets (`sw.js`, `manifest.webmanifest`, `icon.svg`) must be
-explicitly installed at the stable app-origin root with the ordinary direct
-installer; they are not synthesized by release installation.
+explicitly installed at the stable app-origin root and published using the
+grant `publish` operation; they are not synthesized by release installation.
 
 There is no special administration backend, account model or privileged
-runtime endpoint. Reads of known keys are public. Object mutations, listing,
+runtime endpoint. Reads of known keys through grants require no token.
+Static URLs, however, only serve explicitly published outputs. Object mutations, listing,
 inspection and delegation use a grant user token; credential issuance and
 revocation use the exact grant issuer token. Tokens live only in password
 fields for the session and are never persisted, logged or placed in a URL.
@@ -98,5 +101,5 @@ node tests/web-admin-v3/management/release.mjs
 `tests/web-admin-v3/management/grant.mjs` also needs the built
 `skrynia-grant-cli` binary. Real-browser grant administration
 (`tests/web-admin-v3/management/grant_real_chromium.mjs`) skips unless the
-compiled kernel, Program 0, grant guest, bootstrap and CLI artifacts are
-supplied. It serves the CLI-installed bytes and exercises admin self-rollback.
+compiled kernel, Program 0, grant guest, bootstrap, CLI and publication
+provider artifacts are supplied. It serves the CLI-installed bytes and exercises admin self-rollback.

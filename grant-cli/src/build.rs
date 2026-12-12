@@ -2,8 +2,8 @@
 use super::args::{issuer, need, num, ops, opt, opt_num, user};
 use serde_json::Value;
 use skrynia_tools::grant::{
-    create, delegate, delete, get, head, inspect, issue_token, list, modify, revoke_grant,
-    revoke_token,
+    create, delegate, delete, get, head, inspect, issue_token, list, modify, publish, revoke_grant,
+    revoke_token, unpublish,
 };
 use std::collections::BTreeMap;
 
@@ -30,6 +30,8 @@ pub fn build(op: &str, a: &BTreeMap<String, String>, body: Vec<u8>) -> anyhow::R
         "create" => one(create(&usr()?, &need(a, "key")?, &body)),
         "modify" => one(modify(&usr()?, &need(a, "key")?, expect.as_deref(), &body)),
         "delete" => one(delete(&usr()?, &need(a, "key")?, expect.as_deref())),
+        "publish" => one(publish(&usr()?, &need(a, "key")?, &need(a, "expect")?)),
+        "unpublish" => one(unpublish(&usr()?, &need(a, "key")?)),
         "list" => one(list(&usr()?, &loc()?, limit()?, after.as_deref())),
         "delegate" => one(delegate(&usr()?, &loc()?, &oper()?, maxb()?, maxn()?)),
         "inspect" => one(inspect(&usr()?, &need(a, "id")?)),

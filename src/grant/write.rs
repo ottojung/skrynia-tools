@@ -1,4 +1,4 @@
-//! Grant mutation request headers; object writes carry raw bytes.
+//! Grant mutation headers: object writes carry bytes, publication names exact stored bytes.
 use super::{UserToken, valid};
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -31,4 +31,12 @@ pub fn modify(t: &UserToken, k: &str, e: Option<&str>, b: &[u8]) -> Result<(Valu
 
 pub fn delete(t: &UserToken, k: &str, e: Option<&str>) -> Result<(Value, Vec<u8>)> {
     keyed("delete", t.expose(), k, e, Vec::new())
+}
+
+pub fn publish(t: &UserToken, k: &str, sha: &str) -> Result<(Value, Vec<u8>)> {
+    keyed("publish", t.expose(), k, Some(sha), Vec::new())
+}
+
+pub fn unpublish(t: &UserToken, k: &str) -> Result<(Value, Vec<u8>)> {
+    keyed("unpublish", t.expose(), k, None, Vec::new())
 }

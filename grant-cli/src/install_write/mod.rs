@@ -2,6 +2,7 @@
 mod bytes;
 mod file;
 mod head;
+mod publication;
 use sha2::{Digest, Sha256};
 use skrynia_tools::grant::{Failure, Transport, UserToken};
 

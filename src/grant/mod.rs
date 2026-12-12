@@ -20,4 +20,4 @@ pub use client::{BodySource, RealTransport, Transport, send_stream};
 pub use error::{Failure, GrantError, send};
 pub use parse::{Invocation, flag, parse, target};
 pub use read::{get, head, inspect, list};
-pub use write::{create, delete, modify};
+pub use write::{create, delete, modify, publish, unpublish};

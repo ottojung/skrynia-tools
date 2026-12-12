@@ -36,7 +36,7 @@ TARGET = {
     "cas1": ((I32, I64, I32, I32), (I32,)),
     "now": ((), (I64,)),
     "secure_random_bits": ((I64, I64), (I32,)),
-    "eval": ((I64, I64, I32, I32, I32), (I64,)),
+    "eval": ((I64, I64, I32, I32), (I64,)),
 }
 REQUIRED = ("open_ram", "open_disk", "read1", "write1", "seek", "mkdir",
             "delete", "sync", "close", "secure_random_bits", "read", "write")
@@ -106,7 +106,7 @@ class AbiFixtureTests(unittest.TestCase):
         return (run("check_wasm_abi.py", "--root", str(self.root), "--generic-p0", str(self.p0)),
                 run("check_target_abi.py", "--root", str(self.root)))
 
-    def test_abi_31_fixed_namespace_and_bulk_signatures_are_accepted(self):
+    def test_abi_32_fixed_namespace_and_bulk_signatures_are_accepted(self):
         linkage, target = self.check(wasm())
         self.assertEqual(linkage.returncode, 0, linkage.stderr)
         self.assertEqual(target.returncode, 0, target.stderr)

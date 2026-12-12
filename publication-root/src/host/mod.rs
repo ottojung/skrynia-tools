@@ -35,7 +35,7 @@ mod transfer;
 #[cfg(test)]
 mod transfer_tests;
 
-/// Root-authority boundary. No evaluated child ever sees these operations.
+/// Publication operations; configured FFI is available to evaluated programs too.
 pub trait Host {
     fn open(&mut self, path: &[u8], mode: u32) -> Result<i32, i32>;
     fn exists(&mut self, path: &[u8]) -> bool;

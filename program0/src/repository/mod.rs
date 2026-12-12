@@ -4,7 +4,9 @@ mod cache;
 mod disk;
 mod identity;
 mod ram;
-pub use identity::{ERR_ID, read_id};
+#[cfg(test)]
+pub use identity::ERR_ID;
+pub use identity::read_id;
 pub use skrynia_program_repository::{
     CACHE_END, CODE_AT, ID_AT, ID_LEN, INVALID, LEN_AT, STATE_AT, VALID, path,
 };

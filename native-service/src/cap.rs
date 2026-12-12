@@ -1,24 +1,3 @@
-/// Disk capability for durable registry state.
-pub trait Disk {
-    type Err;
-    fn read_all(&self, path: &str) -> Result<Option<Vec<u8>>, Self::Err>;
-    fn write_atomic(&self, path: &str, bytes: &[u8]) -> Result<(), Self::Err>;
-    fn remove(&self, path: &str) -> Result<(), Self::Err>;
-    fn list(&self, dir: &str) -> Result<Vec<String>, Self::Err>;
-}
-
-/// Program evaluation capability used to invoke stored WASM.
-pub trait Eval {
-    type Err;
-    #[allow(clippy::type_complexity)]
-    fn eval(
-        &self,
-        wasm: &[u8],
-        input: &[u8],
-        cb: Option<&mut dyn FnMut(&[u8]) -> Result<Vec<u8>, i32>>,
-    ) -> Result<Vec<u8>, Self::Err>;
-}
-
 /// Secure random bytes for secret ID minting.
 pub trait Random {
     type Err;

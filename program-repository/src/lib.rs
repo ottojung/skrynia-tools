@@ -7,6 +7,13 @@ pub const PATH_LEN: usize = DIR.len() + 1 + 2 * ID_LEN + 5;
 pub const META_AT: u64 = 64;
 pub const SLOTS: u64 = 16;
 pub const LOCK_AT: u64 = META_AT + SLOTS;
+/// Byte 0 of shared RAM is reserved for the grant service application lock.
+/// Program 0 and management never read or write it; its semantics belong to
+/// the application (supervisor claims, worker runs, supervisor releases).
+pub const GRANT_LOCK_AT: u64 = 0;
+/// Writer tag management uses to hold the registry lease at `LOCK_AT`.
+/// Program 0 owner tags are `1..=SLOTS`; this tag never collides with one.
+pub const MGMT_TAG: i32 = 17;
 pub const ID_AT: u64 = LOCK_AT + 1;
 pub const LEN_AT: u64 = ID_AT + ID_LEN as u64;
 pub const STATE_AT: u64 = LEN_AT + 4;

@@ -23,6 +23,8 @@ pub struct State {
     pub eval_code: Vec<u8>,
     pub eval_result: i64,
     pub eval_calls: usize,
+    pub eval_input: i32,
+    pub eval_output: i32,
     pub ram_read_error: bool,
     pub ram_write_error_at: Option<usize>,
     pub read_result: Option<i64>,

@@ -3,6 +3,7 @@ mod cache_failure;
 mod coherence;
 mod cursor;
 mod probe;
+mod trap;
 mod wide_status;
 use super::{abi, alloc, entry, fake, repository, support};
 

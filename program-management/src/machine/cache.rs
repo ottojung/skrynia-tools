@@ -1,18 +1,17 @@
-use super::{Failure, Transport, wire};
+//! Cache invalidation through a private RAM view.
+use super::Failure;
+use skrynia_native_service::direct::abi;
 use skrynia_program_repository::{INVALID, STATE_AT, VALID};
 
-pub fn invalidate(t: &impl Transport) -> Result<(), Failure> {
-    let fd = wire::scalar(t, &[16])?;
-    if fd < 2 {
+pub fn invalidate() -> Result<(), Failure> {
+    let ram = unsafe { abi::open_ram() };
+    if ram < 2 {
         return Err(Failure::Uncertain);
     }
-    let mut frame = wire::fd_frame(19, fd);
-    frame.extend_from_slice(&STATE_AT.to_le_bytes());
-    frame.extend_from_slice(&[VALID as u8, INVALID as u8]);
-    let cleared = match wire::scalar(t, &frame) {
-        Ok(INVALID | VALID) => Ok(()),
+    let seen = unsafe { abi::cas1(ram, STATE_AT, VALID, INVALID) };
+    let _ = unsafe { abi::close(ram) };
+    match seen {
+        INVALID | VALID => Ok(()),
         _ => Err(Failure::Uncertain),
-    };
-    let closed = wire::status(t, &wire::fd_frame(4, fd));
-    cleared.and(closed)
+    }
 }

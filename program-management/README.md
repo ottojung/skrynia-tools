@@ -22,8 +22,10 @@ cached code before persistent mutation, and publish durably. A verifier is
 separate from public program IDs. Failed verification does not perform any
 mutation. An uncertain outcome is not success and must not be replayed blindly.
 
-The WASM entry exports `_start` and imports only the ordinary `p0.invoke`
-callback. Its adapter implements the cooperative disk/RAM protocol. The
+The WASM entry exports `skrynia_main(input_fd, output_fd)` and imports only
+the fixed `skrynia_v3_2` kernel imports against its own private memory,
+using the shared [`skrynia-native-service`](../native-service/) direct
+helpers. Its adapter implements the cooperative disk/RAM protocol. The
 loader's WASM validation remains authoritative.
 The header check merely rejects obviously invalid submissions. The management
 program must be installed by an operator who trusts installed software.

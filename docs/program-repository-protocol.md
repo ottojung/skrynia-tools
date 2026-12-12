@@ -39,13 +39,14 @@ user/p0-programs/<64 lowercase hex chars>.wasm
 - Management writes a complete new file and uses the invalidation protocol
   below; Program 0 only reads.
 
-## Shared RAM layout (ABI 3.1 arena)
+## Shared RAM layout (ABI 3.2 arena)
 
 Absolute byte offsets in the kernel-provided shared RAM object:
 
 | Offset | Size | Meaning |
 |---|---|---|
-| 0..64 | 64 | reserved |
+| 0 | 1 | grant service application lock byte (application-owned) |
+| 1..64 | 63 | reserved |
 | 64..80 | 16 | per-request owner tags (existing) |
 | 80 | 1 | global shared CAS lease byte (existing) |
 | 81..113 | 32 | cached program ID |
@@ -55,6 +56,22 @@ Absolute byte offsets in the kernel-provided shared RAM object:
 | 128..2_096_128 | 2_096_000 | cached code bytes (bounded) |
 
 The lease byte keeps its existing semantics: `0` free, `1..=16` owner tag.
+Management holds the same byte with writer tag `17` (`MGMT_TAG`), which
+never collides with a Program 0 owner tag.
+
+## Application lock byte
+
+Byte 0 is reserved for the grant service application lock and is the only
+application-specific byte in the shared layout. Program 0 never reads or
+writes it, and the registry cache protocol never uses it. Claiming,
+observing and releasing it is entirely application userland: a thin
+application-owned supervisor claims the byte, evaluates an internal worker
+with the transport descriptors, releases the byte on every outcome
+(including a negative `eval` result from a trapped worker) and returns the
+worker's result. A direct CAS lock held across fallible logic can otherwise
+remain held after a trap; the supervisor converts traps into return values
+so recovery never depends on Program 0 cleanup. Do not reuse the registry
+lease byte at 80 or the cache slots for application locking.
 The cache is one bounded entry. Programs beyond the current executable size
 limit are rejected. Program 0 ensures a region of at least 2_096_128 bytes. The kernel's
 relative seek and truncate operations are not an atomic grow-only primitive.
@@ -90,7 +107,7 @@ never depends on the lease.
 
 Before replacing or deleting a program file, management must:
 
-1. Acquire the lease (CAS byte 80).
+1. Acquire the lease (CAS byte 80 from `0` to writer tag `17`).
 2. Set the cache state byte to `0`.
 3. Atomically publish or delete the disk file, syncing the parent directory.
 4. Release the lease only after the mutation completes or fails.
@@ -104,17 +121,17 @@ rename, never in-place writes. No lease spans evaluation.
 ## Bounds and errors
 
 - Program code: at most 2_096_000 bytes; one extra byte fails closed.
-- Framed generic callback requests remain capped at 2 MiB (unchanged).
 - Shared RAM cache writes are bounded by the fixed region above.
 - Program 0 error codes: malformed/truncated ID `-4`; kernel/read errors are
-  propagated fail-closed. Evaluation status is returned as before.
+  propagated fail-closed. Evaluation status is returned as before: zero is
+  success, a negative status is failure (traps included), and a positive
+  result is invalid.
 
-## Generic callback
-
-The existing `p0.invoke` framed callback is preserved (descriptor relay, CAS
-lock ops 12/13, bounded nested eval op 15). Generic descriptor operations 16–19 expose RAM,
-relative seek, truncate and byte CAS to installed programs through the same
-callback. These are not special management opcodes. Program 0 uses its own
-ordinary ABI descriptors. The pure Rust `skrynia-program-repository` crate
-exports the common path encoding, size bounds and absolute layout constants;
-independent programs may implement the documented protocol without this crate.
+There is no callback gateway. Every evaluated program imports the same fixed
+`skrynia_v3_2` kernel imports and configured `syscall` FFI as the root, with
+entrypoint `skrynia_main(input_fd, output_fd) -> i32` against its own private
+memory. The pure Rust `skrynia-program-repository` crate exports the common
+path encoding, size bounds and absolute layout constants; independent
+programs may implement the documented protocol without this crate. Shared
+direct guest helpers live in `skrynia-native-service`; see
+[direct SDK](direct-sdk.md).

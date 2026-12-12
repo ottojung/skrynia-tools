@@ -7,6 +7,7 @@ license = "AGPL-3.0-or-later"
 
 [dependencies]
 skrynia-program-repository = { path = "../program-repository" }
+skrynia-native-service = { path = "../native-service" }
 sha2 = "0.10"
 subtle = "2.6"
 

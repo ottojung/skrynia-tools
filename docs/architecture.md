@@ -4,17 +4,20 @@ Skrynia is a generic WASM execution kernel. Application protocols belong to
 ordinary user-supplied programs. Tools provides optional components:
 
 - **Program 0:** operator-selected root WASM, reading a public routing ID,
-  loading executable bytes from disk or advisory shared RAM, and evaluating
-  the selected program with the opaque payload. It has no authentication,
-  application policy or transport awareness.
+  coherently loading executable bytes from disk or advisory shared RAM,
+  releasing every shared resource before evaluation, and evaluating the
+  selected program with the transport descriptors. It has no
+  authentication, application policy, transport awareness or post-eval
+  cleanup.
 - **Program management:** an ordinary program with independent management
   authorization. It creates, replaces and deletes executable files according
   to the common [repository protocol](program-repository-protocol.md).
   Installed programs are trusted software; the protocol is cooperative.
-- **Callback SDK:** generic descriptor, disk, random and lock adapters for
-  ordinary guests, reached through the evaluator's `p0.invoke` transport. The
-  shared grant service is its consumer; it is not an application registry or
-  a separate service entrypoint.
+- **Direct SDK:** generic bulk transport I/O, disk, random and CAS-lock
+  helpers for ordinary guests, calling the fixed `skrynia_v3_2` imports
+  against each guest's own private memory. The shared grant service is its
+  consumer; it is not an application registry or a separate service
+  entrypoint. See [direct SDK](direct-sdk.md).
 - **Web administration:** static assets on a separate trusted origin;
   ordinary grant operations for objects, grants and static application files,
   with operator-supplied credentials per session. A separate page operates the

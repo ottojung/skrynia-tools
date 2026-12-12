@@ -1,10 +1,10 @@
-use super::{Failure, ProgramId, Transport, wire};
-pub fn id(t: &impl Transport) -> Result<ProgramId, Failure> {
-    let mut frame = vec![11];
-    frame.extend_from_slice(&256u32.to_le_bytes());
-    let (count, bytes) = wire::call(t, &frame, 32)?;
-    if count != 32 {
-        return Err(Failure::Uncertain);
-    }
-    bytes.try_into().map_err(|_| Failure::Uncertain)
+//! Secret program ID minting from kernel entropy.
+use super::Failure;
+use crate::ProgramId;
+use skrynia_native_service::direct;
+
+pub fn id() -> Result<ProgramId, Failure> {
+    let mut id = [0u8; 32];
+    direct::fill(&mut id).map_err(|_| Failure::Uncertain)?;
+    Ok(id)
 }

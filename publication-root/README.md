@@ -72,9 +72,9 @@ Directory outcomes are precise: a missing source directory is an invalid source
 whether the directory was missing or already present, and fails closed with a
 mailbox error when a non-directory obstructs that path.
 
-## Target ABI 3.1 port
+## Target ABI 3.2 port
 
-Fixed imports use the owner-approved `skrynia_v3_1` namespace and the complete
+Fixed imports use the owner-approved `skrynia_v3_2` namespace and the complete
 21-function inventory. All buffer pointers and lengths are `u64` offsets into
 this root's exported, non-shared linear memory: paths, random output and bulk
 descriptor bytes are staged in a private reusable buffer, never in shared RAM.
@@ -92,14 +92,14 @@ concurrent roots cannot overwrite each other's staged bytes. The only
 application-level shared RAM protocol in this repository remains Program 0's
 16 one-byte owner tags and its resource lease; this root does not use it.
 
-`tests/check_target_abi.py` parses the compiled WASM and asserts the exact 3.1
-signatures, the `skrynia_v3_1` namespace and the preserved provider signature.
+`tests/check_target_abi.py` parses the compiled WASM and asserts the exact 3.2
+signatures, the `skrynia_v3_2` namespace and the preserved provider signature.
 The disposable `tests/real_wasm_chain.py` boots the real kernel and real
 provider, drives the compiled root and checks root-token, path/security,
 provider-failure and concurrent publication behaviour. The provider HTTP codec
 is owned and built by the coordinator; this crate never edits it. Its legacy
 `--overlap-total` threshold and `tests/slot_occupancy_model.py` described the
-retired CAS arena; they are kept only as historical evidence, not as ABI 3.1
+retired CAS arena; they are kept only as historical evidence, not as ABI 3.2
 acceptance gates.
 
 ## Release deployment gate

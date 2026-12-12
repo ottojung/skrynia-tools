@@ -1,4 +1,4 @@
-//! Owner-approved ABI 3.1 (`skrynia_v3_1`): 21 fixed functions.
+//! Owner-approved ABI 3.2 (`skrynia_v3_2`): 21 fixed functions.
 //!
 //! Every buffer pointer and length is `u64` and addresses this instance's
 //! ordinary exported linear memory named `memory`. Paths, randomness and bulk
@@ -9,7 +9,7 @@
 
 #[cfg(target_arch = "wasm32")]
 #[allow(dead_code)]
-#[link(wasm_import_module = "skrynia_v3_1")]
+#[link(wasm_import_module = "skrynia_v3_2")]
 unsafe extern "C" {
     pub fn open_ram() -> i32;
     pub fn open_disk(path: u64, len: u64, mode: u32) -> i32;
@@ -31,7 +31,7 @@ unsafe extern "C" {
     pub fn cas1(fd: i32, offset: u64, expected: u32, desired: u32) -> i32;
     pub fn now() -> i64;
     pub fn secure_random_bits(dst: u64, bits: u64) -> i32;
-    pub fn eval(code: u64, size: u64, function: i32, arg0: i32, arg1: i32) -> i64;
+    pub fn eval(code: u64, size: u64, input_fd: i32, output_fd: i32) -> i64;
 }
 
 // Only the root program may import this namespace; the kernel rejects it in

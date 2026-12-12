@@ -1,29 +1,34 @@
+mod cap;
 mod failure;
 mod lifecycle;
-mod script;
-use super::{Machine, Repository, Transport};
-use script::Script;
+use super::Machine;
+use skrynia_native_service::direct::fake;
 
 const ID: [u8; 32] = [0x29; 32];
-const TMP: [u8; 32] = [0x39; 32];
-const WASM: &[u8] = b"\0asm\x01\0\0\0";
 const SECRET: [u8; 32] = [0x49; 32];
+const WASM: &[u8] = b"\0asm\x01\0\0\0";
 
-fn fd(op: u8, descriptor: i32) -> Vec<u8> {
-    [vec![op], descriptor.to_le_bytes().to_vec()].concat()
+fn machine() -> Machine {
+    Machine::new(0, 1)
 }
-fn blob(bytes: &[u8]) -> Vec<u8> {
-    [(bytes.len() as u32).to_le_bytes().as_slice(), bytes].concat()
+
+fn request(op: u8, payload: &[u8]) -> Vec<u8> {
+    [SECRET.as_slice(), &[op], payload].concat()
 }
-fn name(op: u8, path: &[u8]) -> Vec<u8> {
-    [vec![op], blob(path)].concat()
+
+fn verifier() -> (String, Vec<u8>) {
+    use sha2::{Digest, Sha256};
+    let digest: [u8; 32] = Sha256::digest(SECRET).into();
+    (
+        "user/security/program-management.sha256".into(),
+        digest.to_vec(),
+    )
 }
-fn open(path: &[u8], mode: u32) -> Vec<u8> {
-    [name(1, path), mode.to_le_bytes().to_vec()].concat()
+
+fn program_path(id: &[u8; 32]) -> String {
+    String::from_utf8_lossy(&skrynia_program_repository::path(id)).into_owned()
 }
-fn read(descriptor: i32, count: u32) -> Vec<u8> {
-    [fd(2, descriptor), count.to_le_bytes().to_vec()].concat()
-}
-fn write(descriptor: i32, bytes: &[u8]) -> Vec<u8> {
-    [fd(3, descriptor), blob(bytes)].concat()
+
+fn log() -> Vec<String> {
+    fake::S.with(|s| s.borrow().log.clone())
 }

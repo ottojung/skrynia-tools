@@ -1,29 +1,16 @@
-//! An ordinary evaluated guest; the kernel imports nothing into it directly.
-use super::{
-    Failure, handle,
-    machine::{Machine, Transport},
-};
+//! An ordinary evaluated guest on the direct ABI.
+use super::{Failure, handle, machine::Machine};
 
-#[link(wasm_import_module = "p0")]
-unsafe extern "C" {
-    fn invoke(ctx: i32, op: i32, value: i32) -> i64;
-}
-struct Callback;
-impl Transport for Callback {
-    fn invoke(&self, op: i32, value: i32) -> i64 {
-        unsafe { invoke(0, op, value) }
-    }
-}
-
-fn run() -> Result<(), Failure> {
-    let machine = Machine(Callback);
+fn run(input_fd: i32, output_fd: i32) -> Result<(), Failure> {
+    let machine = Machine::new(input_fd, output_fd);
     let request = machine.read_request()?;
     machine.write_response(&handle(&machine, &request))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn _start() {
-    if run().is_err() {
-        core::arch::wasm32::unreachable();
+pub extern "C" fn skrynia_main(input_fd: i32, output_fd: i32) -> i32 {
+    match run(input_fd, output_fd) {
+        Ok(()) => 0,
+        Err(code) => code as i32,
     }
 }

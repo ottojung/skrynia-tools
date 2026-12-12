@@ -1,25 +1,26 @@
-# Target ABI migration: tools and SDK (T1)
+# Target ABI migration: tools and SDK
 
-This is derivative architecture for the owner-approved 2026-11-27 change and
-the published kernel source `639d0e96b3e1d871d8f15ce434cf91d9e447c2b8`
-(`docs/intent-records/` in Skrynia main). It is not a new intent record.
-K0's scalar, seek, CAS, eval and wire choices are explicit integration
-decisions, not owner intent. No production cutover, no CLI, no legacy wire
-parity requirement and no old-ABI qualification reused as acceptance.
+This is derivative architecture for the owner-approved direct-ABI change
+(Skrynia issue 153): every evaluated program uses the same fixed kernel
+ABI and configured FFI as the root. K0's scalar, seek, CAS, eval and wire
+choices are explicit integration decisions, not owner intent. No production
+cutover, no CLI, no legacy wire parity requirement and no old-ABI
+qualification reused as acceptance.
 
 ## Scope of this change
 
 `src/sdk/` is the portable, kernel-independent SDK layer with independently
 runnable tests. Program 0 and publication-root are separate explicit owners;
-`native-service/` is the generic callback SDK, not an application service.
-This crate checks the hand-authored child WAT fixtures, the SDK
-discovery/deployment contract, the exact kernel pin and the ABI identity in
-disposable CI. Ownership boundaries are recorded, not silently crossed.
+`native-service/` holds the shared direct guest helpers, not an application
+service. This crate checks the hand-authored direct child WAT fixtures, the
+SDK discovery/deployment contract, the exact kernel pin and the ABI identity
+in disposable CI. Ownership boundaries are recorded, not silently crossed.
 
-## Fixed ABI 3.1
+## Fixed ABI 3.2
 
-The 21 fixed imports live in the `skrynia_v3_1` namespace; the retired
-`skrynia` namespace is never linked. Every fixed buffer pointer and length is
+The 21 fixed imports live in the `skrynia_v3_2` namespace; the retired
+`skrynia` and `skrynia_v3_1` namespaces are never linked. Every fixed
+buffer pointer and length is
 `u64` and addresses the caller's exported, non-shared linear memory named
 `memory`; scalar-only callers need no memory. Descriptor offsets (including
 `cas1`) are not linear-memory pointers. Buffer ranges are validated before
@@ -47,7 +48,7 @@ order is generated. An HTTP provider may omit copy.
 ## Typed FFI discovery and deployment
 
 Discovery accepts `GET /syscalls_list` (`functions`) and `POST /version`
-(`syscalls` and `"abi":"skrynia_v3_1"`), with ordered `i32`/`i64` parameter
+(`syscalls` and `"abi":"skrynia_v3_2"`), with ordered `i32`/`i64` parameter
 and result types; empty lists are valid. `parse_version` rejects a missing or
 mismatched ABI identity before any import is used. Calls use the version-1
 tagged little-endian wire: `0x01`, count, then `0x32` + 4 bytes or `0x40` +
@@ -67,18 +68,19 @@ result types, so truncated, oversized and mistyped replies fail before
 execution; one frame is bounded by 64 MiB of checked arithmetic. Every frame
 with at most 254 values is byte-identical to the original v1 wire.
 
-## Eval, invoke and userland fallback
+## Eval and direct dispatch
 
-`eval(code, code_size, function, arg0, arg1)` reads code bytes from the
+`eval(code, size, input_fd, output_fd)` reads code bytes from the
 evaluator's exported linear memory and the kernel snapshots them before
-validation and reentrant execution. The callback contract is unchanged:
-selector `-1` means no function and zero context handles; a nonnegative
-selector indexes the evaluator's table and must match the child's single
-import exactly. The function runs in its originating context; `arg0`/`arg1`
-are opaque i32 handles, not RAM addresses. Program 0 remains a public program-ID
-execution proxy whose `invoke` protocol is userland-only. A child imports exactly
-one userland `p0.invoke`; fixed host imports are never injected into
-children.
+validation and execution. Every evaluated program uses the same fixed
+imports and configured FFI as the root, with entrypoint
+`skrynia_main(input_fd, output_fd) -> i32` against its own private memory.
+Program 0 is a public program-ID dispatcher: it reads the ID, coherently
+loads the code, releases every shared resource before evaluation, and
+evaluates with the transport descriptors. There is no supplied callback
+function or selector, no gateway, and no post-eval cleanup. A child
+imports only fixed and configured FFI imports; no import is injected
+into children.
 
 ## Evidence boundary
 

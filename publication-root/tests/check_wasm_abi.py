@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Verify real compiled WASM linkage under the ABI 3.1 fixed namespace.
+"""Verify real compiled WASM linkage under the ABI 3.2 fixed namespace.
 
 The dedicated root imports the publish/unpublish named FFI and only fixed
-imports from `skrynia_v3_1`; the dumb P0 imports no named FFI. Parses the WASM
+imports from `skrynia_v3_2`; the dumb P0 imports no named FFI. Parses the WASM
 import/export/type sections directly; no external tools needed.
 Usage: check_wasm_abi.py --root <publication-root.wasm> --generic-p0 <program0.wasm>
 """
@@ -11,7 +11,7 @@ import argparse
 import pathlib
 import sys
 
-FIXED_MODULE = "skrynia_v3_1"
+FIXED_MODULE = "skrynia_v3_2"
 FFI_MODULE = "syscall"
 
 
@@ -113,7 +113,7 @@ def main() -> int:
     if any(module == FFI_MODULE for module, _ in p0_imports):
         print("generic P0 must not import syscalls", file=sys.stderr)
         return 1
-    if any(module not in ("skrynia_v3_1", "p0") for module, _ in p0_imports):
+    if any(module not in ("skrynia_v3_2", "p0") for module, _ in p0_imports):
         print("generic P0 has unexpected import namespace", sorted(p0_imports), file=sys.stderr)
         return 1
     print("PUBLICATION_WASM_ABI_OK", sorted(imports), "exports", sorted(exports))

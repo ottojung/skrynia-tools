@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Assert the compiled root uses only ABI 3.1 fixed imports.
+"""Assert the compiled root uses only ABI 3.2 fixed imports.
 
 Checks exact WASM value types against the owner-approved 21-function
-`skrynia_v3_1` inventory and the preserved typed (i32)->i32 publish/unpublish
+`skrynia_v3_2` inventory and the preserved typed (i32)->i32 publish/unpublish
 provider signature. The retired `skrynia` namespace, old-pointer and retired
 imports are rejected; buffer pointers and lengths must be u64 (WASM i64) and
 bulk read/write must return an i64 byte count.
@@ -15,7 +15,7 @@ import sys
 from check_wasm_abi import FIXED_MODULE, FFI_MODULE, sections, varuint, name
 
 I32, I64 = 0x7F, 0x7E
-FIXED_NS = "skrynia_v3_1"
+FIXED_NS = "skrynia_v3_2"
 
 TARGET = {
     "open_ram": ((), (I32,)),
@@ -38,7 +38,7 @@ TARGET = {
     "cas1": ((I32, I64, I32, I32), (I32,)),
     "now": ((), (I64,)),
     "secure_random_bits": ((I64, I64), (I32,)),
-    "eval": ((I64, I64, I32, I32, I32), (I64,)),
+    "eval": ((I64, I64, I32, I32), (I64,)),
 }
 assert len(TARGET) == 21
 REQUIRED = {"open_disk", "close", "read", "write", "mkdir", "delete", "sync",
@@ -97,7 +97,7 @@ def main() -> int:
             print("forbidden fixed import", import_name, file=sys.stderr)
             return 1
         if sig != TARGET[import_name]:
-            print("wrong ABI 3.1 signature", import_name, sig, file=sys.stderr)
+            print("wrong ABI 3.2 signature", import_name, sig, file=sys.stderr)
             return 1
     syscall = {k: v for (m, k), v in imports.items() if m == FFI_MODULE}
     if set(syscall) != {"publish", "unpublish"}:

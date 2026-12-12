@@ -3,6 +3,7 @@
 //! kernel-enforced modes are independent of any userland gateway.
 
 #![no_std]
+mod bounds;
 mod cases;
 mod io;
 mod more;
@@ -19,6 +20,7 @@ pub extern "C" fn skrynia_main(input_fd: i32, output_fd: i32) -> i32 {
     assert!(io::receive(input_fd, &mut req).is_ok());
     cases::read_only();
     cases::write_only();
+    bounds::clamp_file();
     more::read_write();
     more::directory();
     more::invalid();

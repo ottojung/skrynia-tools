@@ -7,7 +7,7 @@ the entire module before running it. No application or engine policy here.
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "publication-root" / "tests"))
-from check_target_abi import TARGET
+from check_target_abi import FIXED_NS, TARGET
 
 I32, I64 = 0x7f, 0x7e
 VALUE_TYPES = {0x7f, 0x7e, 0x7d, 0x7c, 0x7b, 0x70, 0x6f}
@@ -84,7 +84,7 @@ def parse(data):
     seen = set()
     for _ in range(r.u32()):
         module, field, kind = r.name(), r.name(), r.byte()
-        if module != "skrynia_v3_2" or kind != 0 or field not in TARGET:
+        if module != FIXED_NS or kind != 0 or field not in TARGET:
             raise ValueError(f"unexpected direct ABI import {module}.{field}")
         idx = r.u32()
         if idx >= len(types) or types[idx] != TARGET[field]:
@@ -119,7 +119,7 @@ def main():
     except (ValueError, IndexError, OSError) as err:
         print(f"TARGET_GUEST_SURFACE_FAIL: {err}", file=sys.stderr)
         return 1
-    print("imports: fixed ABI 3.2 functions")
+    print("imports: fixed ABI 3.3 functions")
     print("exports:", exports)
     print("TARGET_GUEST_SURFACE_PASS")
     return 0

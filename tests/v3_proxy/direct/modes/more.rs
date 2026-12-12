@@ -20,7 +20,7 @@ pub fn directory() {
     assert!(sys::next(fd, &mut name) > 0);
     assert_eq!(sys::read(fd, &mut b), -4);
     assert_eq!(sys::write(fd, b"x"), -4);
-    assert_eq!(sys::truncate(fd, 0), -4);
+    assert_eq!(sys::truncate(fd, 0, 0), -4);
     assert_eq!(sys::close(fd), 0);
 }
 
@@ -29,7 +29,7 @@ pub fn invalid() {
     assert_eq!(sys::read(-1, &mut b), -2);
     assert_eq!(sys::write(-1, b"x"), -2);
     assert_eq!(sys::close(-1), -2);
-    assert_eq!(sys::truncate(-1, 0), -2);
+    assert_eq!(sys::truncate(-1, 0, 0), -2);
     assert_eq!(sys::sync(-1), -2);
     assert_eq!(sys::seek_zero(-1), -2);
     assert_eq!(sys::open(SEED, 0), -4);

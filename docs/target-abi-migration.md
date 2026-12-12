@@ -16,12 +16,11 @@ service. This crate checks the hand-authored direct child WAT fixtures, the
 SDK discovery/deployment contract, the exact kernel pin and the ABI identity
 in disposable CI. Ownership boundaries are recorded, not silently crossed.
 
-## Fixed ABI 3.2
+## Fixed ABI 3.3
 
-The 21 fixed imports live in the `skrynia_v3_2` namespace; the retired
-`skrynia` and `skrynia_v3_1` namespaces are never linked. Every fixed
-buffer pointer and length is
-`u64` and addresses the caller's exported, non-shared linear memory named
+The 21 fixed imports live in the `skrynia_v3_3` namespace; earlier
+namespaces are never linked. Fixed buffer pointers and lengths are `u64`
+and address the caller's exported, non-shared linear memory named
 `memory`; scalar-only callers need no memory. Descriptor offsets (including
 `cas1`) are not linear-memory pointers. Buffer ranges are validated before
 effects; no borrowed view survives a host call or reentry.
@@ -37,7 +36,15 @@ scalar. Negative values are error codes (`-1` EOF, `-2` EBADF, `-3` EINVAL,
 `-4` ENOTSUP, `-5` EIO, `-6` ERANGE, `-7` bounds, `-8` ENOENT). Only genuine
 ENOENT maps to `-8`; EBADF and EIO are failures and must never be read as an
 absent object. Unsupported live descriptor kinds return `-4`; invalid or closed
-descriptors return `-2`. Zero-length transfers still validate access. No global RAM mutex and no engine fuel/budget is used here.
+descriptors return `-2`. Zero-length transfers still validate access.
+
+`truncate(fd, min: i64, max: i64) -> i32` atomically clamps the length of
+a writable disk file or shared RAM, returning zero or a negative error.
+A bound of `-1` is omitted; other negative values and a minimum above
+the maximum are invalid. Equal bounds request an exact length;
+`(required, -1)` ensures a minimum without shrinking; `(-1, limit)`
+sets a ceiling without growing. It does not move descriptor cursors.
+This replaces the two-argument fixed import; named FFI frames are unchanged.
 
 Optional derived `copy` stays a software-provider accelerator. The bounded
 portable `copy_buffered` reference explicitly uses bulk read/write with short
@@ -48,7 +55,7 @@ order is generated. An HTTP provider may omit copy.
 ## Typed FFI discovery and deployment
 
 Discovery accepts `GET /syscalls_list` (`functions`) and `POST /version`
-(`syscalls` and `"abi":"skrynia_v3_2"`), with ordered `i32`/`i64` parameter
+(`syscalls` and `"abi":"skrynia_v3_3"`), with ordered `i32`/`i64` parameter
 and result types; empty lists are valid. `parse_version` rejects a missing or
 mismatched ABI identity before any import is used. Calls use the version-1
 tagged little-endian wire: `0x01`, count, then `0x32` + 4 bytes or `0x40` +

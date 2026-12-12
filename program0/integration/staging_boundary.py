@@ -32,7 +32,7 @@ def name(value):
 SMALL = (
     b'\x00asm\x01\x00\x00\x00'
     + section(1, b'\x02\x60\x02\x7f\x7f\x01\x7f\x60\x01\x7f\x01\x7f')
-    + section(2, b'\x01' + name(b'skrynia_v3_2') + name(b'close') + b'\x00\x01')
+    + section(2, b'\x01' + name(b'skrynia_v3_3') + name(b'close') + b'\x00\x01')
     + section(3, b'\x01\x00')
     + section(7, b'\x01' + name(b'skrynia_main') + b'\x00\x01')
     + section(10, b'\x01\x04\x00\x41\x00\x0b')

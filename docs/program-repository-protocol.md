@@ -39,7 +39,7 @@ user/p0-programs/<64 lowercase hex chars>.wasm
 - Management writes a complete new file and uses the invalidation protocol
   below; Program 0 only reads.
 
-## Shared RAM layout (ABI 3.2 arena)
+## Shared RAM layout (ABI 3.3 arena)
 
 Absolute byte offsets in the kernel-provided shared RAM object:
 
@@ -73,15 +73,13 @@ remain held after a trap; the supervisor converts traps into return values
 so recovery never depends on Program 0 cleanup. Do not reuse the registry
 lease byte at 80 or the cache slots for application locking.
 The cache is one bounded entry. Programs beyond the current executable size
-limit are rejected. Program 0 ensures a region of at least 2_096_128 bytes. The kernel's
-relative seek and truncate operations are not an atomic grow-only primitive.
-During instance startup, complete one invocation (including a rejected
-unknown-ID request) before allowing concurrent invocations of programs that
-resize RAM beyond this region. A cooperating program must preserve the
-reserved prefix and must not truncate it while the dispatcher is active.
-After initialization, a Program 0 request checks for the existing capacity
-and does not truncate a larger RAM object. This is a cooperative protocol
-obligation, not a kernel-enforced restriction on trusted programs.
+limit are rejected. Program 0 ensures a region of at least 2_096_128 bytes
+with `truncate(ram_fd, 2_096_128, -1)`. The kernel compares and grows shared
+RAM in one operation, so two requests starting from an empty object do not
+need a warmup request or a startup gate, and a smaller minimum cannot shrink
+a larger object. A cooperating program must still preserve the reserved
+prefix and must not set a maximum that shrinks through it; the kernel does
+not enforce that layout.
 
 ## Cache protocol (Program 0, reader)
 
@@ -135,7 +133,7 @@ across its own supervised mutation worker evaluation.
   result is invalid.
 
 There is no callback gateway. Every evaluated program imports the same fixed
-`skrynia_v3_2` kernel imports and configured `syscall` FFI as the root, with
+`skrynia_v3_3` kernel imports and configured `syscall` FFI as the root, with
 entrypoint `skrynia_main(input_fd, output_fd) -> i32` against its own private
 memory. The pure Rust `skrynia-program-repository` crate exports the common
 path encoding, size bounds and absolute layout constants; independent

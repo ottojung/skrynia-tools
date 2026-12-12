@@ -1,4 +1,4 @@
-//! Owner-approved ABI 3.2 (`skrynia_v3_2`): 21 fixed functions.
+//! Owner-approved ABI 3.3 (`skrynia_v3_3`): 21 fixed functions.
 //!
 //! Every buffer pointer and length is `u64` and addresses this instance's
 //! ordinary exported linear memory named `memory`. Paths, randomness and bulk
@@ -9,7 +9,7 @@
 
 #[cfg(target_arch = "wasm32")]
 #[allow(dead_code)]
-#[link(wasm_import_module = "skrynia_v3_2")]
+#[link(wasm_import_module = "skrynia_v3_3")]
 unsafe extern "C" {
     pub fn open_ram() -> i32;
     pub fn open_disk(path: u64, len: u64, mode: u32) -> i32;
@@ -19,7 +19,7 @@ unsafe extern "C" {
     pub fn read1(fd: i32) -> i32;
     pub fn write1(fd: i32, byte: u32) -> i32;
     pub fn seek(fd: i32, shift: i64) -> i64;
-    pub fn truncate(fd: i32, size: u64) -> i32;
+    pub fn truncate(fd: i32, min: i64, max: i64) -> i32;
     pub fn mkdir(path: u64, len: u64, mode: u32) -> i32;
     pub fn exists(path: u64, len: u64) -> i32;
     pub fn is_dir(path: u64, len: u64) -> i32;

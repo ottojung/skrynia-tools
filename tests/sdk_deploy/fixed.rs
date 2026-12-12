@@ -14,15 +14,25 @@ fn deployment_checks_fixed_namespace_and_exact_signatures() {
     let sig = fixed("read").unwrap();
     let read = need(MODULE, sig.name, &sig.params, &sig.results);
     assert_eq!(check_imports(&[read], &[]), DeployCheck::Ready);
-    let retired = need("skrynia", "read1", &[ValType::I32], &[ValType::I32]);
+    let retired = need(
+        "skrynia_v3_2",
+        "truncate",
+        &[ValType::I32, ValType::I64],
+        &[ValType::I32],
+    );
     assert_eq!(
         check_imports(&[retired], &[]),
-        DeployCheck::ForbiddenModule("skrynia".into())
+        DeployCheck::ForbiddenModule("skrynia_v3_2".into())
     );
-    let wrong = need(MODULE, "read", &[ValType::I32], &[ValType::I64]);
+    let wrong = need(
+        MODULE,
+        "truncate",
+        &[ValType::I32, ValType::I64],
+        &[ValType::I32],
+    );
     assert_eq!(
         check_imports(&[wrong], &[]),
-        DeployCheck::SignatureMismatch("read".into())
+        DeployCheck::SignatureMismatch("truncate".into())
     );
     let unknown = need(MODULE, "copy", &[ValType::I32; 4], &[]);
     assert_eq!(

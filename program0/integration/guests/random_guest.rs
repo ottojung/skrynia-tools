@@ -1,7 +1,7 @@
 //! Verify the direct-ABI random-fill import and response before filesystem
 //! mutations: two 128-bit fills succeed and differ.
 
-#[link(wasm_import_module = "skrynia_v3_2")]
+#[link(wasm_import_module = "skrynia_v3_3")]
 unsafe extern "C" {
     fn read(fd: i32, dst: u64, len: u64) -> i64;
     fn write(fd: i32, src: u64, len: u64) -> i64;

@@ -3,7 +3,7 @@
 //! kernel enforces explicit `user/` root tokens and descriptor modes.
 //! Writable fixture data lives in the user root, never the operator root.
 
-#[link(wasm_import_module = "skrynia_v3_2")]
+#[link(wasm_import_module = "skrynia_v3_3")]
 unsafe extern "C" {
     fn open_disk(path: u64, len: u64, mode: u32) -> i32;
     fn close(fd: i32) -> i32;

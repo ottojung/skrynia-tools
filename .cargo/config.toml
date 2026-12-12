@@ -1,2 +1,2 @@
 # Direct-ABI guests export only `memory` and `skrynia_main`; no indirect
-# table or supplied callback function exists in ABI 3.2.
+# table or supplied callback function exists in ABI 3.3.

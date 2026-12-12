@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Disposable check that the pinned kernel advertises ABI 3.2.
+"""Disposable check that the pinned kernel advertises ABI 3.3.
 
 Verifies the /version identity in source and the fixed import namespace in
 the compiled binary. No deployment state, credentials or production data.
@@ -9,7 +9,7 @@ import argparse
 import hashlib
 import pathlib
 
-ABI = "skrynia_v3_2"
+ABI = "skrynia_v3_3"
 
 
 def main() -> int:
@@ -19,11 +19,11 @@ def main() -> int:
     args = ap.parse_args()
     version = (args.kernel_source / "rust-server/src/sys/version.rs").read_text()
     if f'"abi": "{ABI}"' not in version:
-        raise SystemExit("kernel /version does not advertise skrynia_v3_2")
+        raise SystemExit("kernel /version does not advertise skrynia_v3_3")
     binary = args.kernel_bin.read_bytes()
     if ABI.encode() not in binary:
-        raise SystemExit("compiled kernel has no skrynia_v3_2 import namespace")
-    print("KERNEL_ABI_V3_2_OK", ABI, hashlib.sha256(binary).hexdigest())
+        raise SystemExit("compiled kernel has no skrynia_v3_3 import namespace")
+    print("KERNEL_ABI_V3_3_OK", ABI, hashlib.sha256(binary).hexdigest())
     return 0
 
 

@@ -1,6 +1,6 @@
 # Program 0 on the target ABI
 
-Derivative design for owner-approved ABI 3.2. Program 0 is a
+Derivative design for owner-approved ABI 3.3. Program 0 is a
 transport-agnostic program-ID dispatcher with no gateway, no authorization
 and no application policy. No embedded kernel program, no production
 deployment. Intent: `docs/intent-records/program-dispatch.md`; repository
@@ -9,7 +9,7 @@ protocol: `docs/program-repository-protocol.md`.
 ## Entry and boundaries
 
 The kernel calls the root export `skrynia_main(input_fd, output_fd) -> i32`.
-Fixed imports use `skrynia_v3_2`; u64 buffer pointers address the caller's
+Fixed imports use `skrynia_v3_3`; u64 buffer pointers address the caller's
 exported linear memory. The caller supplies `[32-byte program ID][payload]`.
 P0 reads the opaque ID, loads `user/p0-programs/<64 lowercase hex>.wasm`
 from disk (through the bounded shared-RAM cache) into its private memory
@@ -17,7 +17,7 @@ using bulk read, then calls one
 `eval(code, size, input_fd, output_fd)` with the payload still unread on the
 input handle. Code is snapshotted by the kernel before execution. There is
 no token, no authentication scheme and no mandatory gateway. The evaluated
-program imports the same fixed `skrynia_v3_2` imports and configured
+program imports the same fixed `skrynia_v3_3` imports and configured
 `syscall` FFI as the root, with entrypoint
 `skrynia_main(input_fd, output_fd) -> i32` against its own private memory.
 No callback import, selector or indirect table exists.
@@ -25,8 +25,9 @@ No callback import, selector or indirect table exists.
 ## Dispatch order and recovery
 
 1. Read the 32-byte ID; a truncated ID fails before any evaluation.
-2. Open a private RAM view and grow it to the cache bound if needed,
-   without shrinking an already larger object.
+2. Open a private RAM view and call `truncate(fd, required, -1)` to ensure
+   cache capacity atomically. A larger object is never shrunk, and the first
+   concurrent requests need no warmup.
 3. Claim one owner tag, then load under the registry lease (disk fallback
    on contention); a half-written cache refill never becomes valid.
 4. Release the owner tag. The registry lease is already released inside the
@@ -64,4 +65,4 @@ overwrite its reserved RAM.
   trap. Recovery is application userland (supervisor claims, worker runs,
   supervisor releases on all eval outcomes); see the application lock byte
   in the repository protocol.
-- Old-ABI qualification evidence is historical and not acceptance of 3.2.
+- Old-ABI qualification evidence is historical and not acceptance of 3.3.

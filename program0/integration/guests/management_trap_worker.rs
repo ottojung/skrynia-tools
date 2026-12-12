@@ -1,6 +1,6 @@
 //! Prove that an authenticated management worker executes while the
 //! supervisor holds its registry lease, then deliberately trap.
-#[link(wasm_import_module = "skrynia_v3_2")]
+#[link(wasm_import_module = "skrynia_v3_3")]
 unsafe extern "C" {
     fn open_ram() -> i32;
     fn seek(fd: i32, shift: i64) -> i64;
@@ -29,6 +29,11 @@ pub extern "C" fn skrynia_main(input_fd: i32, output_fd: i32) -> i32 {
     if unsafe { write(output_fd, marker.as_ptr() as u64, marker.len() as u64) }
         != marker.len() as i64
     {
+        return -5;
+    }
+    // The client only sends this byte after receiving the marker. Trap
+    // after that handshake so transport scheduling cannot hide the witness.
+    if unsafe { read(input_fd, byte.as_mut_ptr() as u64, 1) } != 1 || byte[0] != 0xA5 {
         return -5;
     }
     core::arch::wasm32::unreachable();

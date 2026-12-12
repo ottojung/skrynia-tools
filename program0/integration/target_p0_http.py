@@ -7,6 +7,7 @@ import concurrent.futures
 import hashlib
 from pathlib import Path
 import tempfile
+import threading
 
 from http_support import check_sha
 from program_id_lifecycle import Machine
@@ -23,19 +24,21 @@ def run(args, base):
         (registry / (ident.hex() + '.wasm')).write_bytes(guest.read_bytes())
     machine = Machine(base, args.kernel, args.p0)
     with machine.running():
-        payload = b'public-dispatch\x00\xff'
-        machine.invoke(ECHO_ID, payload, payload)
-        machine.reject(b'\x00' * 31)
-        machine.reject(b'\x00' * 32 + payload)
-        machine.reject(TRAP_ID + b'trap')
-        machine.invoke(ECHO_ID, payload, payload)
-        # Concurrent requests are bounded by the dispatcher owner-slot budget.
+        # No invocation has warmed shared RAM. Start a group together,
+        # within the dispatcher owner-slot budget.
+        start = threading.Barrier(8, timeout=10)
         def invoke(i):
+            start.wait()
             payload = (f'parallel-{i:03d}-'.encode() + bytes([i])) * 20
             machine.invoke(ECHO_ID, payload, payload)
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(invoke, range(16)))
-    print('PASS public dispatch, unknown/truncated IDs, trap recovery, 16 concurrent requests')
+        payload = b'public-dispatch\x00\xff'
+        machine.reject(b'\x00' * 31)
+        machine.reject(b'\x00' * 32 + payload)
+        machine.reject(TRAP_ID + b'trap')
+        machine.invoke(ECHO_ID, payload, payload)
+    print('PASS cold concurrent dispatch, unknown/truncated IDs and trap recovery')
 
 
 def main():

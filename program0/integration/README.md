@@ -4,7 +4,7 @@ The real disposable fixtures boot the pinned generic kernel with Program 0
 as root and ordinary direct-ABI programs provisioned in the user repository.
 They never use production data or a global bearer credential. Every evaluated
 program exports `skrynia_main(input_fd, output_fd)` and imports the same
-`skrynia_v3_2` functions as the root; there is no callback selector or
+`skrynia_v3_3` functions as the root; there is no callback selector or
 gateway.
 
 The `Program ID lifecycle` workflow builds and tests:

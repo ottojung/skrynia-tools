@@ -2,14 +2,13 @@
 //! Byte 0 of shared RAM is the grant-service lock byte; roles come from the
 //! request payload. A trapped holder must be recovered by a later request.
 
-#[link(wasm_import_module = "skrynia_v3_2")]
+#[link(wasm_import_module = "skrynia_v3_3")]
 unsafe extern "C" {
     fn open_ram() -> i32;
     fn close(fd: i32) -> i32;
     fn read(fd: i32, dst: u64, len: u64) -> i64;
     fn write(fd: i32, src: u64, len: u64) -> i64;
-    fn seek(fd: i32, shift: i64) -> i64;
-    fn truncate(fd: i32, size: u64) -> i32;
+    fn truncate(fd: i32, min: i64, max: i64) -> i32;
     fn cas1(fd: i32, offset: u64, expected: i32, desired: i32) -> i32;
     fn open_disk(path: u64, len: u64, mode: u32) -> i32;
     fn exists(path: u64, len: u64) -> i32;
@@ -31,10 +30,10 @@ fn ram() -> i32 {
     if fd < 0 {
         return fd;
     }
-    let mut probe = [0u8; 1];
-    unsafe { seek(fd, 0) };
-    if unsafe { read(fd, probe.as_mut_ptr() as u64, 1) } == 0 {
-        let _ = unsafe { truncate(fd, 1) };
+    let status = unsafe { truncate(fd, 1, -1) };
+    if status != 0 {
+        unsafe { close(fd) };
+        return status;
     }
     fd
 }

@@ -1,5 +1,5 @@
 //! Program 0: transport-agnostic program-ID dispatcher.
-//! ABI 3.2, no kernel application policy, no gateway: it reads the
+//! ABI 3.3, no kernel application policy, no gateway: it reads the
 //! program ID, coherently loads code, and calls `eval` directly.
 #[cfg(any(target_arch = "wasm32", test))]
 mod abi;

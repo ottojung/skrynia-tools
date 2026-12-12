@@ -24,7 +24,7 @@ TARGET = {
     "read1": ((I32,), (I32,)),
     "write1": ((I32, I32), (I32,)),
     "seek": ((I32, I64), (I64,)),
-    "truncate": ((I32, I64), (I32,)),
+    "truncate": ((I32, I64, I64), (I32,)),
     "sync": ((I32,), (I32,)),
     "mkdir": ((I64, I64, I32), (I32,)),
     "exists": ((I64, I64), (I32,)),
@@ -61,7 +61,7 @@ def section(sid: int, body: bytes) -> bytes:
     return bytes((sid,)) + uv(len(body)) + body
 
 
-def wasm(fixed_module: str = "skrynia_v3_2", read_params=None, exports=True) -> bytes:
+def wasm(fixed_module: str = "skrynia_v3_3", read_params=None, exports=True) -> bytes:
     read_params = read_params or TARGET["read"][0]
     inventory = []
     for name in REQUIRED:
@@ -119,7 +119,7 @@ class AbiFixtureTests(unittest.TestCase):
     def test_wrong_bulk_signature_is_rejected(self):
         _, target = self.check(wasm(read_params=(I32, I32, I32)))
         self.assertNotEqual(target.returncode, 0)
-        self.assertIn("wrong ABI 3.2 signature", target.stderr)
+        self.assertIn("wrong ABI 3.3 signature", target.stderr)
 
     def test_missing_memory_export_is_rejected(self):
         _, target = self.check(wasm(exports=False))

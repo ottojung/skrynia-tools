@@ -1,7 +1,7 @@
-# Direct SDK for ordinary guests (ABI 3.2)
+# Direct SDK for ordinary guests (ABI 3.3)
 
 Every evaluated program is an ordinary guest: it imports the same fixed
-`skrynia_v3_2` kernel imports and configured `syscall` FFI as the root,
+`skrynia_v3_3` kernel imports and configured `syscall` FFI as the root,
 against its own private linear memory, with entrypoint
 `skrynia_main(input_fd: i32, output_fd: i32) -> i32`. Buffer addresses are
 u64 offsets into the instance's exported `memory`. There is no callback
@@ -14,12 +14,18 @@ invalid.
 The 21 fixed imports are inventoried in `src/sdk::abi` (`MODULE`,
 `fixed`, `names`); deployment-time selection is `check_imports` and
 discovery shapes are `parse_list`/`parse_version` (the `/version` document
-advertises `"abi":"skrynia_v3_2"`). Scalar decoding is `src/sdk::scalar`
+advertises `"abi":"skrynia_v3_3"`). Scalar decoding is `src/sdk::scalar`
 (`read1`, `write1`, `seek`, `cas1`, `bulk`) and `eval_status` maps an eval
 result to success only on exact zero. `eval(code, size, input_fd, output_fd)`
 snapshots code from the caller's memory, runs it with a fresh store and
 the moved descriptor table, and restores the table on every outcome:
-handles keep their identity and cursors, and nothing is closed implicitly.
+handles keep their identity, child changes to the table or cursors remain,
+and nothing is closed implicitly.
+
+Size a writable file or shared RAM with `truncate(fd, min, max)`. The two
+bounds are signed 64-bit lengths; `-1` omits a bound. Use `(n, n)` for
+exact sizing, or `(required, -1)` to grow only. The kernel clamps the
+current length in one operation and leaves descriptor cursors unchanged.
 
 ## Shared guest helpers
 
@@ -30,7 +36,8 @@ inventory, so guests do not duplicate it:
   chunked staged writes, atomic same-directory renames with parent syncs,
   recoverable removal and directory listing. Only `ENOENT` means absence.
 - `Lock::new(byte, tag)`: stateless shared-RAM CAS lock at a caller-chosen
-  byte. Each operation opens, sizes, CASes and closes its own RAM view.
+  byte. Each operation opens a RAM view, ensures the byte exists with
+  minimum-only truncation, performs one CAS and closes the view.
 - `Random` / `fill`: kernel entropy for secret IDs.
 - `read_all` / `write_all`: whole-buffer transport pumps over explicit fds.
 - `hex`: lowercase hex for temporary names.

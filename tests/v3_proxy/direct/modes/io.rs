@@ -1,7 +1,7 @@
 //! Transport descriptor helpers shared by the direct-ABI probes.
 //! The kernel passes both handles to `skrynia_main`; there is no framing.
 
-#[link(wasm_import_module = "skrynia_v3_2")]
+#[link(wasm_import_module = "skrynia_v3_3")]
 unsafe extern "C" {
     fn read(fd: i32, dst: u64, len: u64) -> i64;
     fn write(fd: i32, src: u64, len: u64) -> i64;

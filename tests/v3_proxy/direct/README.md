@@ -2,7 +2,7 @@
 
 `real_scope.py` runs the real compiled Program0 and a synthetic ordinary WASM
 guest against a disposable generic kernel. The guest uses the same
-`skrynia_v3_2` imports and `skrynia_main(input_fd, output_fd)` entrypoint as the
+`skrynia_v3_3` imports and `skrynia_main(input_fd, output_fd)` entrypoint as the
 root. The fixture verifies that the evaluated program reaches both the
 operator and user roots directly, that the kernel still rejects malformed root
 tokens, traversal, absolute paths and symlink escapes, that a closed descriptor

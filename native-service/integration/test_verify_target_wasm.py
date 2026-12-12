@@ -13,7 +13,7 @@ def name(text):
 
 
 def module(result=0x7e, entry_params=b"\x02\x7f\x7f", start_section=False,
-           namespace="skrynia_v3_2", field="read", entry="skrynia_main"):
+           namespace="skrynia_v3_3", field="read", entry="skrynia_main"):
     types = b"\x02\x60\x03\x7f\x7e\x7e\x01" + bytes([result])
     types += b"\x60" + entry_params + b"\x01\x7f"
     imports = b"\x01" + name(namespace) + name(field) + b"\x00\x00"

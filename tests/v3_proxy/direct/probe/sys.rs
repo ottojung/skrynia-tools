@@ -1,7 +1,7 @@
-//! Fixed `skrynia_v3_2` imports used by the direct probe.
+//! Fixed `skrynia_v3_3` imports used by the direct probe.
 #![allow(dead_code)]
 
-#[link(wasm_import_module = "skrynia_v3_2")]
+#[link(wasm_import_module = "skrynia_v3_3")]
 unsafe extern "C" {
     pub fn open_disk(path: u64, len: u64, mode: u32) -> i32;
     pub fn close(fd: i32) -> i32;

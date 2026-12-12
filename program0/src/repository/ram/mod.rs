@@ -1,5 +1,6 @@
 use super::{abi, alloc};
 mod io;
+mod memory;
 /// Always query the descriptor cursor: a failed or partial transfer may
 /// have advanced it, and seek failures cannot justify a guessed position.
 pub(super) struct Ram {

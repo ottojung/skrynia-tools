@@ -103,6 +103,22 @@ class Machine:
         return body[4:]
 
 
+@contextmanager
+def hidden_files(registry, *ids):
+    # This is a disposable test only. Absent files make any disk read fail.
+    hidden = []
+    try:
+        for ident in ids:
+            original = registry / (ident.hex() + ".wasm")
+            hidden_path = original.with_suffix(".hidden")
+            original.rename(hidden_path)
+            hidden.append((original, hidden_path))
+        yield
+    finally:
+        for original, hidden_path in reversed(hidden):
+            hidden_path.rename(original)
+
+
 def run(args, base: Path):
     registry = base / "user/p0-programs"
     registry.mkdir(parents=True)
@@ -141,12 +157,21 @@ def run(args, base: Path):
         machine.invoke(first, b"opaque\x00\xff", b"opaque\x00\xff")
         machine.invoke(first, b"cache hit", b"cache hit")
         machine.invoke(second, b"opaque", b"marker")
+        with hidden_files(registry, first, second):
+            for _ in range(3):
+                machine.invoke(first, b"cached echo", b"cached echo")
+                machine.invoke(second, b"cached marker", b"marker")
         machine.manage(1, first + marker, -100, credential=bytes(32))
         machine.invoke(first, b"unchanged", b"unchanged")
         machine.manage(1, first + marker)
         machine.invoke(first, b"replaced", b"marker")
+        with hidden_files(registry, second):
+            machine.invoke(second, b"unchanged cache", b"marker")
         machine.manage(2, second)
         machine.reject(second + b"deleted")
+        with hidden_files(registry, first):
+            machine.invoke(first, b"other removal leaves cache", b"marker")
+        print("PASS multiple resident IDs, no hot disk reads, and selective invalidation")
         machine.manage(2, second, -102)
         assert not list(registry.glob("*.tmp"))
         print("PASS public dispatch, rejected IDs, management authorization, create/modify/delete")

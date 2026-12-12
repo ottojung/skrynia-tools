@@ -1,5 +1,5 @@
 //! Authorization, lock, validation and cache failures.
-use super::{WASM, machine, request, verifier};
+use super::{ID, WASM, machine, program_path, request, verifier};
 use skrynia_native_service::direct::fake;
 
 fn status(request: &[u8]) -> [u8; 4] {
@@ -38,11 +38,16 @@ fn malformed_code_is_invalid() {
 }
 
 #[test]
-fn unexpected_cache_byte_is_uncertain() {
-    fake::seed(vec![], vec![verifier()]);
+fn damaged_cache_index_prevents_managed_replace() {
+    fake::seed(vec![], vec![verifier(), (program_path(&ID), WASM.to_vec())]);
     fake::S.with(|s| {
-        s.borrow_mut().ram.resize(118, 0);
-        s.borrow_mut().ram[117] = 5;
+        let mut s = s.borrow_mut();
+        s.ram
+            .resize(skrynia_program_repository::cache::INITIAL_END as usize, 0);
+        // The selected bucket must be valid before an existing program can change.
+        s.ram[128 + usize::from(ID[0]) * 17] = 2;
     });
-    assert_eq!(status(&request(0, WASM)), (-104i32).to_le_bytes());
+    let payload = [ID.as_slice(), b"\0asm\x01\0\0\0new"].concat();
+    assert_eq!(status(&request(1, &payload)), (-104i32).to_le_bytes());
+    fake::S.with(|s| assert_eq!(s.borrow().files[&program_path(&ID)], WASM));
 }

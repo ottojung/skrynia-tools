@@ -22,7 +22,7 @@ fn code_accepts_exact_capacity_without_shared_staging() {
 #[test]
 fn ensure_never_shrinks_existing_ram() {
     let (_, _, ram) = fake::seed(vec![], vec![]);
-    let beyond = repository::CACHE_END + 50;
+    let beyond = repository::INITIAL_END + 50;
     let len = i64::try_from(beyond + 10).unwrap();
     assert_eq!(unsafe { abi::truncate(ram, len, len) }, 0);
     assert_eq!(unsafe { abi::seek(ram, beyond as i64) }, beyond as i64);

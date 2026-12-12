@@ -14,7 +14,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=SKRYNIA_MGMT_WORKER_WASM");
 }
 
-fn resolve(_target: &str) -> PathBuf {
+fn resolve(target: &str) -> PathBuf {
     if let Ok(forced) = std::env::var("SKRYNIA_MGMT_WORKER_WASM") {
         let path = PathBuf::from(forced);
         if path.is_file() {
@@ -34,18 +34,20 @@ fn resolve(_target: &str) -> PathBuf {
         .join("wasm32-unknown-unknown")
         .join(profile)
         .join(name);
-    let _ = _target;
     if found.is_file() {
         return found;
     }
-    // This build script also runs while building the worker crate itself
-    // (it depends on this library), so a missing worker must not fail the
-    // build: embed a placeholder and warn. The supervisor artifact only
-    // works when the worker was built first; see the README build order.
-    println!(
-        "cargo:warning=worker WASM not found at {}; build skrynia-program-management-worker first (see program-management/README.md)",
-        found.display()
-    );
+    // The worker depends on this library with supervisor-entry disabled.
+    // Host tests also need no executable worker. A real supervisor WASM,
+    // however, must never silently contain a nonfunctional placeholder.
+    if target == "wasm32-unknown-unknown"
+        && std::env::var_os("CARGO_FEATURE_SUPERVISOR_ENTRY").is_some()
+    {
+        panic!(
+            "missing management worker at {}; build skrynia-program-management-worker first",
+            found.display()
+        );
+    }
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let placeholder = out.join("empty.wasm");
     std::fs::write(&placeholder, b"\0asm\x01\0\0\0").expect("placeholder worker");

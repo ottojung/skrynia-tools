@@ -1,55 +1,39 @@
-//! Locate the prebuilt mutation worker WASM for the supervisor artifact.
-//!
-//! Build the worker first, then this crate, e.g.:
-//! `cargo build --target wasm32-unknown-unknown -p skrynia-program-management-worker`
-//! then `cargo build --target wasm32-unknown-unknown -p skrynia-program-management`.
-//! Override the location with `SKRYNIA_MGMT_WORKER_WASM`.
+//! Only the installed WASM supervisor embeds the compiled mutation worker.
 use std::path::{Path, PathBuf};
 
 fn main() {
-    let target = std::env::var("TARGET").unwrap_or_default();
-    let path = resolve(&target);
+    println!("cargo:rerun-if-env-changed=SKRYNIA_MGMT_WORKER_WASM");
+    if std::env::var("TARGET").as_deref() != Ok("wasm32-unknown-unknown")
+        || std::env::var_os("CARGO_FEATURE_SUPERVISOR_ENTRY").is_none()
+    {
+        return;
+    }
+    let candidate = std::env::var_os("SKRYNIA_MGMT_WORKER_WASM")
+        .map(PathBuf::from)
+        .unwrap_or_else(default_path);
+    let path = candidate.canonicalize().unwrap_or_else(|err| {
+        panic!(
+            "management worker {}: {err}; build skrynia-program-management-worker first",
+            candidate.display()
+        )
+    });
+    let bytes = std::fs::read(&path).expect("read compiled management worker");
+    assert!(
+        bytes.len() > 8 && bytes.starts_with(b"\0asm\x01\0\0\0"),
+        "management worker {} is not a nonempty version-1 WASM module",
+        path.display()
+    );
     println!("cargo:rustc-env=MGMT_WORKER_WASM={}", path.display());
     println!("cargo:rerun-if-changed={}", path.display());
-    println!("cargo:rerun-if-env-changed=SKRYNIA_MGMT_WORKER_WASM");
 }
 
-fn resolve(target: &str) -> PathBuf {
-    if let Ok(forced) = std::env::var("SKRYNIA_MGMT_WORKER_WASM") {
-        let path = PathBuf::from(forced);
-        if path.is_file() {
-            return path;
-        }
-        panic!(
-            "SKRYNIA_MGMT_WORKER_WASM={} is not a file; build skrynia-program-management-worker first",
-            path.display()
-        );
-    }
+fn default_path() -> PathBuf {
     let profile = std::env::var("PROFILE").unwrap_or_else(|_| "debug".into());
-    let name = "skrynia_program_management_worker.wasm";
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let found = std::env::var("CARGO_TARGET_DIR")
+    std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| root.join("target"))
+        .unwrap_or_else(|| root.join("target"))
         .join("wasm32-unknown-unknown")
         .join(profile)
-        .join(name);
-    if found.is_file() {
-        return found;
-    }
-    // The worker depends on this library with supervisor-entry disabled.
-    // Host tests also need no executable worker. A real supervisor WASM,
-    // however, must never silently contain a nonfunctional placeholder.
-    if target == "wasm32-unknown-unknown"
-        && std::env::var_os("CARGO_FEATURE_SUPERVISOR_ENTRY").is_some()
-    {
-        panic!(
-            "missing management worker at {}; build skrynia-program-management-worker first",
-            found.display()
-        );
-    }
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let placeholder = out.join("empty.wasm");
-    std::fs::write(&placeholder, b"\0asm\x01\0\0\0").expect("placeholder worker");
-    placeholder
+        .join("skrynia_program_management_worker.wasm")
 }

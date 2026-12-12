@@ -121,7 +121,9 @@ Invalidation and durable mutation are one lease interval. A cache miss holds
 the lease continuously through disk read and cache fill, so a stale snapshot
 cannot be published after invalidation. Contended readers use atomic disk
 snapshots without filling the cache. Management must publish via same-directory
-rename, never in-place writes. No lease spans evaluation.
+rename, never in-place writes. A Program 0 reader lease never spans
+evaluation; only the ordinary management supervisor holds its writer lease
+across its own supervised mutation worker evaluation.
 
 ## Bounds and errors
 

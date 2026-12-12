@@ -21,6 +21,8 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo test --locked --workspace --all-targets
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Management worker build contract
+        run: python3 program-management/tests/test_worker_build.py
       - name: ABI 3.2 publication fixture self-tests
         run: python3 publication-root/tests/test_abi_fixtures.py
       - name: Guest import-surface verifier regression

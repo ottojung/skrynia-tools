@@ -43,7 +43,10 @@ async fn unpublish(AxumState(state): AxumState<Arc<fs::State>>, body: Bytes) -> 
 
 fn respond(state: &Arc<fs::State>, body: &[u8], publish: bool) -> (StatusCode, Vec<u8>) {
     let code = match abi::decode(body) {
-        Ok(ticket) => fs::call(state, ticket, publish),
+        Ok(ticket) => match fs::call(state, ticket, publish) {
+            Ok(code) => code,
+            Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Vec::new()),
+        },
         Err(_) => return (StatusCode::BAD_REQUEST, Vec::new()),
     };
     (StatusCode::OK, abi::encode(code))

@@ -1,26 +1,32 @@
-//! Mutation of the final publication node. A racing creation or removal is
-//! reconciled against the exact target, never against a bare name.
+//! The only public file mutations: replace using one rename, or unlink.
 
-use super::abi;
-use std::ffi::{CStr, CString};
+use super::{abi, staging};
+use std::ffi::CStr;
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
 
-pub(super) fn create(dir: &OwnedFd, name: &CStr, target: &Path) -> u32 {
-    let value = match CString::new(target.as_os_str().as_bytes()) {
-        Ok(value) => value,
-        Err(_) => return abi::INVALID_PATH,
+pub(super) fn replace(
+    stage: &OwnedFd,
+    dir: &OwnedFd,
+    name: &CStr,
+    source: OwnedFd,
+) -> Result<(), u32> {
+    let pending = staging::Pending::link(stage, &source)?;
+    let rc = unsafe {
+        libc::renameat(
+            stage.as_raw_fd(),
+            pending.name().as_ptr(),
+            dir.as_raw_fd(),
+            name.as_ptr(),
+        )
     };
-    let rc = unsafe { libc::symlinkat(value.as_ptr(), dir.as_raw_fd(), name.as_ptr()) };
-    if rc == 0 { abi::OK } else { abi::DEST_CONFLICT }
+    if rc == 0 { Ok(()) } else { Err(abi::IO_ERROR) }
 }
 
-pub(super) fn remove(dir: &OwnedFd, name: &CStr) -> u32 {
+pub(super) fn remove(dir: &OwnedFd, name: &CStr) -> Result<(), u32> {
     let rc = unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) };
     if rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT) {
-        abi::OK
+        Ok(())
     } else {
-        abi::IO_ERROR
+        Err(abi::IO_ERROR)
     }
 }

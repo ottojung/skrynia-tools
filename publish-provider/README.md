@@ -11,35 +11,75 @@ The kernel sees only a numeric ticket. Path data crosses the boundary through
 an **operator-private mailbox**, never through the kernel RAM or a public HTTP
 parameter. The provider binds a loopback address only and exposes exactly one GET discovery endpoint and two POST operation endpoints. It never serves source bytes and never reads kernel memory.
 
-There are three disjoint roots, mounted separately:
+Configure four disjoint roots:
 
 | Environment variable | Provider access | Purpose |
 | --- | --- | --- |
-| `PATH_TO_PUBLICATION_REQUESTS` | read-only | Operator-private mailbox of ticket files |
-| `PATH_TO_SKRYNIA_DISK` | read-only | Source artifact root, separate from the publication instance's operator root and mailbox |
-| `PATH_TO_NGINX_SKRYNIA_ROOT` | read/write | Publication symlinks served by nginx |
+| `PATH_TO_PUBLICATION_REQUESTS` | read-only | Private mailbox of ticket files |
+| `PATH_TO_SKRYNIA_DISK` | lookup only | Approved source-artifact root; not a web root |
+| `PATH_TO_PUBLICATION_STAGE` | read/write | Private staging for pending hard links |
+| `PATH_TO_NGINX_SKRYNIA_ROOT` | read/write | Provider-owned document root; nginx mounts only this subtree, read-only |
 
-The same relative path is the key in both the source and publication roots.
-`publish` resolves `PATH_TO_SKRYNIA_DISK/<rel>`, creates missing parent
-directories under `PATH_TO_NGINX_SKRYNIA_ROOT`, then creates a symlink whose
-**absolute target** is the corresponding source file. `unpublish` removes only
-that matching symlink; it never unlinks the source, a regular file, or a
-symlink with a different target.
+The same relative path is the source and public key. On `publish`, the
+provider pins the inspected regular source inode, makes a hard link in
+private staging, and atomically renames that link to the public key. There
+is no copy, content read or hash: work is independent of file size, though
+path depth and filesystem metadata I/O still cost time. A symlink, directory
+or special file at the destination is a conflict. Existing regular output
+can be replaced; only this provider may write the public and staging roots.
+`unpublish` removes only the named public link, even if its private source
+name is now absent. Already-open files and external caches are not revoked.
 
-The source root must be mounted at the **identical absolute path** inside the
-nginx container, because the symlink target is an absolute path. nginx needs
-read + execute permission on every source ancestor and on the publication
-directory, and symlink following must be enabled (`disable_symlinks off`).
-The mailbox root must never be mounted into nginx or any public document root.
-All three roots (requests/mailbox, source disk and nginx publication) must be
-disjoint in **both** directions, enforced at startup: a mailbox nested under the
-source root could otherwise be published by a generic relative path. The
-publication VM boots its own user root containing only the mailbox; the source
-artifact disk is a separate read-only root. The nginx publication
-root must be owned exclusively by this provider; external writers can race the
-inspect/remove step and cause fail-closed conflicts. Published source ancestors
-must remain trusted/immutable for the publication lifetime, because symlink
-resolution follows the live absolute source path.
+Do not edit or truncate published source inodes in place. The public link
+shares the same inode and would show those edits immediately. Finish writing
+and sync each new file before atomically replacing the private source with the
+new inode. Neither replacing nor deleting that private name changes the
+public content; explicitly publish the key again to switch it, or unpublish
+to remove it. This is also the rule for a mutable pointer such as
+`active.json`. Repeated publication of the same inode keeps the public link
+unchanged. Unpublishing an absent name succeeds.
+
+### Operator layout
+
+ABI-created storage is private by default. Never put the ABI storage,
+operator directory, mailbox or publication staging under a web-served root.
+For example, mount one host directory as `/srv/publication` in the provider
+container, with three disjoint subdirectories:
+
+```text
+/srv/publication/source   PATH_TO_SKRYNIA_DISK
+/srv/publication/stage    PATH_TO_PUBLICATION_STAGE
+/srv/publication/public   PATH_TO_NGINX_SKRYNIA_ROOT
+```
+
+The source, stage and public directories must share **one mount in the
+provider's namespace**, not separate binds of the same filesystem. Startup
+checks Linux mount IDs. There is no cross-mount copy fallback. Configure the
+provider under the source inode owner's UID for Linux hard-link permissions
+and provide its normal private `/proc/self/fd` view. The provider does not
+write the source's bytes or permissions; a dedicated separate read-only
+source bind would prevent hard-linking. Stage is private to the provider.
+Keep the mailbox separate from the source tree and bind it read-only at
+`/srv/publication-requests`.
+
+For a grants deployment, point the source at private
+`user/grant-service/store` and the mailbox at
+`user/grant-service/publication-requests`; arrange the public and stage
+directories on the same mount, outside all ABI-controlled roots. The kernel
+must never see either public or staging storage within its ABI roots.
+Mount **only** the host public directory read-only at, for example,
+`/srv/public` in nginx:
+
+```nginx
+root /srv/public;
+disable_symlinks on;
+```
+
+Do not mount the common parent or source in nginx. Hard links preserve source
+inode modes; the operator must ensure nginx can read files explicitly selected
+for publication (for example, a suitable host umask or ACL), while keeping
+private directories inaccessible. Provision an empty provider-owned public
+directory. Do not reuse a directory of old symlinks as the static root.
 
 ## Syscall ABI
 
@@ -72,9 +112,13 @@ Result codes (u32 bit patterns):
 | 1 | missing, non-regular or symlinked ticket file |
 | 2 | invalid path bytes/grammar |
 | 3 | invalid source: absent, non-regular, or symlinked source/ancestor |
-| 4 | destination conflict: real file, wrong symlink target, or symlinked ancestor |
-| 5 | I/O error |
+| 4 | destination conflict: symlink, directory/special file at the key, or obstructed ancestor |
+| 5 | I/O error before publishing or removing the public name |
 | 6 | internal invariant failure |
+
+A directory sync failure after the public change returns HTTP 500, not a
+known rejection. A lost reply can also leave the outcome unknown. Reconcile
+the public key before attempting another mutation.
 
 This HTTP service defines the publication syscalls' operational behavior. A
 custom executable using `libskrynia` may eliminate the HTTP transport only
@@ -97,9 +141,9 @@ no absolute path, no `..` segment, `.` segments ignored, at most 4096 bytes,
 and never the private `publication-requests` directory itself. The provider is generic over valid relative file paths and does not hardcode an
 application namespace; the migration/root writer enforces application-level
 authorization and public/private policy. The source root must be disjoint from
-mailbox/operator secrets, and the provider never serves private trees. All traversal uses pre-opened root descriptors
-with `O_NOFOLLOW` on every component. Publish and unpublish calls are
-serialized in-process; repeated identical calls are idempotent.
+mailbox/operator secrets, and the provider never serves private trees. Path lookup stays within operator-provisioned, pre-opened roots without
+following any source or output symlink. Publish and unpublish calls are
+serialized in-process. Run just one provider for a given root pair.
 
 ## Testing and container
 
@@ -112,11 +156,10 @@ CONTAINER_ENGINE=podman bash publish-provider/container_smoke.sh skrynia-publish
 ```
 
 The Rust tests spawn the real binary over loopback HTTP and cover `GET /syscalls_list`,
-published symlink targets, idempotent repetition, concurrent tickets, missing
-tickets, hostile path grammars, symlinked sources, conflicting real files,
-wrong symlink targets and symlinked destination ancestors. The container smoke
-test exercises the same ABI against the built image with read-only source and
-mailbox mounts.
+hard-link inode identity, atomic republish, source removal, concurrent tickets,
+missing tickets, hostile path grammar, and incompatible or symlinked nodes.
+The container smoke verifies typed calls and opening the publication from a
+consumer container that sees only the read-only public subtree.
 
 ### Disposable target kernel transport smoke test
 

@@ -1,8 +1,6 @@
 //! Concurrent tickets converge without duplicate or dangling publications.
 
-mod support;
-
-use support::{Fixture, call_at, request_at, source, target};
+use super::support::{Fixture, call_at, published, request_at, source};
 
 #[test]
 fn concurrent_publish_and_unpublish_are_idempotent() {
@@ -22,7 +20,7 @@ fn concurrent_publish_and_unpublish_are_idempotent() {
             });
         }
     });
-    assert!(target(&f, rel).is_some());
+    assert!(published(&f, rel).as_deref() == Some(&b"x"[..]));
 
     std::thread::scope(|scope| {
         for ticket in 100..108u32 {
@@ -30,5 +28,5 @@ fn concurrent_publish_and_unpublish_are_idempotent() {
             scope.spawn(move || assert_eq!(call_at(&base, "unpublish", ticket), 0));
         }
     });
-    assert!(target(&f, rel).is_none());
+    assert!(!f.nginx.join(rel).exists());
 }

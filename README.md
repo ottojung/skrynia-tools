@@ -22,7 +22,7 @@ protocols are entirely userland.
 - `grant-cli/`: minimal CLI for the shared grant interface; see
   [grant client](docs/grant-client.md).
 - `publication-root/` and `publish-provider/`: separate private publication
-  lifecycle and explicit symlinks into a distinct nginx root.
+  lifecycle and explicit hard links in a distinct nginx root.
 - `webpush-sender/`: standalone WebPush cryptography and transport library.
 - `grant-delivery/`: grant-backed sender library built on `webpush-sender`.
 

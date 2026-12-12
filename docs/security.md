@@ -45,15 +45,21 @@ corruption but cannot restore lost data.
 
 ## Publication boundary
 
-Private `open_disk` storage is not a static website root. The dedicated
-generic publication root program exercises `syscall.publish`/
-`syscall.unpublish` under its own credential. Configure the provider on the
-private publication instance only, not on public Program 0. Evaluated
-programs can also import any functions configured for their instance.
-The boundary is separate configuration, a private credential and trusted
-installed programs, not a root-only import rule. The mailbox is
-`user/publication-requests/<8 lower hex>`; the provider reads that directory
-and nginx never mounts it.
+ABI-created files are private storage, not a static website root. A
+standalone publication root uses `syscall.publish` and `syscall.unpublish`
+under its own credential on a private kernel instance. A shared-grant
+kernel can configure the privately bound provider too; the grant program
+authorizes an explicit operation for a scoped caller instead of exposing a
+generic publication credential. Public HTTP clients must not reach the
+provider or its mailbox directly. A grant request that only reads or writes
+storage does not make that storage public on the static host.
+
+Every evaluated program can resolve its instance's configured imports; the
+kernel does not enforce root-only publication. The operator installs only
+trusted programs and exposes only the user-facing interfaces. The standalone
+mailbox is `user/publication-requests/<8 lower hex>`; in the grant deployment
+it is under private `user/grant-service/publication-requests/`. The provider
+reads the selected mailbox and nginx never mounts either one.
 
 The publication root authenticates its publication credential against
 `operator/security/publication-root.sha256`, accepts a bounded UTF-8 relative
@@ -78,14 +84,16 @@ in a quiesced maintenance window after the provider and all potentially
 in-flight requests for that exact ticket are known finished, keyed on the exact
 ticket name. Never reclaim by age alone while requests could still be in flight;
 the provider never writes or deletes requests.
-A deployment helper that POSTs directly to the provider is a convenience path,
-not a WASM lifecycle; only the compiled root program exercises the syscall.
+A direct POST to the provider exercises only the provider, not the
+credential checks and lifecycle of a compiled WASM caller.
 
-Revoke a named public entry before deleting or repurposing the private bytes it
-names; otherwise a surviving symlink can resolve to later file bytes. A stable
-public pointer such as `active.json` is published once; A-B-A version switches
-and rollback atomically rewrite only its private target pointer while both
-immutable releases remain retained, so no unpublish/republish gap occurs.
+A public entry is a hard link to an explicitly published regular inode.
+Private inode bytes must not change in place. Replacing the private name
+cannot alter a prior public version; revoke to remove it and publish to
+switch to a new inode. A stable release pointer uses explicit atomic
+republish after its private update; both immutable releases can remain
+retained without a public-name gap. An unknown publication outcome must be
+reconciled with the public key before repeating the action.
 
 ## Transport and isolation
 
@@ -102,9 +110,10 @@ FFI as the root, with installation trust as the boundary. Test these
 boundaries against compiled guests.
 
 Publication requires explicit authorization before the provider receives a
-private ticket. The public nginx tree contains only explicit publication
-links; the source disk is never directly served. Only the provider writes
-the publication tree; published source ancestors remain controlled.
+private ticket. nginx mounts only the provider-owned public subtree, read-only, with symlink
+following disabled. Never mount ABI roots, the source tree, the mailbox or
+private staging in nginx. The provider writes only its staging and public
+roots and does not modify source file contents.
 
 ## Release and recovery
 

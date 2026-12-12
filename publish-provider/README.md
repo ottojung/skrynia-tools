@@ -92,8 +92,11 @@ HTTP 200 with the same layout. Invalid version, count, type, length or
 trailing bytes receive HTTP 400 before any publication effect. Unknown
 function routes receive HTTP 404. The old four-byte wire is not accepted.
 
-Set `SKRYNIA_SYSCALL_URL` to the provider origin on the dedicated private
-publication kernel instance, not the public Program 0 instance.
+Set `SKRYNIA_SYSCALL_URL` to the privately bound provider on the kernel
+that runs the standalone publisher or hosts the shared grant program.
+Do not expose this provider to public HTTP clients. The shared grant program
+authorizes the requested publication scope; Program 0 dispatches without
+publication policy.
 `GET /syscalls_list` returns ordered type metadata:
 
 ```json

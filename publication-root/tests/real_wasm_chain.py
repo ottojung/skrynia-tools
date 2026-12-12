@@ -35,9 +35,6 @@ OP_PUBLISH = 1
 OP_UNPUBLISH = 2
 RELEASE = "a" * 64
 OLD_RELEASE = "b" * 64
-NGINX_CANDIDATES = (
-    "/gnu/store/db9fbd8i7dxn3k2rs7rll52d1gxx4wsy-nginx-1.28.0/sbin/nginx",
-)
 
 
 class CheckFailure(AssertionError):
@@ -87,8 +84,8 @@ def wasm_call(url: str, token: bytes, op: int, path: str) -> int | None:
     return struct.unpack("<i", body)[0]
 
 
-def write_atomic(path: str, payload: bytes) -> None:
-    tmp = path + ".next"
+def write_atomic(path: str | pathlib.Path, payload: bytes) -> None:
+    tmp = f"{path}.next"
     with open(tmp, "wb") as handle:
         handle.write(payload)
         handle.flush()
@@ -105,7 +102,7 @@ def seed_private(source: str, release: str, payload: bytes) -> str:
 
 
 def find_nginx(explicit: str) -> str:
-    for candidate in ([explicit] if explicit else []) + list(NGINX_CANDIDATES) + [shutil.which("nginx") or ""]:
+    for candidate in (explicit, shutil.which("nginx")):
         if candidate and os.access(candidate, os.X_OK):
             return candidate
     raise CheckFailure("nginx binary not found")
@@ -126,13 +123,11 @@ http {{
   default_type application/octet-stream;
   access_log off;
   server {{
-    listen {self.port};
+    listen 127.0.0.1:{self.port};
     server_name localhost;
     root {self.root};
     disable_symlinks on;
-    location /apps/ {{ disable_symlinks off; try_files $uri =404; }}
-    location /releases/ {{ disable_symlinks off; try_files $uri =404; }}
-    location = /active.json {{ add_header Cache-Control "no-store" always; try_files $uri =404; }}
+    location = /apps/qual/active.json {{ add_header Cache-Control "no-store" always; try_files $uri =404; }}
     location / {{ try_files $uri =404; }}
   }}
 }}
@@ -200,11 +195,8 @@ class Process:
 class SlowProviderProxy:
     """Transparent loopback forwarder that holds one marked provider call.
 
-    The root has already staged the mailbox ticket in its private linear
-    memory before this call reaches the provider. Holding that one call open
-    while many other invocations finish checks that a concurrent peer cannot
-    clobber the active request under ABI 3.1. The historical >256 threshold
-    referred to the retired CAS slot arena and is not an ABI 3.1 requirement.
+    The root has already created its private mailbox ticket. Hold that call
+    while peers finish to check that each invocation owns a distinct ticket.
     """
 
     def __init__(self, port: int, target: int, mailbox: str, timeout: int):
@@ -270,7 +262,7 @@ def main() -> int:
     ap.add_argument("--nginx")
     ap.add_argument("--results", required=True)
     ap.add_argument("--overlap-total", type=int, default=0,
-                    help="hold one request active across this many other publishes (>256)")
+                    help="hold one request active across this many other publishes")
     ap.add_argument("--hold-seconds", type=int, default=180,
                     help="upper bound for the held provider call (released explicitly)")
     ap.add_argument("--overlap-workers", type=int, default=8,
@@ -295,7 +287,8 @@ def main() -> int:
     pub_user = os.path.join(tmp, "publication-user")
     mailbox = os.path.join(pub_user, "publication-requests")
     source = os.path.join(tmp, "source-disk")
-    for directory in (operator, pub_user, source, nginx_root, mailbox, os.path.join(tmp, "nginx")):
+    stage = os.path.join(tmp, "private-stage")
+    for directory in (operator, pub_user, source, nginx_root, stage, mailbox, os.path.join(tmp, "nginx")):
         os.makedirs(directory, exist_ok=True)
     token = hashlib.sha256(b"real-wasm-publication-test-token").digest()
     os.makedirs(os.path.join(operator, "security"), exist_ok=True)
@@ -315,6 +308,7 @@ def main() -> int:
         "PUBLICATION_PROVIDER_BIND": f"127.0.0.1:{provider_port}",
         "PATH_TO_PUBLICATION_REQUESTS": mailbox,
         "PATH_TO_SKRYNIA_DISK": source,
+        "PATH_TO_PUBLICATION_STAGE": stage,
         "PATH_TO_NGINX_SKRYNIA_ROOT": nginx_root,
     }, f"http://127.0.0.1:{provider_port}/syscalls_list", "provider")
     kernel = Process(args.kernel, kernel_port, {
@@ -332,22 +326,21 @@ def main() -> int:
         provider.start(tmp, "provider")
         kernel.start(tmp, "kernel")
         nginx.start()
-        url = kernel.url if hasattr(kernel, "url") else f"http://127.0.0.1:{kernel_port}/"
-        syscalls = json.loads(request(f"http://127.0.0.1:{kernel_port}/version", None, "POST")[1])
-        descriptors = syscalls.get("syscalls", [])
-        # Target-ABI kernels advertise typed descriptors; legacy kernels
-        # advertised bare names. Accept both shapes but require exact names.
-        names = sorted(d["name"] if isinstance(d, dict) else d for d in descriptors)
-        record("kernel_discovers_exact_names", names == ["publish", "unpublish"], names)
-        record("kernel_discovers_typed_i32_signatures",
-               bool(descriptors) and all(
-                   isinstance(d, dict) and d.get("params") == ["i32"]
-                   and d.get("results") == ["i32"] for d in descriptors))
+        url = f"http://127.0.0.1:{kernel_port}/"
+        metadata = json.loads(request(url + "version", None, "POST")[1])
+        expected = [
+            {"name": name, "params": ["i32"], "results": ["i32"]}
+            for name in ("publish", "unpublish")
+        ]
+        record("kernel_discovers_typed_i32_signatures", metadata.get("syscalls") == expected)
         record("before_publish_inaccessible", get(nginx_port, "/" + rel)[0] == 404)
 
         record("wasm_publish_returns_zero", wasm_call(url, token, OP_PUBLISH, rel) == 0)
         status, body = get(nginx_port, "/" + rel)
         record("after_publish_exact_bytes", status == 200 and body == b"REAL WASM PUBLICATION BYTES", (status, body))
+        published = pathlib.Path(nginx_root, rel)
+        record("publication_is_the_source_inode",
+               not published.is_symlink() and published.samefile(pathlib.Path(source, rel)))
         record("mailbox_clean_after_publish", not os.listdir(mailbox))
 
         record("wasm_unpublish_returns_zero", wasm_call(url, token, OP_UNPUBLISH, rel) == 0)
@@ -358,8 +351,7 @@ def main() -> int:
         record("source_file_intact", pathlib.Path(source, rel).read_bytes() == b"REAL WASM PUBLICATION BYTES")
 
         # Private roots are qualified by the K10 `operator/` and `user/`
-        # tokens; the unqualified legacy names are kept so no spelling of a
-        # private root can reach the mailbox or the provider.
+        # tokens. Reserved root names are also rejected when unqualified.
         bad = [b"security/program0.sha256", b"security/publication-root.sha256",
                b"p0-programs/example.wasm", b"user/p0-programs/example.wasm", b"programs/root.wasm", b"publication-requests/00000001",
                b"apps/../../etc/passwd", b"/apps/qual/x", b"apps/qual/\0x",
@@ -368,7 +360,10 @@ def main() -> int:
                b"operator/security/program0.sha256", b"operator/programs/root.wasm"]
         record("private_paths_rejected_before_import",
                all(wasm_call(url, token, OP_PUBLISH, p.decode("latin1")) == -1 for p in bad))
-        record("wrong_token_denied", wasm_call(url, b"\x00" * 32, OP_PUBLISH, rel) == -4)
+        rejected = wasm_call(url, b"\x00" * 32, OP_PUBLISH, rel)
+        record("wrong_token_denied", rejected == -1
+               and get(nginx_port, "/" + rel)[0] == 404
+               and not os.listdir(mailbox), rejected)
         missing = f"apps/qual/releases/{RELEASE}/missing.js"
         # A missing source directory is not silently created and served: the
         # provider reports INVALID_SOURCE just like a missing final file.
@@ -378,7 +373,7 @@ def main() -> int:
         record("provider_failure_passthrough",
                provider_code == 3 and provider_dir_code == 3,
                (provider_code, provider_dir_code))
-        # An existing non-symlink directory at the destination name is a
+        # An existing directory at the destination name is a
         # conflict: it must survive unchanged and never be turned into a link.
         conflict = f"apps/qual/releases/{RELEASE}/dir-conflict.js"
         pathlib.Path(source, conflict).write_bytes(b"CONFLICT-SOURCE")
@@ -428,8 +423,8 @@ def main() -> int:
             proxy.release.set()
             thread.join(timeout=90)
             record("overlap_hold_observed", observed)
-            record("overlap_gt_256_total_invocations",
-                   total > 256 and len(codes) == total and not thread.is_alive(),
+            record("overlap_all_peer_invocations_finished",
+                   len(codes) == total and not thread.is_alive(),
                    f"total={total} completed={len(codes)}")
             record("overlap_active_request_succeeded",
                    held_result.get("code") == 0
@@ -442,17 +437,23 @@ def main() -> int:
                    all(get(nginx_port, "/" + p) == (200, payload) for p, payload in overlap))
             record("overlap_mailbox_clean", not os.listdir(mailbox))
 
-        # Active pointer is published ONCE as a permanent symlink. A-B-A switches
-        # rewrite only its private source bytes atomically; the public symlink
-        # is never unlink/republish, so the switch is a single CAS-visible rename.
-        write_atomic(os.path.join(source, active), b'{"release":"' + OLD_RELEASE.encode() + b'"}')
-        record("active_published_once", wasm_call(url, token, OP_PUBLISH, active) == 0)
-        switch_ok = True
+        record("active_published", wasm_call(url, token, OP_PUBLISH, active) == 0)
+        before_ok = after_ok = True
+        previous = OLD_RELEASE
+        public_pointer, private_pointer = pathlib.Path(nginx_root, active), pathlib.Path(source, active)
         for version in (RELEASE, OLD_RELEASE, RELEASE):
-            write_atomic(os.path.join(source, active), b'{"release":"' + version.encode() + b'"}')
-            status, body = get(nginx_port, "/" + active)
-            switch_ok &= status == 200 and version.encode() in body
-        record("cas_aba_version_switch_follows_pointer", switch_ok)
+            payload = b'{"release":"' + version.encode() + b'"}'
+            previous_payload = b'{"release":"' + previous.encode() + b'"}'
+            write_atomic(private_pointer, payload)
+            before_ok &= get(nginx_port, "/" + active) == (200, previous_payload)
+            before_ok &= not public_pointer.samefile(private_pointer)
+            after_ok &= wasm_call(url, token, OP_PUBLISH, active) == 0
+            after_ok &= get(nginx_port, "/" + active) == (200, payload)
+            after_ok &= public_pointer.samefile(private_pointer)
+            previous = version
+        record("private_pointer_writes_do_not_publish", before_ok)
+        record("active_pointer_switches_after_explicit_publish", after_ok)
+        record("publication_stage_clean", not os.listdir(stage))
         record("both_releases_retained",
                pathlib.Path(source, old_rel).exists() and pathlib.Path(source, rel).exists())
         record("old_release_asset_unserved", get(nginx_port, "/" + old_rel)[0] == 404)

@@ -34,28 +34,35 @@ deployment concerns, not kernel operations.
 
 ## Explicit publication
 
-Private disk bytes are never assumed to be nginx-servable. Publication is an
-explicit operation performed by the dedicated publication root program,
-which authenticates its own credential and mints each ticket. Under the
-direct ABI every evaluated program can import the configured `syscall`
-functions. Configure this provider only on the private instance running
-`skrynia-publication-root`, not on the public Program 0 instance. The
-separate instance, private credential and trusted installed programs
-form the boundary; the kernel does not enforce root-only imports.
-The public Program 0 dispatcher has no publication policy.
+Treat every file created through the Skrynia ABI as private. The operator
+must not expose ABI storage, the mailbox or staging through nginx or another
+static host. Explicit publication adds one public name for a regular source
+inode, using a hard link staged outside the served tree and installed by an
+atomic rename. The provider does not read or copy file contents; publication
+cost does not depend on file size. The static host mounts only the public
+subtree read-only. Unpublish removes the public name, not the source.
 
-The separate publication root authenticates its own publication credential, accepts a bounded
-framed request containing one relative path, validates only generic path
-grammar and private-root exclusion, writes the path to
-`user/publication-requests/<8 hex>` in the publication instance's private
-user root, using a fresh, create-only u32 ticket, invokes the named import synchronously, removes its
-request file, and returns the exact outcome. There is no queue and no effect
-after the response: a trapping import yields no response and therefore an
-unknown outcome. App/version authority stays in the application and deployment
-configuration, never in the root program.
+Two trusted programs can originate tickets:
 
-Any revocation of a mutable target happens before its private bytes are
-replaced, so a stale link cannot expose later bytes.
+- **Standalone publication root:** on its own private kernel, it validates a
+  dedicated credential and generic relative path, writes a fresh
+  `user/publication-requests/<8 hex>` ticket, calls the named import, and
+  removes its request file on the non-trapping return path.
+- **Shared grant program:** a kernel hosting the grant program may configure
+  the same privately bound provider. The program authorizes each caller's
+  explicit publication operation against the requested grant and object.
+  Ordinary storage writes do not invoke publication. General callers only see
+  the grant interface, not the provider or the mailbox.
+
+The kernel does not make publication root-only: configured `syscall` functions
+are available to both root and evaluated programs. Installation trust is the
+boundary, and Program 0 remains an application-agnostic dispatcher. Requests
+are synchronous; a trap or lost reply can leave an unknown outcome.
+
+Never mutate a published inode in place. Replace the private name with a
+fresh inode and publish the new version explicitly. Unguarded replacement of
+a private name, including `active.json`, has no public effect. Republishing
+atomically switches the public name without an unpublish/republish gap.
 
 ## Costs and failure boundaries
 

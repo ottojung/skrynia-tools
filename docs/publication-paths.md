@@ -1,9 +1,8 @@
 # Publication path inventory
 
-Target integration path inventory; not a release approval. The explicit
-`operator/` and `user/` namespaces are the K10 migration convention, pending
-whole-stack qualification. Prefixes select existing private roots and do not
-change paths relative to those roots or require relocating persisted data.
+Integration path inventory, not a release approval. The explicit
+`operator/` and `user/` prefixes select existing private ABI roots. They
+do not require moving their persisted contents.
 
 | Path / surface | Root | Kind | Publication status |
 |---|---|---|---|
@@ -12,11 +11,12 @@ change paths relative to those roots or require relocating persisted data.
 | `user/security/program-management.sha256` | dispatcher user disk | management verifier | private; independent management authority |
 | `user/programs/operator.cap` | private user disk | test operator capability | private |
 | `user/publication-requests/<8 hex>` | private root-writable user disk | request-only mailbox | create-only u32 ticket, bounded UTF-8 relative path, read-only to provider, removed by the root after the import |
-| `user/programs/active/<id>.bin` | private user disk | mutable code pointer | private; revoke any public entry before replacement |
+| `user/programs/active/<id>.bin` | private user disk | mutable code pointer | private, never published |
 | `user/programs/blob/<hash>.bin` | private user disk | immutable sealed code | private |
 | `user/programs/ready/<id>/<hash>.ready` | private user disk | ready marker | private |
 | `user/programs/appdata/<cap>/<hash>.bin` | private user disk | application data | private, never published |
-| `apps/<app>/...` | separate nginx root | releases, stable assets, active pointer | only publishable namespace; explicit syscall, never a storage alias |
+| `user/grant-service/publication-requests/<8 hex>` | shared grants user disk | request-only mailbox | private; used by the shared grant program instead of the standalone root mailbox |
+| `apps/<app>/...` | separate nginx root | example releases, stable assets, active pointer | explicit hard links; never a static alias to storage |
 | `operator/...`, `user/...` | qualified private roots | operator/security, user mailbox, user programs/data | never publishable; the root rejects both qualified tokens before writing a ticket or invoking the provider |
 
 ## Actual WASM publication lifecycle
@@ -25,10 +25,12 @@ change paths relative to those roots or require relocating persisted data.
 It imports `syscall.publish`/`syscall.unpublish` directly, authenticates the
 publication credential, validates generic path grammar and private-root exclusion,
 writes the mailbox, invokes the import synchronously and returns the outcome.
-Configure the provider only on that private kernel instance, not on public
-Program 0. The kernel does not distinguish roots from children when resolving
-configured imports. The outcome contract is in
-[publication-root/README.md](../publication-root/README.md).
+For the standalone program, configure its private kernel instance. A
+kernel hosting the shared grant program can also configure the privately
+bound provider; grant callers are authorized by that program per explicit
+publication request, not by direct access to the provider. The kernel does
+not distinguish roots from evaluated programs when resolving configured
+imports. See the [standalone outcome contract](../publication-root/README.md).
 
 A direct HTTP call to the provider checks only the provider, not the root's
 WASM lifecycle. The full lifecycle is exercised by `publication-root/tests/real_wasm_chain.py` with the compiled
@@ -40,28 +42,28 @@ kernel, the produced root WASM, the real provider and real nginx.
   Both operations accept one i32 and return one i32, encoded as the seven-byte
   version-1 frame `[1, 1, 0x32, u32-le]`. Startup fails closed if either
   imported name or signature is unavailable.
-- The mailbox remains the private user root's `publication-requests/` directory;
-  the target ABI addresses it as `user/publication-requests/`. The provider mounts it read-only;
-  nginx never mounts it and the publication instance uses a separate user root. A publication request whose path names
-  either qualified private root (`operator/...` or `user/...`) is rejected by the root before any
-  ticket is written, so the mailbox cannot be mirrored into the nginx root under a qualified name.
-- Directory semantics are fail-closed: a missing source directory yields `INVALID_SOURCE` (3) and
-  no public node; publish creates only missing nginx ancestors; an existing non-symlink node or
-  symlink at a destination name is a `DEST_CONFLICT` (4) and is left untouched; unpublish of an
-  absent path is idempotent (0). The mailbox directory is ensured with create-if-absent semantics,
-  so a missing or already present directory both work while an obstructing non-directory fails
-  before the provider import.
-- Provider roots are disjoint: `PATH_TO_SKRYNIA_DISK` holds source bytes,
-  `PATH_TO_NGINX_SKRYNIA_ROOT` holds only publication symlinks. The full
-  relative path is mirrored, e.g. `apps/x/releases/<id>/a.js` becomes
-  `<nginx-root>/apps/x/releases/<id>/a.js`.
-- Enable nginx symlink following only in the publication location. Do not
-  mount the private mailbox or operator storage in nginx.
-- A stable public entry (for example `active.json`) is published once as a
-  symlink to a stable source path. A-B-A version switching and rollback
-  rewrite only that private pointer atomically: the public symlink is retained,
-  both immutable releases remain available and no unpublish/republish gap is
-  introduced. A named published asset is revoked before its backing bytes are
-  deleted or repurposed; switching the pointer between retained immutable
-  releases is not revocation of a release asset.
-  The CAS A-B-A switch is covered by the real-chain fixture.
+- The standalone root uses `user/publication-requests/`; the shared grant
+  program uses `user/grant-service/publication-requests/`. Select the
+  matching directory for `PATH_TO_PUBLICATION_REQUESTS`, readable only by
+  trusted participants and read-only to the provider. Mailbox writers may
+  create a missing directory; a non-directory causes a failure before the
+  provider call. The standalone root rejects qualified private paths before
+  it writes any ticket.
+- Set `PATH_TO_SKRYNIA_DISK` to the source and
+  `PATH_TO_PUBLICATION_STAGE` to a non-served staging directory; set
+  `PATH_TO_NGINX_SKRYNIA_ROOT` to the provider-owned public subtree. These
+  three disjoint directories share one provider-visible mount and must not
+  overlap the mailbox. A relative source file such as
+  `apps/x/releases/<id>/a.js` is explicitly hard-linked at
+  `<public>/apps/x/releases/<id>/a.js`.
+- A missing source or ancestor yields `INVALID_SOURCE` (3). A directory,
+  symlink or special file at the final public name is `DEST_CONFLICT` (4).
+  Publishing replaces a regular public entry atomically. Unpublish is
+  idempotent for an absent key, even with no backing source path.
+- Mount only the public subtree read-only in nginx, with symlink following
+  disabled. ABI roots, the source, mailbox and stage are never static roots.
+- When switching or rolling back `active.json`, replace the private entry
+  with a fresh inode and explicitly publish it again. nginx serves the
+  previous inode until the publish succeeds. Do not mutate published bytes
+  in place. Unpublish when revoking a public link; deleting a private name
+  is not revocation.

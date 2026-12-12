@@ -1,4 +1,4 @@
-//! Userland SDK surface for the target `skrynia_v3_2` ABI.
+//! Userland SDK surface for the target `skrynia_v3_3` ABI.
 //!
 //! Fixed buffer pointers and lengths are u64 offsets into the caller's
 //! exported non-shared linear memory. Bulk `read`/`write` transfer bytes

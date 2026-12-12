@@ -17,13 +17,18 @@ pub unsafe fn seek(fd: i32, shift: i64) -> i64 {
     })
 }
 
-pub unsafe fn truncate(fd: i32, size: u64) -> i32 {
+pub unsafe fn truncate(fd: i32, min: i64, max: i64) -> i32 {
     S.with(|s| {
         let mut b = s.borrow_mut();
         if !matches!(b.get(fd), Some(Fd::Ram { .. })) {
             return -2;
         }
-        let n = size as usize;
+        if min < -1 || max < -1 || (max >= 0 && min > max) {
+            return -3;
+        }
+        let current = b.ram.len() as i64;
+        let max = if max < 0 { i64::MAX } else { max };
+        let n = usize::try_from(current.max(min).min(max)).unwrap_or(usize::MAX);
         if n > 64 * 1024 * 1024 {
             return -6;
         }

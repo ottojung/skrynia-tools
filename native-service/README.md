@@ -10,7 +10,7 @@ grant service. The public surface is:
   `fill`), hex names, the shared import declarations (`direct::abi`) and
   the deterministic host fake (`direct::fake`).
 
-Every helper calls the fixed `skrynia_v3_2` imports against the caller's
+Every helper calls the fixed `skrynia_v3_3` imports against the caller's
 own private memory. There is no callback transport, gateway, selector or
 injected import. A fresh descriptor may never alias the invocation
 transport handles; only `ENOENT` means absence. Lock bytes are

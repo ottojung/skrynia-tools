@@ -1,7 +1,7 @@
 //! Trap-after-one-byte child: verifies trap recovery in P0 and the kernel,
 //! with no engine budget or native lock involved.
 
-#[link(wasm_import_module = "skrynia_v3_2")]
+#[link(wasm_import_module = "skrynia_v3_3")]
 unsafe extern "C" {
     fn read(fd: i32, dst: u64, len: u64) -> i64;
 }

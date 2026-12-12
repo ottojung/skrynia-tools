@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: ottojung/Skrynia
-          ref: adcfa524febd5feda365ce6f3d1c3ac7d709cf51
+          ref: e511da1a788b0455499558ccfa956ea3f7c68403
           path: upstream-skrynia
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.93.0

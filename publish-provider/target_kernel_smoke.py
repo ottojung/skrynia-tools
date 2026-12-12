@@ -18,7 +18,7 @@ def sec(i,b): return bytes([i])+uleb(len(b))+b
 def ftype(a,r): return b'\x60'+vec([bytes([x]) for x in a])+vec([bytes([x]) for x in r])
 I=0x7f
 types=sec(1,vec([ftype([I],[I]),ftype([I,I],[I])]))
-imports=sec(2,vec([name(m)+name(n)+b'\0'+uleb(t) for m,n,t in [('skrynia_v3_2','read1',0),('skrynia_v3_2','write1',1),('syscall','publish',0),('syscall','unpublish',0)]]))
+imports=sec(2,vec([name(m)+name(n)+b'\0'+uleb(t) for m,n,t in [('skrynia_v3_3','read1',0),('skrynia_v3_3','write1',1),('syscall','publish',0),('syscall','unpublish',0)]]))
 functions=sec(3,vec([uleb(1)]))
 exports=sec(7,vec([name('skrynia_main')+b'\0'+uleb(4)]))
 # select publish on byte P (80, signed LEB c0=0xd0 0x00); else unpublish.
@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix='skrynia-target-e2e-') as root, ExitStac
     discovery=json.loads(wait(pb,'/syscalls_list',p));print('provider discovery',discovery,flush=True)
     k=subprocess.Popen([kernel],env=kenv,stdout=kl,stderr=kl);stack.callback(terminate,k)
     v=json.loads(wait(kb,'/version',k,b''));print('kernel version',v,flush=True)
-    assert v['syscalls']==discovery['functions'],v
+    assert v['abi']=='skrynia_v3_3' and v['syscalls']==discovery['functions'],v
     for cmd in [b'P',b'P',b'U',b'U']:
         result=http(kb,'/',cmd);assert result==b'\0',result
         dst=r/'nginx'/rel

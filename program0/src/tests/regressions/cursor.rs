@@ -1,9 +1,10 @@
-//! Relative-seek RAM growth must never truncate an already larger object.
+//! Grow-only sizing preserves capacity while restoring the stream cursor.
 use super::{abi, alloc, fake};
 
 fn ram(len: u64, cursor: i64) -> i32 {
     let (_, _, fd) = fake::seed(vec![], vec![]);
-    assert_eq!(unsafe { abi::truncate(fd, len) }, 0);
+    let len = i64::try_from(len).unwrap();
+    assert_eq!(unsafe { abi::truncate(fd, len, len) }, 0);
     assert_eq!(unsafe { abi::seek(fd, cursor) }, cursor);
     fd
 }
@@ -22,10 +23,12 @@ fn nonzero_cursor_never_shrinks_a_larger_object() {
 }
 
 #[test]
-fn failed_probe_never_shrinks_a_larger_object() {
+fn sizing_does_not_seek_forward_to_probe_capacity() {
     let target = alloc::META_END;
-    let fd = ram(target + 4, 8);
+    let fd = ram(target + 4, 0);
+    fake::set_seek_result(-5);
     assert_eq!(alloc::ensure_to(fd, target), Ok(()));
+    assert_eq!(unsafe { abi::seek(fd, 1) }, -5);
     fake::inspect(|s| assert_eq!(s.ram.len(), (target + 4) as usize));
     assert_eq!(position(fd), 0);
 }

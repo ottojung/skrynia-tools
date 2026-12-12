@@ -32,7 +32,7 @@ management userland, never in Program 0. Ordering note: the lease is now
 claimed before worker evaluation rather than inside the mutation itself;
 denial and busy are still answered before any mutation, and a release
 failure after a successful worker makes the outcome uncertain. The worker
-imports only the fixed `skrynia_v3_2` kernel imports against its own
+imports only the fixed `skrynia_v3_3` kernel imports against its own
 private memory. Build order matters: build the worker first so the
 supervisor embeds the real bytes. A missing, empty or wrong-version
 worker fails the WASM build; host tests and the worker library do not

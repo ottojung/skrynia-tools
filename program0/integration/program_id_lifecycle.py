@@ -73,6 +73,26 @@ class Machine:
         status, raw = self.post(body)
         assert status != 200, (status, raw)
 
+    def confirm_trapped_management_worker(self):
+        body = TRAP_MANAGER_ID + SECRET + b"\0"
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=45)
+        try:
+            conn.putrequest("POST", "/")
+            conn.putheader("Content-Length", str(len(body) + 1))
+            conn.endheaders(body)
+            response = conn.getresponse()
+            assert response.status == 200
+            assert response.read(len(TRAP_MARKER)) == TRAP_MARKER
+            conn.send(b"\xa5")
+            try:
+                response.read()
+            except http.client.IncompleteRead as exc:
+                assert exc.partial == b"", exc.partial
+            else:
+                raise AssertionError("worker did not trap after emitting its marker")
+        finally:
+            conn.close()
+
     def manage(self, op: int, payload: bytes, expected: int = 0,
                credential: bytes = SECRET) -> bytes:
         status, body = self.post(MANAGER_ID + credential + bytes([op]) + payload)
@@ -109,12 +129,7 @@ def run(args, base: Path):
             assert machine.post(TRAP_MANAGER_ID + bytes(32) + b"\0") == (
                 200, struct.pack("<i", -100)
             )
-            try:
-                machine.post(TRAP_MANAGER_ID + SECRET + b"\0")
-            except http.client.IncompleteRead as exc:
-                assert exc.partial == TRAP_MARKER, exc.partial
-            else:
-                raise AssertionError("worker must trap after emitting its marker")
+            machine.confirm_trapped_management_worker()
             # Subsequent authenticated create must not report a busy lease.
             recovered = machine.manage(0, echo)
             machine.invoke(recovered, b"after management trap", b"after management trap")

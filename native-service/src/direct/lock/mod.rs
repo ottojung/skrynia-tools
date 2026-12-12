@@ -21,14 +21,14 @@ impl Lock {
     }
 
     pub fn acquire(&self) -> Result<bool, i32> {
-        let fd = ram::open_sized(self.byte + 1)?;
+        let fd = ram::open_with_byte(self.byte)?;
         let seen = unsafe { abi::cas1(fd, self.byte, 0, self.tag) };
         let _ = unsafe { abi::close(fd) };
         if seen < 0 { Err(seen) } else { Ok(seen == 0) }
     }
 
     pub fn release(&self) -> Result<(), i32> {
-        let fd = ram::open_sized(self.byte + 1)?;
+        let fd = ram::open_with_byte(self.byte)?;
         let seen = unsafe { abi::cas1(fd, self.byte, self.tag, 0) };
         let _ = unsafe { abi::close(fd) };
         if seen < 0 {

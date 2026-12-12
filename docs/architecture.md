@@ -14,7 +14,7 @@ ordinary user-supplied programs. Tools provides optional components:
   to the common [repository protocol](program-repository-protocol.md).
   Installed programs are trusted software; the protocol is cooperative.
 - **Direct SDK:** generic bulk transport I/O, disk, random and CAS-lock
-  helpers for ordinary guests, calling the fixed `skrynia_v3_2` imports
+  helpers for ordinary guests, calling the fixed `skrynia_v3_3` imports
   against each guest's own private memory. The shared grant service is its
   consumer; it is not an application registry or a separate service
   entrypoint. See [direct SDK](direct-sdk.md).

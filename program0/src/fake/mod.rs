@@ -34,18 +34,3 @@ pub unsafe fn close(fd: i32) -> i32 {
         0
     })
 }
-
-pub unsafe fn truncate(fd: i32, size: u64) -> i32 {
-    S.with(|s| {
-        let mut b = s.borrow_mut();
-        if !matches!(b.get(fd), Some(Kind::Ram)) {
-            return -2;
-        }
-        let n = usize::try_from(size).unwrap_or(usize::MAX);
-        if n > 64 * 1024 * 1024 {
-            return -6;
-        }
-        b.ram.resize(n, 0);
-        0
-    })
-}

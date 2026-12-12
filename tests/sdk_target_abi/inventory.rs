@@ -5,7 +5,7 @@ use skrynia_tools::sdk::{
 
 #[test]
 fn fixed_inventory_is_linear_memory_and_u64_addressed() {
-    assert_eq!(MODULE, "skrynia_v3_2");
+    assert_eq!(MODULE, "skrynia_v3_3");
     assert_eq!(FFI_MODULE, "syscall");
     assert_eq!(names().count(), 21);
     let read = fixed("read").unwrap();
@@ -19,6 +19,9 @@ fn fixed_inventory_is_linear_memory_and_u64_addressed() {
         [ValType::I32, ValType::I32]
     );
     assert_eq!(fixed("seek").unwrap().params, [ValType::I32, ValType::I64]);
+    let truncate = fixed("truncate").unwrap();
+    assert_eq!(truncate.params, [ValType::I32, ValType::I64, ValType::I64]);
+    assert_eq!(truncate.results, [ValType::I32]);
     assert_eq!(fixed("cas1").unwrap().params.len(), 4);
     assert_eq!(
         fixed("eval").unwrap().params,

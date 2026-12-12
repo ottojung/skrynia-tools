@@ -1,8 +1,8 @@
 ;; Direct-ABI interpreter-style echo guest: fixed kernel imports only,
 ;; `skrynia_main(input_fd, output_fd)`; no callback import.
 (module
-  (import "skrynia_v3_2" "read" (func $read (param i32 i64 i64) (result i64)))
-  (import "skrynia_v3_2" "write" (func $write (param i32 i64 i64) (result i64)))
+  (import "skrynia_v3_3" "read" (func $read (param i32 i64 i64) (result i64)))
+  (import "skrynia_v3_3" "write" (func $write (param i32 i64 i64) (result i64)))
   (memory (export "memory") 1)
   (func (export "skrynia_main") (param $in i32) (param $out i32) (result i32)
     (local $n i64)

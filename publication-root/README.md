@@ -79,9 +79,9 @@ the single provider-visible mount, see the
 The mailbox directory uses create-if-absent `mkdir`: a non-directory
 obstruction fails the call before the import.
 
-## Target ABI 3.2 port
+## Target ABI 3.3 port
 
-Fixed imports use the owner-approved `skrynia_v3_2` namespace and the complete
+Fixed imports use the owner-approved `skrynia_v3_3` namespace and the complete
 21-function inventory. All buffer pointers and lengths are `u64` offsets into
 this root's exported, non-shared linear memory: paths, random output and bulk
 descriptor bytes are staged in a private reusable buffer, never in shared RAM.

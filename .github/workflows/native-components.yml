@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  SKRYNIA_KERNEL_HEAD: adcfa524febd5feda365ce6f3d1c3ac7d709cf51
+  SKRYNIA_KERNEL_HEAD: e511da1a788b0455499558ccfa956ea3f7c68403
 jobs:
   host:
     runs-on: ubuntu-latest
@@ -23,7 +23,7 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Management worker build contract
         run: python3 program-management/tests/test_worker_build.py
-      - name: ABI 3.2 publication fixture self-tests
+      - name: ABI 3.3 publication fixture self-tests
         run: python3 publication-root/tests/test_abi_fixtures.py
       - name: Guest import-surface verifier regression
         run: python3 native-service/integration/test_verify_target_wasm.py
@@ -52,7 +52,7 @@ jobs:
       - name: Build generic kernel
         working-directory: upstream-skrynia
         run: cargo build --locked --release -p libskrynia --bin skrynia-server
-      - name: Verify ABI 3.2 identity in the pinned kernel
+      - name: Verify ABI 3.3 identity in the pinned kernel
         run: python3 tests/v3_proxy/check_kernel_abi.py --kernel-source upstream-skrynia --kernel-bin "$PWD/upstream-skrynia/target/release/skrynia-server"
       - name: Kernel generic eval regressions
         working-directory: upstream-skrynia

@@ -64,7 +64,9 @@ jobs:
       - name: Build generic dispatcher and management programs
         env:
           RUSTFLAGS: "-C link-arg=--export-table -C opt-level=z -C strip=symbols"
-        run: cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-program0 -p skrynia-program-management
+        run: |
+          cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-program-management-worker
+          SKRYNIA_MGMT_WORKER_WASM="$PWD/target/wasm32-unknown-unknown/release/skrynia_program_management_worker.wasm" cargo +1.93.0 build --locked --release --target wasm32-unknown-unknown -p skrynia-program0 -p skrynia-program-management
       - name: Real Program0 exact staging boundary and overflow recovery
         run: |
           python3 program0/integration/staging_boundary.py \

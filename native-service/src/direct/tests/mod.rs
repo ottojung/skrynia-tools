@@ -4,7 +4,7 @@ mod io;
 mod lock;
 mod random;
 pub use super::fake;
-pub use super::{Disk, Lock, fill, is_missing, read_all, write_all};
+pub use super::{Disk, InputReader, Lock, fill, is_missing, read_all, write_all};
 
 pub fn reset() {
     fake::seed(vec![], vec![]);

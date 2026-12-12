@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Deterministic real-kernel check of the T10 P1-wide userland lease.
+"""Deterministic real-kernel check of the shared userland lease.
 
-Boots a disposable K10 kernel with the target-ABI Program 0 and a single-import
-role guest. Two requests are forced to overlap with filesystem markers: the
+Boots a disposable kernel with the direct-ABI Program 0 and a direct-ABI role
+guest. Two requests are forced to overlap with filesystem markers: the
 holder acquires the lease before the contender is sent, so only a genuinely
 shared lease can make the contender see contention. A third scenario traps
-while holding the lease and verifies request-exit recovery. Public fixture program ID,
-bounded temp dirs, no production. The same script run with the pre-fix P0
-prints FAIL for both invariants.
+while holding the lease; a later request confirms the byte is still held and
+recovers it in userland, since P0 never reclaims application locks. Public
+fixture program ID, bounded temp dirs, no production. The same script run with
+a per-slot P0 prints FAIL for both invariants.
 """
 from __future__ import annotations
 

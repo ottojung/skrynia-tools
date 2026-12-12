@@ -7,9 +7,15 @@ impl Repository for Machine {
         disk::verifier(&self.disk())
     }
     fn try_lock(&self) -> Result<bool, Failure> {
+        if self.holds_lease() {
+            return Ok(true);
+        }
         Self::lock().acquire().map_err(|_| Failure::Uncertain)
     }
     fn unlock(&self) -> Result<(), Failure> {
+        if self.holds_lease() {
+            return Ok(());
+        }
         Self::lock().release().map_err(|_| Failure::Uncertain)
     }
     fn random_id(&self) -> Result<ProgramId, Failure> {

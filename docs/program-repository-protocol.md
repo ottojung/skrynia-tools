@@ -105,7 +105,12 @@ never depends on the lease.
 
 ## Management invalidation (writer)
 
-Before replacing or deleting a program file, management must:
+The installed management artifact is a supervisor plus an embedded
+mutation worker (one registered program; see the management README for
+the build order). The supervisor verifies the credential, claims the
+lease, evaluates the worker, and releases on every eval outcome, so a
+trapped worker cannot leave the lease held. Before replacing or deleting
+a program file, management must:
 
 1. Acquire the lease (CAS byte 80 from `0` to writer tag `17`).
 2. Set the cache state byte to `0`.

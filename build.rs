@@ -11,6 +11,7 @@ fn main() {
     source_lints::check(root);
     source_lints::check(&root.join("program0"));
     source_lints::check(&root.join("program-management"));
+    source_lints::check(&root.join("program-management-worker"));
     source_lints::check(&root.join("program-repository"));
     source_lints::check(&root.join("native-service"));
     source_lints::check(&root.join("publication-root"));

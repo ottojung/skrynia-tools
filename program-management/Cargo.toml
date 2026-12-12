@@ -13,3 +13,9 @@ subtle = "2.6"
 
 [lib]
 crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["supervisor-entry"]
+# The supervisor artifact's entrypoint. The mutation worker depends on this
+# library with default features off so only the worker entrypoint links.
+supervisor-entry = []

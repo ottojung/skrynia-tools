@@ -11,11 +11,30 @@ mod repository;
 pub struct Machine {
     input: i32,
     output: i32,
+    preleased: bool,
 }
 
 impl Machine {
     pub fn new(input: i32, output: i32) -> Self {
-        Self { input, output }
+        Self {
+            input,
+            output,
+            preleased: false,
+        }
+    }
+
+    /// Machine for the evaluated worker: the supervisor already holds the
+    /// registry lease, so lock operations are no-ops here.
+    pub fn preleased(input: i32, output: i32) -> Self {
+        Self {
+            input,
+            output,
+            preleased: true,
+        }
+    }
+
+    pub(super) fn holds_lease(&self) -> bool {
+        self.preleased
     }
 
     pub fn read_request(&self) -> Result<Vec<u8>, Failure> {

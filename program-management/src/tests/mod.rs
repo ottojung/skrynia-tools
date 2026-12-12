@@ -2,6 +2,7 @@ mod failure;
 mod fake;
 mod lifecycle;
 mod rejection;
+mod supervisor;
 
 use super::{Failure, handle};
 use fake::Fake;

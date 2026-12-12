@@ -45,10 +45,12 @@ corruption but cannot restore lost data.
 
 ## Publication boundary
 
-Private `open_disk` storage is not a static website root. Only the root program
-imports `syscall.publish`/`syscall.unpublish`; evaluated children cannot import
-that namespace. A dedicated generic publication root program is used for the
-publication lifecycle, while Program 0 remains a public program-ID dispatcher with
+Private `open_disk` storage is not a static website root. The dedicated
+generic publication root program exercises `syscall.publish`/
+`syscall.unpublish` under its own credential; under the direct ABI the
+configured FFI is available to evaluated programs too, so the boundary is
+installation trust plus credential possession, not an import rejection.
+Program 0 remains a public program-ID dispatcher with
 no app policy and no mailbox authority. The mailbox remains on the private user root. The K10 migration explicitly
 addresses it as `user/publication-requests/<8 lower hex>`;
 the provider mounts only that directory read-only and nginx never mounts it.
@@ -95,8 +97,9 @@ and bound response frames. Browser origin policy still applies.
 Static application origins are distinct from the admin origin and each other.
 An optional ordinary HTTP reverse proxy forwards binary bodies unchanged.
 No shared credential is injected. Ordinary program interfaces must enforce
-their own authority; the supplied callback exposes the user root, not the
-operator root. Test these boundaries against compiled guests.
+their own authority; every evaluated program receives the same configured
+FFI as the root, with installation trust as the boundary. Test these
+boundaries against compiled guests.
 
 Publication requires explicit authorization before the provider receives a
 private ticket. The public nginx tree contains only explicit publication

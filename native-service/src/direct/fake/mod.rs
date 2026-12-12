@@ -1,3 +1,4 @@
+#![allow(clippy::missing_safety_doc)]
 //! Test-only fakes for the direct imports. Never compiled into WASM.
 mod dir;
 mod io;

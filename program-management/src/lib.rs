@@ -1,12 +1,14 @@
 //! Management is ordinary trusted userland, never part of Program 0.
 mod dispatch;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "supervisor-entry"))]
 mod entry;
 pub mod machine;
 mod mutation;
 mod protocol;
-pub use dispatch::handle;
+pub mod supervisor;
+pub use dispatch::{execute, handle};
 pub use protocol::{MAX_CODE, Operation, ProgramId, parse};
+pub use supervisor::{Outcome, authenticated, eval_status, read_secret, supervise};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(i32)]

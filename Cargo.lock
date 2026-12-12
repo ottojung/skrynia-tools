@@ -980,6 +980,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "skrynia-program-management-worker"
+version = "0.1.0"
+dependencies = [
+ "skrynia-native-service",
+ "skrynia-program-management",
+ "skrynia-program-repository",
+]
+
+[[package]]
 name = "skrynia-program-repository"
 version = "0.1.0"
 

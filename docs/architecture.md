@@ -35,8 +35,13 @@ deployment concerns, not kernel operations.
 ## Explicit publication
 
 Private disk bytes are never assumed to be nginx-servable. Publication is an
-explicit root-only operation. Only the selected root WASM may import `syscall.publish` and
-`syscall.unpublish`; the kernel rejects those imports in evaluated children.
+explicit operation performed by the dedicated publication root program,
+which authenticates its own credential and mints each ticket. Under the
+direct ABI every evaluated program can import the configured `syscall`
+FFI, including `publish`/`unpublish`; the boundary is installation trust
+and credential possession, not an import rejection. Installed code is
+trusted software, so only the publication root artifact is given the
+mailbox and credential.
 A dedicated generic root WASM, `skrynia-publication-root`, makes those imports
 directly. The public Program 0 dispatcher has no
 publication policy, and the native service keeps application semantics.

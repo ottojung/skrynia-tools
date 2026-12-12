@@ -15,8 +15,11 @@ pub fn open_sized(target: u64) -> Result<i32, i32> {
     } else {
         Err(ERANGE)
     };
-    grown.map(|()| fd).map_err(|e| {
-        let _ = unsafe { abi::close(fd) };
-        e
-    })
+    match grown {
+        Ok(()) => Ok(fd),
+        Err(e) => {
+            let _ = unsafe { abi::close(fd) };
+            Err(e)
+        }
+    }
 }

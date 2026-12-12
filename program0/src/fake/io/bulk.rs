@@ -3,9 +3,6 @@ use super::{Kind, S, read1};
 pub fn set_read_result(rc: i64) {
     S.with(|s| s.borrow_mut().read_result = Some(rc));
 }
-pub fn set_write_result(rc: i64) {
-    S.with(|s| s.borrow_mut().write_result = Some(rc));
-}
 
 pub unsafe fn read(fd: i32, dst: u64, len: u64) -> i64 {
     if S.with(|s| {

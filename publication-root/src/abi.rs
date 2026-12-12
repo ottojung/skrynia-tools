@@ -34,9 +34,10 @@ unsafe extern "C" {
     pub fn eval(code: u64, size: u64, input_fd: i32, output_fd: i32) -> i64;
 }
 
-// Only the root program may import this namespace; the kernel rejects it in
-// every evaluated child. Both imports keep the typed (i32)->i32 provider ABI:
-// the ticket is passed as an i32 bit pattern and the status returns as i32.
+// Configured FFI is available to every evaluated program under the direct
+// ABI; only this root artifact holds the publication credential and mints
+// tickets. Both imports keep the typed (i32)->i32 provider ABI: the ticket
+// is passed as an i32 bit pattern and the status returns as i32.
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "syscall")]
 unsafe extern "C" {

@@ -19,5 +19,6 @@ unsafe extern "C" {
     pub fn open_directory(path: u64, len: u64) -> i32;
     pub fn next_entry(fd: i32, dst: u64, cap: u64) -> i32;
     pub fn cas1(fd: i32, offset: u64, expected: i32, desired: i32) -> i32;
+    pub fn eval(code: u64, size: u64, input_fd: i32, output_fd: i32) -> i64;
     pub fn secure_random_bits(dst: u64, bits: u64) -> i32;
 }

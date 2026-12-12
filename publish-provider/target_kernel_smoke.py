@@ -46,7 +46,7 @@ kernel=os.environ['KERNEL_BIN']; provider=os.environ['PROVIDER_BIN']
 print('kernel sha256',binary_sha(kernel),'provider sha256',binary_sha(provider),flush=True)
 with tempfile.TemporaryDirectory(prefix='skrynia-target-e2e-') as root, ExitStack() as stack:
     r=pathlib.Path(root)
-    for p in ['operator','user','disk','nginx','requests']: (r/p).mkdir()
+    for p in ['operator','user','disk','nginx','requests','stage']: (r/p).mkdir()
     (r/'root.wasm').write_bytes(wasm)
     rel='apps/hello/index.html'
     src=r/'disk'/rel; src.parent.mkdir(parents=True);src.write_bytes(b'hello target ABI')
@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix='skrynia-target-e2e-') as root, ExitStac
     pp,kp=port(),port()
     while kp == pp: kp = port()
     pb,kb=f'http://127.0.0.1:{pp}',f'http://127.0.0.1:{kp}'
-    penv=dict(os.environ,PUBLICATION_PROVIDER_BIND=f'127.0.0.1:{pp}',PATH_TO_PUBLICATION_REQUESTS=str(r/'requests'),PATH_TO_SKRYNIA_DISK=str(r/'disk'),PATH_TO_NGINX_SKRYNIA_ROOT=str(r/'nginx'))
+    penv=dict(os.environ,PUBLICATION_PROVIDER_BIND=f'127.0.0.1:{pp}',PATH_TO_PUBLICATION_REQUESTS=str(r/'requests'),PATH_TO_SKRYNIA_DISK=str(r/'disk'),PATH_TO_NGINX_SKRYNIA_ROOT=str(r/'nginx'),PATH_TO_PUBLICATION_STAGE=str(r/'stage'))
     kenv=dict(os.environ,SKRYNIA_BIND=f'127.0.0.1:{kp}',SKRYNIA_ROOT_WASM=str(r/'root.wasm'),SKRYNIA_OPERATOR_DIR=str(r/'operator'),SKRYNIA_USER_DIR=str(r/'user'),SKRYNIA_SYSCALL_URL=pb)
     pl=stack.enter_context(open(r/'provider.log','w'));kl=stack.enter_context(open(r/'kernel.log','w'))
     p=subprocess.Popen([provider],env=penv,stdout=pl,stderr=pl);stack.callback(terminate,p)
@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix='skrynia-target-e2e-') as root, ExitStac
     for cmd in [b'P',b'P',b'U',b'U']:
         result=http(kb,'/',cmd);assert result==b'\0',result
         dst=r/'nginx'/rel
-        if cmd==b'P':assert dst.is_symlink() and dst.read_bytes()==src.read_bytes()
+        if cmd==b'P':assert not dst.is_symlink() and dst.samefile(src) and dst.read_bytes()==src.read_bytes()
         else:assert not dst.exists() and not dst.is_symlink()
     assert src.read_bytes()==b'hello target ABI'
     print('PASS: scalar-only WASM root -> actual kernel -> typed HTTP provider -> publish/unpublish effects and idempotence',flush=True)

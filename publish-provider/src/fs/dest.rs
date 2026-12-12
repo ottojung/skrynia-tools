@@ -2,7 +2,7 @@
 //! O_NOFOLLOW; publish creates missing directories, unpublish never does.
 
 use super::abi;
-use super::dup;
+use super::fd::{dup, sync_dir_raw};
 use std::ffi::CString;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
@@ -46,5 +46,9 @@ fn child(parent: i32, part: &str, create: bool) -> Result<Step, u32> {
     if raw < 0 {
         return Err(abi::DEST_CONFLICT);
     }
-    Ok(Step::Dir(unsafe { OwnedFd::from_raw_fd(raw) }))
+    let dir = unsafe { OwnedFd::from_raw_fd(raw) };
+    if create {
+        sync_dir_raw(parent)?;
+    }
+    Ok(Step::Dir(dir))
 }

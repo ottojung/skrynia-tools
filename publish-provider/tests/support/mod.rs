@@ -30,8 +30,12 @@ pub fn source(f: &Fixture, rel: &str, content: &[u8]) -> PathBuf {
     path
 }
 
-pub fn target(f: &Fixture, rel: &str) -> Option<PathBuf> {
-    std::fs::read_link(f.nginx.join(rel)).ok()
+pub fn published(f: &Fixture, rel: &str) -> Option<Vec<u8>> {
+    let path = f.nginx.join(rel);
+    if !std::fs::symlink_metadata(&path).ok()?.is_file() {
+        return None;
+    }
+    std::fs::read(path).ok()
 }
 
 pub fn code(f: &Fixture, name: &str, ticket: u32, path: &[u8]) -> u32 {

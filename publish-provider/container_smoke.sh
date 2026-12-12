@@ -15,16 +15,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$ROOT/requests" "$ROOT/disk/apps/hello" "$ROOT/nginx"
-printf 'hello' > "$ROOT/disk/apps/hello/index.html"
+mkdir -p "$ROOT/requests" "$ROOT/publication"/{source/apps/hello,public,stage}
+printf 'hello' > "$ROOT/publication/source/apps/hello/index.html"
 printf 'apps/hello/index.html' > "$ROOT/requests/0000002a"
-# The image runs as an unprivileged numeric user.
-chmod -R a+rwX "$ROOT"
 
 "$ENGINE" run -d --name "$NAME" --network host --read-only \
   -v "$ROOT/requests:/srv/publication-requests:ro" \
-  -v "$ROOT/disk:/srv/skrynia-disk:ro" \
-  -v "$ROOT/nginx:/srv/nginx-skrynia:rw" \
+  --user "$(id -u):$(id -g)" \
+  -v "$ROOT/publication:/srv/publication:rw" \
   -e "PUBLICATION_PROVIDER_BIND=127.0.0.1:$PORT" \
   "$IMAGE" >/dev/null
 
@@ -68,10 +66,17 @@ assert post("/publish", bytes([1, 1, 0x32]) + (42).to_bytes(4, "little")) == ok
 print("container publish ABI OK")
 PY
 
-LINK=/srv/nginx-skrynia/apps/hello/index.html
-"$ENGINE" exec "$NAME" test -L "$LINK"
-"$ENGINE" exec "$NAME" sh -c "test \"\$(readlink '$LINK')\" = '/srv/skrynia-disk/apps/hello/index.html'"
+LINK=/srv/publication/public/apps/hello/index.html
+"$ENGINE" exec "$NAME" test ! -L "$LINK"
 "$ENGINE" exec "$NAME" test -f "$LINK"
+test "$ROOT/publication/source/apps/hello/index.html" -ef "$ROOT/publication/public/apps/hello/index.html"
+"$ENGINE" run --rm --network none --read-only --entrypoint /bin/sh \
+  -v "$ROOT/publication/public:/export:ro" "$IMAGE" -ec '
+    test "$(cat /export/apps/hello/index.html)" = hello
+    test ! -e /srv/publication/source
+    test ! -e /srv/publication/stage
+    test ! -e /srv/publication-requests
+  '
 
 PORT="$PORT" python3 - <<'PY'
 import http.client, os
@@ -91,5 +96,5 @@ print("container unpublish ABI OK")
 PY
 
 "$ENGINE" exec "$NAME" test ! -e "$LINK"
-"$ENGINE" exec "$NAME" test -f /srv/skrynia-disk/apps/hello/index.html
+"$ENGINE" exec "$NAME" test -f /srv/publication/source/apps/hello/index.html
 echo "container filesystem checks OK"

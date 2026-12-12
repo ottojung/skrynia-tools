@@ -1,6 +1,6 @@
 //! Wrong signatures must be rejected before publication side effects.
 mod support;
-use support::{Fixture, call, client, request, source, target};
+use support::{Fixture, call, client, request, source};
 
 #[test]
 fn malformed_typed_requests_never_publish_or_unpublish() {
@@ -24,7 +24,7 @@ fn malformed_typed_requests_never_publish_or_unpublish() {
             .send()
             .unwrap();
         assert_eq!(response.status(), 400);
-        assert!(target(&f, rel).is_none());
+        assert!(!f.nginx.join(rel).exists());
     }
     assert_eq!(call(&f, "publish", 42), 0);
     for body in wrong {
@@ -34,7 +34,7 @@ fn malformed_typed_requests_never_publish_or_unpublish() {
             .send()
             .unwrap();
         assert_eq!(response.status(), 400);
-        assert!(target(&f, rel).is_some());
+        assert!(f.nginx.join(rel).is_file());
     }
     assert_eq!(call(&f, "unpublish", 42), 0);
 }

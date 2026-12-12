@@ -12,6 +12,7 @@ pub struct Fixture {
     pub requests: PathBuf,
     pub disk: PathBuf,
     pub nginx: PathBuf,
+    pub staging: PathBuf,
 }
 
 impl Fixture {
@@ -20,7 +21,8 @@ impl Fixture {
         let requests = dir.path().join("requests");
         let disk = dir.path().join("disk");
         let nginx = dir.path().join("nginx");
-        for path in [&requests, &disk, &nginx] {
+        let staging = dir.path().join("staging");
+        for path in [&requests, &disk, &nginx, &staging] {
             std::fs::create_dir(path).expect("root dir");
         }
         let probe = TcpListener::bind("127.0.0.1:0").expect("probe");
@@ -31,6 +33,7 @@ impl Fixture {
             .env("PATH_TO_PUBLICATION_REQUESTS", &requests)
             .env("PATH_TO_SKRYNIA_DISK", &disk)
             .env("PATH_TO_NGINX_SKRYNIA_ROOT", &nginx)
+            .env("PATH_TO_PUBLICATION_STAGE", &staging)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -42,6 +45,7 @@ impl Fixture {
             requests,
             disk,
             nginx,
+            staging,
         };
         super::wait_ready(&fixture.base);
         fixture

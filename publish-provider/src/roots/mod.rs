@@ -1,7 +1,8 @@
-//! Three disjoint, operator-owned roots opened once as confined directory
-//! descriptors. The source root is never served; only symlinks are published.
+//! Four disjoint, operator-owned roots opened once as confined directory
+//! descriptors. The source root is never served; only explicit hard links are published.
 
 mod check;
+mod mounts;
 
 use std::ffi::CString;
 use std::os::fd::{FromRawFd, OwnedFd};
@@ -12,19 +13,26 @@ pub struct Roots {
     pub requests: OwnedFd,
     pub disk: OwnedFd,
     pub nginx: OwnedFd,
-    pub disk_abs: PathBuf,
+    pub staging: OwnedFd,
 }
 
-pub fn open(requests: &Path, disk: &Path, nginx: &Path) -> Result<Roots, String> {
+pub fn open(requests: &Path, disk: &Path, nginx: &Path, staging: &Path) -> Result<Roots, String> {
     let (requests, req_abs) = open_dir(requests)?;
     let (disk, disk_abs) = open_dir(disk)?;
     let (nginx, nginx_abs) = open_dir(nginx)?;
-    check::roots(&requests, &disk, &nginx, &req_abs, &disk_abs, &nginx_abs)?;
+    let (staging, stage_abs) = open_dir(staging)?;
+    check::roots([
+        (&requests, &req_abs),
+        (&disk, &disk_abs),
+        (&nginx, &nginx_abs),
+        (&staging, &stage_abs),
+    ])?;
+    mounts::common([&disk, &nginx, &staging])?;
     Ok(Roots {
         requests,
         disk,
         nginx,
-        disk_abs,
+        staging,
     })
 }
 

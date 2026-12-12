@@ -22,9 +22,10 @@ pub fn load() -> Result<Config, String> {
     let requests = required("PATH_TO_PUBLICATION_REQUESTS")?;
     let disk = required("PATH_TO_SKRYNIA_DISK")?;
     let nginx = required("PATH_TO_NGINX_SKRYNIA_ROOT")?;
+    let staging = required("PATH_TO_PUBLICATION_STAGE")?;
     Ok(Config {
         bind,
-        roots: roots::open(&requests, &disk, &nginx)?,
+        roots: roots::open(&requests, &disk, &nginx, &staging)?,
     })
 }
 

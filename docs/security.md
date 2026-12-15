@@ -91,9 +91,9 @@ their own authority; every evaluated program receives the same configured
 FFI as the root, with installation trust as the boundary. Test these
 boundaries against compiled guests.
 
-Publication requires explicit authorization before the provider receives a
-private ticket. nginx mounts only the provider-owned public subtree, read-only, with symlink
-following disabled. Never mount ABI roots, the source tree, the mailbox or
+Publication requires explicit authorization in the trusted program. nginx
+mounts only the provider-owned public subtree, read-only, with symlink
+following disabled. Never mount ABI roots, the source tree, shared RAM or
 private staging in nginx. The provider writes only its staging and public
 roots and does not modify source file contents.
 
@@ -109,9 +109,10 @@ Separate static asset verification, backup, import, authorization and recovery
 plans are required before production promotion.
 
 Web Push is a coalesced invalidation mechanism. Delivery and acknowledgement may
-repeat after failures; readers consult authoritative data. The separate sender
-needs bounded outbound networking, TLS validation, scoped subscription access
-and a durable delivery ledger. See its own implementation and tests.
+repeat after failures; readers consult authoritative data. The provider's sender worker needs bounded outbound networking, TLS
+validation, scoped subscription access and a durable database outbox.
+The delivery library performs one encrypted wake-up; the database owns
+selection, retry and acknowledgement.
 
 Local model tests, fixture tests and pinned disposable integration tests
 are distinct evidence; none alone establishes production readiness.

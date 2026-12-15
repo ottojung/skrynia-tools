@@ -1,10 +1,10 @@
-use crate::snapshot::Vapid;
+use super::Vapid;
 use base64ct::{Base64UrlUnpadded, Encoding};
 use p256::{SecretKey, elliptic_curve::sec1::ToEncodedPoint};
 use webpush_sender::{Error, Result, vapid::VapidKey};
 
-/// Validate the VAPID keypair stored in the same grant-service snapshot and
-/// return the signing key. There is no second VAPID file.
+/// Validate the VAPID keypair supplied by the authoritative metadata and
+/// return the signing key.
 pub fn key(vapid: &Vapid) -> Result<VapidKey> {
     let private = Base64UrlUnpadded::decode_vec(&vapid.private_key)
         .map_err(|_| Error::Crypto("vapid-private"))?;

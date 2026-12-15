@@ -1,32 +1,20 @@
-//! Trusted local delivery for grant-scoped push subscriptions.
+//! One generic outbound wake-up for a grant-scoped subscription.
 //!
-//! The grant service is the only writer of its authoritative snapshot. This
-//! crate reads the published nested `push` state, delivers generic wake-ups,
-//! and appends immutable receipts that the guest folds in its own durable
-//! transaction. It adds no public sender operation.
+//! The caller owns authority, durable outbox selection and acknowledgement.
+//! This library has no persistence, filesystem, process or public API.
 pub mod config;
 pub mod deliver;
-pub mod receipt;
-pub mod run;
-pub mod snapshot;
-pub mod store;
+mod request;
+mod retry;
+pub mod testkit;
+mod types;
 pub mod vapid;
 
-pub mod testkit;
+pub use config::DeliveryPolicy;
+pub use deliver::{Caps, Delivery, deliver};
+pub use retry::backoff;
+pub use types::{Keys, Pending, Record, Vapid};
+pub use vapid::key as vapid_key;
 
 #[cfg(test)]
 mod tests;
-
-pub use config::{DeliveryPolicy, GrantSenderConfig};
-pub use deliver::{Caps, Delivery, backoff, deliver};
-pub use receipt::{
-    Outcome, Receipt, name as receipt_name, parse as parse_receipt, record_hash,
-    valid as valid_receipt,
-};
-pub use run::{Applied, Report, Sender, apply, due};
-pub use snapshot::{
-    Keys, Pending, PushConfig, PushSnapshot, Record, StateFile, Vapid, parse as parse_state,
-    valid as valid_state,
-};
-pub use store::{Lock, ReceiptStore, write_receipt};
-pub use vapid::key as vapid_key;

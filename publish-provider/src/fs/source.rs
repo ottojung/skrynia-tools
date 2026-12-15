@@ -1,12 +1,12 @@
 //! Confined source lookup: never follow a symlink in any component, and
 //! require the final node to be a regular file under the operator disk root.
 
-use super::Roots;
+use super::PublicationRoots;
 use super::abi;
 use std::ffi::CString;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
-pub fn open(roots: &Roots, parts: &[String]) -> Result<OwnedFd, u32> {
+pub fn open(roots: &PublicationRoots, parts: &[String]) -> Result<OwnedFd, u32> {
     let mut parent = roots.disk.as_raw_fd();
     let mut opened: Vec<OwnedFd> = Vec::new();
     for (index, part) in parts.iter().enumerate() {

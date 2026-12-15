@@ -1,7 +1,5 @@
 use super::{bridge, frame};
 
-const PUBLIC: &[u8] = b"apps/hello/releases/r1/index.html";
-
 fn request(op: u8, p: &[u8]) -> frame::Request {
     frame::Request {
         publish: op == frame::OP_PUBLISH,

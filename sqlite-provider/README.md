@@ -43,3 +43,21 @@ Qualification: `cargo test --locked --features kernel-ffi`; real pinned ABI
 mutation, concurrent writes, a read during an uncommitted writer, rollback
 on CAS or output bounds, and SQL transaction confinement. The guest library
 also checks for wasm32-unknown-unknown.
+
+## Atomic publication composition
+
+The optional native `publication-ffi` feature provides `sql_publication`.
+Configure it with the same database and a single confined publication
+`State` (whose disk root is the private version directory). A trusted guest
+supplies a read-only authorization batch, destination, and optionally the
+index of a result containing exactly one relative source path. The provider
+holds the publication lock from the authorization snapshot through the
+hard-link rename or unlink. Unrelated database reads and writes are not
+serialized by this lock; a retired source racing reclamation can fail
+definitively rather than link the wrong version.
+
+Publication consumes no object bytes and requires no temporary request
+mailbox file. A nonzero filesystem refusal is returned as a rejected
+operation; an uncertain filesystem outcome traps. Never automatically
+retry an unknown outcome. Do not run another publisher for the same public
+root unless it shares the same serialization boundary.

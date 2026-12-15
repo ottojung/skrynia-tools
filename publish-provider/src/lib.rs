@@ -12,4 +12,4 @@ pub mod path;
 pub mod roots;
 pub mod server;
 
-pub use fs::State;
+pub use fs::{Locked, Outcome, State, Unknown};

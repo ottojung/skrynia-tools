@@ -17,3 +17,14 @@ pub use kernel::sql_batch;
 mod guest;
 #[cfg(target_arch = "wasm32")]
 pub use guest::transact;
+
+mod publication_wire;
+pub use publication_wire::{PublicationAction, PublicationBatch};
+
+#[cfg(target_arch = "wasm32")]
+pub use guest::publish;
+
+#[cfg(all(feature = "publication-ffi", not(target_arch = "wasm32")))]
+mod publication;
+#[cfg(all(feature = "publication-ffi", not(target_arch = "wasm32")))]
+pub use publication::sql_publication;

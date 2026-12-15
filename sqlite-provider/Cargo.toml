@@ -19,6 +19,7 @@ tempfile = "3"
 
 [features]
 kernel-ffi = ["dep:libskrynia", "dep:wasmtime"]
+publication-ffi = ["kernel-ffi", "dep:skrynia-publish-provider"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.libskrynia]
 git = "https://github.com/ottojung/Skrynia"
@@ -33,3 +34,8 @@ optional = true
 
 [dev-dependencies.wat]
 version = "1"
+
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.skrynia-publish-provider]
+path = "../publish-provider"
+optional = true

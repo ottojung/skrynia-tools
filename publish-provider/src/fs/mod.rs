@@ -5,7 +5,9 @@ mod apply;
 mod change;
 mod dest;
 mod fd;
+mod locked;
 mod node;
+pub use locked::Locked;
 mod source;
 mod staging;
 
@@ -20,8 +22,9 @@ pub struct State {
     pub lock: Mutex<()>,
 }
 
-pub(super) type Outcome = Result<u32, Unknown>;
-pub(super) struct Unknown;
+pub type Outcome = Result<u32, Unknown>;
+#[derive(Debug)]
+pub struct Unknown;
 
 pub fn call(state: &State, ticket: u32, publish: bool) -> Outcome {
     let parts = match mailbox::read(&state.roots.requests, ticket)

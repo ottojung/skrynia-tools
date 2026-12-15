@@ -1519,6 +1519,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "skrynia-publish-provider"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "libc",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "skrynia-sqlite-provider"
 version = "0.1.0"
 dependencies = [
@@ -1527,6 +1537,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "skrynia-publish-provider",
  "tempfile",
  "wasmtime",
  "wat",

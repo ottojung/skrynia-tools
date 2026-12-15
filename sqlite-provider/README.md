@@ -7,12 +7,18 @@ select another file, attach databases, load extensions or control transaction
 lifetime. This is not a new isolation boundary between installed programs:
 only install programs trusted with this configured database.
 
-With feature `kernel-ffi`, add `sql_batch(Database::initialize(path)?)` to
-the operator's complete `Syscalls::optimized` set. No kernel source change.
-The named signature is `llll -> l`: input pointer and byte length, output
-pointer and capacity, result byte length, all in ordinary caller memory.
-Both memory ranges are validated before any effect. The wasm32 library
-exports a safe `transact` wrapper.
+Production uses the `remote-ffi` router in a separate provider process.
+The generic kernel and provider share one private tmpfs directory. Discovery
+pins the live RAM inode; restart the provider together with the kernel.
+The named signature remains `llll -> l`: shared slot base, generation,
+input length, output capacity, returning result length. The slot holds a
+state byte, eight generation bytes, input bytes, and output space.
+Both ranges are validated before any effect. The guest uses reusable
+scratch allocations in the Program 0 arena and an embedded eval trampoline
+to release or abandon the slot even when the FFI call traps. An abandoned
+active slot cannot be reused until the provider completes it. No automatic
+replay is performed. The `kernel-ffi` native adapter uses the same buffer
+contract for equivalence tests.
 
 Each call owns a connection and exactly one read or write transaction. WAL
 permits concurrent snapshot readers, including during a writer. Write
@@ -38,7 +44,7 @@ durability. Combining this optional native provider with publication FFI,
 the grant-specific schema/adapter, and release/migration are separate work;
 this crate alone does not change the deployed grant protocol.
 
-Qualification: `cargo test --locked --features kernel-ffi`; real pinned ABI
+Qualification: `cargo test --locked --features remote-ffi`; real pinned ABI
 3.3 kernel executing a WASM caller, including invalid memory range before
 mutation, concurrent writes, a read during an uncommitted writer, rollback
 on CAS or output bounds, and SQL transaction confinement. The guest library

@@ -1519,6 +1519,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "skrynia-native-service"
+version = "0.1.0"
+
+[[package]]
+name = "skrynia-program-repository"
+version = "0.1.0"
+
+[[package]]
 name = "skrynia-publish-provider"
 version = "0.1.0"
 dependencies = [
@@ -1538,6 +1546,8 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "skrynia-native-service",
+ "skrynia-program-repository",
  "skrynia-publish-provider",
  "tempfile",
  "tokio",

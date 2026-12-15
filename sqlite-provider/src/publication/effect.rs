@@ -11,6 +11,12 @@ pub(crate) fn execute(
         return Err("publication authorization must be read-only".into());
     }
     let locked = state.acquire().map_err(|_| "publication lock poisoned")?;
+    // Keep authorization and the selected immutable name current until
+    // the filesystem effect finishes. Only short metadata writers wait;
+    // ordinary reads, staging, hashing and network transfers do not.
+    let _writer = db
+        .writer_guard()
+        .map_err(|_| "publication writer lock poisoned")?;
     let raw = serde_json::to_vec(&request.batch).map_err(|_| "invalid SQL batch")?;
     let response = db
         .transact(&raw, capacity)

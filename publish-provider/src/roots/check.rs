@@ -3,7 +3,7 @@
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::Path;
 
-pub(super) fn roots(roots: [(&OwnedFd, &Path); 4]) -> Result<(), String> {
+pub(super) fn roots(roots: &[(&OwnedFd, &Path)]) -> Result<(), String> {
     for (i, (fd, path)) in roots.iter().enumerate() {
         let node = stat(fd)?;
         for (other_fd, other) in &roots[..i] {

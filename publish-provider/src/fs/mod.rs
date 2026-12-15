@@ -14,11 +14,12 @@ mod staging;
 use super::abi;
 use super::mailbox;
 use super::path;
-use super::roots::Roots;
+use super::roots::PublicationRoots;
+use std::os::fd::OwnedFd;
 use std::sync::Mutex;
 
 pub struct State {
-    pub roots: Roots,
+    pub roots: PublicationRoots,
     pub lock: Mutex<()>,
 }
 
@@ -26,25 +27,15 @@ pub type Outcome = Result<u32, Unknown>;
 #[derive(Debug)]
 pub struct Unknown;
 
-pub fn call(state: &State, ticket: u32, publish: bool) -> Outcome {
-    let parts = match mailbox::read(&state.roots.requests, ticket)
-        .and_then(|bytes| path::clean(&bytes).map_err(|_| abi::INVALID_PATH))
-    {
-        Ok(parts) => parts,
+pub fn call(state: &State, requests: &OwnedFd, ticket: u32, publish: bool) -> Outcome {
+    let bytes = match mailbox::read(requests, ticket) {
+        Ok(bytes) => bytes,
         Err(code) => return Ok(code),
     };
-    let _guard = match state.lock.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    };
+    let locked = state.acquire()?;
     if publish {
-        match source::open(&state.roots, &parts) {
-            Ok(source) => {
-                apply::publish_to(&state.roots.nginx, &state.roots.staging, &parts, source)
-            }
-            Err(code) => Ok(code),
-        }
+        locked.publish(&bytes, &bytes)
     } else {
-        apply::unpublish_from(&state.roots.nginx, &parts)
+        locked.unpublish(&bytes)
     }
 }

@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+skrynia-program-repository = { path = "../program-repository" }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rusqlite = { version = "0.37", features = ["bundled", "hooks", "extra_check", "limits"] }
 hex = "0.4"
@@ -20,10 +21,11 @@ tempfile = "3"
 [features]
 kernel-ffi = ["dep:libskrynia", "dep:wasmtime"]
 publication-ffi = ["kernel-ffi", "dep:skrynia-publish-provider"]
+remote-ffi = ["publication-ffi", "dep:axum", "dep:tokio"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.libskrynia]
 git = "https://github.com/ottojung/Skrynia"
-rev = "922969082989864643ad55b93f7456193e13853f"
+rev = "7dd7b8d72ed3ec16a3c95d81112ac78c0b346820"
 optional = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.wasmtime]
@@ -39,3 +41,19 @@ version = "1"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.skrynia-publish-provider]
 path = "../publish-provider"
 optional = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.axum]
+version = "0.8"
+optional = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.tokio]
+version = "1"
+features = ["rt", "macros"]
+optional = true
+
+[dev-dependencies.tower]
+version = "0.5"
+features = ["util"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+skrynia-native-service = { path = "../native-service" }

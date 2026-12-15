@@ -1,5 +1,6 @@
 #![cfg(feature = "kernel-ffi")]
 mod fixture;
+mod wasm;
 use fixture::run;
 use serde_json::json;
 use skrynia_sqlite_provider::Database;

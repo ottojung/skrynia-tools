@@ -14,6 +14,8 @@ pub const GRANT_LOCK_AT: u64 = 0;
 /// Writer tag management uses to hold the registry lease at `LOCK_AT`.
 /// Program 0 owner tags are `1..=SLOTS`; this tag never collides with one.
 pub const MGMT_TAG: i32 = 17;
+/// Short allocator lease; never held across a remote call.
+pub const SCRATCH_TAG: i32 = 18;
 pub mod cache;
 
 pub fn path(id: &ProgramId) -> [u8; PATH_LEN] {

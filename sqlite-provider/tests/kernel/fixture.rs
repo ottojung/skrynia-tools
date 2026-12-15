@@ -1,5 +1,6 @@
 use libskrynia::{Syscalls, boot::Kernel};
-use skrynia_sqlite_provider::{Database, sql_batch};
+use skrynia_sqlite_provider::{Database, shared, sql_batch};
+
 pub(super) fn run(
     root: &std::path::Path,
     db: Database,
@@ -7,24 +8,7 @@ pub(super) fn run(
     bad_range: bool,
 ) -> Result<Vec<u8>, String> {
     let request = serde_json::to_vec(&batch).unwrap();
-    let encoded = request
-        .iter()
-        .map(|b| format!("\\{b:02x}"))
-        .collect::<String>();
-    let out = if bad_range { 65000 } else { 4096 };
-    let wat = format!(
-        r#"(module
-        (import "syscall" "sql_batch" (func $sql (param i64 i64 i64 i64) (result i64)))
-        (import "skrynia_v3_3" "write" (func $write (param i32 i64 i64) (result i64)))
-        (memory (export "memory") 1)
-        (data (i32.const 0) "{encoded}")
-        (func (export "skrynia_main") (param i32) (param $fd i32) (result i32)
-            (local $len i64)
-            (local.set $len (call $sql (i64.const 0) (i64.const {length}) (i64.const {out}) (i64.const 4096)))
-            (drop (call $write (local.get $fd) (i64.const {out}) (local.get $len)))
-            (i32.const 0)))"#,
-        length = request.len()
-    );
+    let wat = super::wasm::module(request.len());
     let fixture = tempfile::tempdir_in(root).unwrap();
     let p = fixture.path();
     std::fs::create_dir(p.join("op")).unwrap();
@@ -36,5 +20,24 @@ pub(super) fn run(
         &p.join("user"),
         Syscalls::optimized([sql_batch(db).unwrap()]).unwrap(),
     )?;
-    kernel.invoke(b"").map_err(|e| format!("{e:?}"))
+    let size = if bad_range {
+        shared::HEADER + request.len()
+    } else {
+        shared::HEADER + request.len() + 4096
+    };
+    kernel.ram().truncate(size as i64, size as i64).unwrap();
+    kernel.ram().write(1, &1u64.to_le_bytes()).unwrap();
+    kernel.ram().write(shared::HEADER as u64, &request).unwrap();
+    kernel.ram().write_byte(0, shared::READY).unwrap();
+    let reply = kernel.invoke(b"").map_err(|e| format!("{e:?}"))?;
+    let length = i64::from_le_bytes(reply.try_into().unwrap()) as usize;
+    let mut output = vec![0; length];
+    assert_eq!(
+        kernel
+            .ram()
+            .read((shared::HEADER + request.len()) as u64, &mut output)
+            .unwrap(),
+        length
+    );
+    Ok(output)
 }

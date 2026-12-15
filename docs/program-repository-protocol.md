@@ -51,9 +51,10 @@ Absolute byte offsets in the kernel-provided shared RAM object:
 | 80 | 1 | global shared CAS lease byte (existing) |
 | 81..88 | 7 | reserved |
 | 88..105 | 17 | next arena allocation offset |
-| 105..128 | 23 | reserved |
+| 105..122 | 17 | scratch allocation list head (two-bank address) |
+| 122..128 | 6 | reserved |
 | 128..4_480 | 4_352 | 256 bucket heads; first byte of program ID selects the bucket |
-| 4_480 and above | dynamic | cache entry headers and code allocations |
+| 4_480 and above | dynamic | cache entries and reusable FFI scratch allocations |
 
 Program 0 and the management supervisor/worker must use the same layout.
 When replacing these artifacts, stop the instance and install matching
@@ -62,7 +63,8 @@ public program IDs do not need migration.
 
 The lease byte keeps its existing semantics: `0` free, `1..=16` owner tag.
 Management holds the same byte with writer tag `17` (`MGMT_TAG`), which
-never collides with a Program 0 owner tag.
+never collides with a Program 0 owner tag. Scratch allocation uses tag 18
+only while manipulating arena metadata, never during an FFI call.
 
 ## Application lock byte
 
@@ -116,6 +118,19 @@ and active entries are not evicted. A persistent failure in lease
 initialization, acquisition or release is a request failure. If an owner
 leaves the lease taken, later invocations bypass the cache until the lease
 is recovered; correctness does not depend on hitting the cache.
+
+## FFI scratch allocations
+
+A scratch block is allocated under the arena lease and linked through the
+scratch list. Its immutable header is next offset and capacity (two
+little-endian u64 values), followed by a CAS state byte, a little-endian u64
+generation and payload. Reuse increments the generation. A provider claims
+only a READY slot with the matching generation and checks the generation
+again after CAS. Completion permits reuse; an abandoned active call retains
+its allocation until the provider finishes. A stale request cannot execute
+using a reused slot. The allocator and code cache share the same bump
+pointer; neither may truncate the arena. This is a trusted userland
+convention, not a kernel authority boundary.
 
 ## Management invalidation (writer)
 

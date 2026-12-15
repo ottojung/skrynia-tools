@@ -28,3 +28,7 @@ pub use guest::publish;
 mod publication;
 #[cfg(all(feature = "publication-ffi", not(target_arch = "wasm32")))]
 pub use publication::sql_publication;
+
+#[cfg(all(feature = "remote-ffi", not(target_arch = "wasm32")))]
+pub mod remote;
+pub mod shared;

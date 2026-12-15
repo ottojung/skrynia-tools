@@ -1,6 +1,7 @@
 //! Shared, per-ID executable cache. Callers hold the repository lease.
 mod cell;
 mod entry;
+pub mod scratch;
 mod store;
 #[cfg(test)]
 mod tests;

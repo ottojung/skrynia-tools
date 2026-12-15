@@ -1,6 +1,8 @@
+use super::scratch as pool;
 use super::{EIO, INITIAL_END, Memory, fill, invalidate, load};
 mod faults;
 mod resident;
+mod scratch;
 
 struct Ram {
     bytes: Vec<u8>,

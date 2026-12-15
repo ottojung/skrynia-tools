@@ -116,3 +116,25 @@ jobs:
         env:
           CONTAINER_ENGINE: docker
         run: bash publish-provider/container_smoke.sh skrynia-publish-provider:ci
+
+  sqlite-provider:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.93.0'
+          components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            sqlite-provider -> sqlite-provider/target
+      - name: SQL provider rustfmt
+        run: cargo fmt --manifest-path sqlite-provider/Cargo.toml --all -- --check
+      - name: Real shared RAM HTTP and SQL transaction tests
+        run: cargo test --locked --all-targets --manifest-path sqlite-provider/Cargo.toml --features remote-ffi
+      - name: SQL provider zero-warning Clippy
+        run: cargo clippy --locked --all-targets --manifest-path sqlite-provider/Cargo.toml --features remote-ffi -- -D warnings
+      - name: SQL guest compiles for wasm32
+        run: cargo check --locked --target wasm32-unknown-unknown --manifest-path sqlite-provider/Cargo.toml

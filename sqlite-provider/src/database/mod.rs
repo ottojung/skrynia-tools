@@ -31,3 +31,6 @@ pub struct Database {
     path: PathBuf,
     writers: Arc<Mutex<()>>,
 }
+
+#[cfg(all(test, feature = "publication-ffi"))]
+mod publication_order;

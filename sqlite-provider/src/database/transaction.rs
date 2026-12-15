@@ -2,6 +2,13 @@ use super::{Database, Failure, admission, batch, response};
 use crate::{Batch, MAX_FRAME, Mode};
 
 impl Database {
+    // Publication is an external metadata effect. It must hold the same
+    // short admission guard as ordinary write transactions, from its
+    // authorization snapshot through the durable hard-link change.
+    pub(crate) fn writer_guard(&self) -> Result<std::sync::MutexGuard<'_, ()>, Failure> {
+        self.writers.lock().map_err(|_| Failure::Frame)
+    }
+
     /// Input and output bounds are enforced before commit. A result that
     /// cannot fit the caller's output buffer rolls back rather than committing
     /// an operation whose acknowledgement cannot be returned.
@@ -14,7 +21,7 @@ impl Database {
         // rather than making every request race for the WAL writer lock.
         // Reads never take this lock; neither do uploads or network I/O.
         let _writer = if matches!(batch.mode, Mode::Write) {
-            Some(self.writers.lock().map_err(|_| Failure::Frame)?)
+            Some(self.writer_guard()?)
         } else {
             None
         };

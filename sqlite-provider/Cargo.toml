@@ -20,10 +20,11 @@ tempfile = "3"
 [features]
 kernel-ffi = ["dep:libskrynia", "dep:wasmtime"]
 publication-ffi = ["kernel-ffi", "dep:skrynia-publish-provider"]
+remote-ffi = ["publication-ffi", "dep:axum", "dep:tokio"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.libskrynia]
 git = "https://github.com/ottojung/Skrynia"
-rev = "922969082989864643ad55b93f7456193e13853f"
+rev = "4342354f7e9a995dd664c4fbeefff6666dc0262d"
 optional = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.wasmtime]
@@ -39,3 +40,16 @@ version = "1"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.skrynia-publish-provider]
 path = "../publish-provider"
 optional = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.axum]
+version = "0.8"
+optional = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.tokio]
+version = "1"
+features = ["rt", "macros"]
+optional = true
+
+[dev-dependencies.tower]
+version = "0.5"
+features = ["util"]

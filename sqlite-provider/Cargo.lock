@@ -867,7 +867,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 [[package]]
 name = "libskrynia"
 version = "0.1.0"
-source = "git+https://github.com/ottojung/Skrynia?rev=922969082989864643ad55b93f7456193e13853f#922969082989864643ad55b93f7456193e13853f"
+source = "git+https://github.com/ottojung/Skrynia?rev=4342354f7e9a995dd664c4fbeefff6666dc0262d#4342354f7e9a995dd664c4fbeefff6666dc0262d"
 dependencies = [
  "axum",
  "futures-util",
@@ -1532,6 +1532,7 @@ dependencies = [
 name = "skrynia-sqlite-provider"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "hex",
  "libskrynia",
  "rusqlite",
@@ -1539,6 +1540,8 @@ dependencies = [
  "serde_json",
  "skrynia-publish-provider",
  "tempfile",
+ "tokio",
+ "tower",
  "wasmtime",
  "wat",
 ]

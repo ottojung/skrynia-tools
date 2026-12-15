@@ -26,10 +26,12 @@ ordinary user-supplied programs. Tools provides optional components:
   read/write batches on an operator-selected database. WAL allows concurrent
   readers; grant authority and transaction plans belong to userland. No
   transaction or lock outlives the FFI call.
-- **Publication provider:** separate HTTP syscall service with a private
-  ticket mailbox, explicit publish/unpublish and a distinct nginx root.
-- **Web Push sender:** separate process with narrowly authorized hint access
-  and outbound delivery.
+- **Publication provider:** generic hard-link capability for a distinct
+  nginx root. The standalone HTTP provider and the SQL/publication FFI
+  use the same native filesystem implementation and shared-RAM protocol.
+- **Web Push delivery:** reusable single-delivery library. The grant service's
+  provider container owns its durable SQLite outbox, acknowledgement and
+  auxiliary sender and reclamation workers.
 
 The static host is separate from execution. A stable origin and release
 entrypoint preserve each application's navigation and service worker boundary.
@@ -39,24 +41,26 @@ deployment concerns, not kernel operations.
 ## Explicit publication
 
 Treat every file created through the Skrynia ABI as private. The operator
-must not expose ABI storage, the mailbox or staging through nginx or another
+must not expose ABI storage, shared RAM or staging through nginx or another
 static host. Explicit publication adds one public name for a regular source
 inode, using a hard link staged outside the served tree and installed by an
 atomic rename. The provider does not read or copy file contents; publication
 cost does not depend on file size. The static host mounts only the public
 subtree read-only. Unpublish removes the public name, not the source.
 
-Two trusted programs can originate tickets:
+Two trusted programs can originate publication requests through
+generation-fenced [shared-RAM buffers](../ram-ffi/README.md):
 
 - **Standalone publication root:** on its own private kernel, it validates a
-  dedicated credential and generic relative path, writes a fresh
-  `user/publication-requests/<8 hex>` ticket, calls the named import, and
-  removes its request file on the non-trapping return path.
-- **Shared grant program:** a kernel hosting the grant program may configure
-  the same privately bound provider. The program authorizes each caller's
-  explicit publication operation against the requested grant and object.
-  Ordinary storage writes do not invoke publication. General callers only see
-  the grant interface, not the provider or the mailbox.
+  dedicated credential and generic relative path, then invokes the named
+  FFI through a trap-contained evaluation.
+- **Shared grant program:** it authorizes each explicit operation against
+  the requested grant and object using the SQL/publication FFI. The provider
+  orders the selected private version and public-name mutation with metadata
+  writers. Ordinary storage writes do not invoke publication.
+
+There are no persistent request files. Public callers see only the ordinary
+program interface, not the provider or its shared RAM.
 
 The kernel does not make publication root-only: configured `syscall` functions
 are available to both root and evaluated programs. Installation trust is the

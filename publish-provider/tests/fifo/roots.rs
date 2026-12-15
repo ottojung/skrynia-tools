@@ -36,5 +36,5 @@ fn native_roots_require_no_mailbox_and_reject_overlap() {
     let child = source.join("child");
     std::fs::create_dir(&child).unwrap();
     assert!(open_publication(&source, &child, &stage).is_err());
-    assert!(open_publication(&source, &public, &root).is_err());
+    assert!(open_publication(&source, &public, root).is_err());
 }

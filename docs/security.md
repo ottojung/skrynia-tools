@@ -51,41 +51,23 @@ under its own credential on a private kernel instance. A shared-grant
 kernel can configure the privately bound provider too; the grant program
 authorizes an explicit operation for a scoped caller instead of exposing a
 generic publication credential. Public HTTP clients must not reach the
-provider or its mailbox directly. A grant request that only reads or writes
+provider or its shared RAM directly. A grant request that only reads or writes
 storage does not make that storage public on the static host.
 
-Every evaluated program can resolve its instance's configured imports; the
-kernel does not enforce root-only publication. The operator installs only
-trusted programs and exposes only the user-facing interfaces. The standalone
-mailbox is `user/publication-requests/<8 lower hex>`; in the grant deployment
-it is under private `user/grant-service/publication-requests/`. The provider
-reads the selected mailbox and nginx never mounts either one.
+Every evaluated program can resolve its instance's configured imports;
+the kernel does not enforce root-only publication. Install only trusted
+programs and expose only their caller-facing interfaces. The private
+provider and shared RAM must never be exposed to untrusted callers.
 
-The publication root authenticates its publication credential against
-`operator/security/publication-root.sha256`, accepts a bounded UTF-8 relative
-path, rejects absolute/traversal/NUL/newline/backslash paths, empty or `.`/`..`
-segments, oversize input and private roots (`security`, `programs`, `p0-programs`,
-`publication-requests`, `operator`, `user`, `private`, `tokens`). Tickets come from
-secure randomness with create-only open and bounded retries, so concurrent
-requests cannot overwrite an existing ticket file while it exists. A random u32
-is collision-protected only by the currently existing file, not by a global
-never-reuse guarantee. The request file is written, synced and closed before the
-import; it is removed after the import returns on every non-trapping path.
-
-Outcome is reported in the response: 0 means the provider confirmed success;
-1..6 are provider failures; -1 invalid request/path, -2 mailbox failure before
-the import, -3 unknown outcome (the import may have taken effect), -4 cleanup
-failure after confirmed provider success. A trap produces no response and is therefore
-an unknown outcome, never a success. A pre-invoke write or close failure removes
-only the ticket file the root just created, never a pre-existing colliding file;
-a trap or uncertain outcome can still leave a ticket. No age-based janitor or
-automatic reclamation is implemented. An operator may reclaim such a file only
-in a quiesced maintenance window after the provider and all potentially
-in-flight requests for that exact ticket are known finished, keyed on the exact
-ticket name. Never reclaim by age alone while requests could still be in flight;
-the provider never writes or deletes requests.
-A direct POST to the provider exercises only the provider, not the
-credential checks and lifecycle of a compiled WASM caller.
+The standalone publication root authenticates against
+`operator/security/publication-root.sha256` and rejects malformed or
+private paths before allocating a shared slot. The common grants WASM
+uses its scoped authority and transactional metadata. Both use the
+[shared RAM FFI protocol](../ram-ffi/README.md), including generation
+fencing, one atomic slot-state byte and an eval trap boundary. A delayed
+provider call cannot act on a newer reuse of the same slot. A provider
+whose kernel owner is gone cannot access a replacement RAM instance.
+Unknown outcomes are not automatically replayed.
 
 A public entry is a hard link to an explicitly published regular inode.
 Private inode bytes must not change in place. Replacing the private name

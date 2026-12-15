@@ -2,8 +2,8 @@
 """Real compiled-stack publication lifecycle driven by the produced root WASM.
 
 Not a hand-written stand-in: the real kernel executes the compiled
-skrynia-publication-root.wasm, which imports syscall.publish/unpublish and
-writes the private mailbox itself. External artifacts are supplied by path:
+skrynia-publication-root.wasm, whose embedded trampoline imports syscall.publish/unpublish and
+uses an embedded trampoline and shared-RAM scratch slots. External artifacts are supplied by path:
 
   --kernel   real skrynia-server (post /syscalls_list discovery)
   --provider real skrynia-publish-provider binary
@@ -172,8 +172,11 @@ class Process:
             if self.proc.poll() is not None:
                 raise CheckFailure(f"{name} exited: " + open(self.log_path).read()[-800:])
             try:
-                if request(self.ready, b"" if "provider" in name else None,
-                           "GET" if "provider" in name else "POST")[0] == 200:
+                if "provider" in name:
+                    # Discovery requires the live kernel RAM; first wait for the listener.
+                    with socket.create_connection(("127.0.0.1", self.port), timeout=.2):
+                        return
+                elif request(self.ready, None, "POST")[0] == 200:
                     return
             except OSError:
                 pass
@@ -195,12 +198,12 @@ class Process:
 class SlowProviderProxy:
     """Transparent loopback forwarder that holds one marked provider call.
 
-    The root has already created its private mailbox ticket. Hold that call
-    while peers finish to check that each invocation owns a distinct ticket.
+    The root has prepared its shared-RAM slot. Hold that call while peers
+    finish to check that no caller reuses an active slot.
     """
 
-    def __init__(self, port: int, target: int, mailbox: str, timeout: int):
-        self.target, self.mailbox, self.timeout = target, mailbox, timeout
+    def __init__(self, port: int, target: int, ram: str, timeout: int):
+        self.target, self.ram, self.timeout = target, ram, timeout
         self.held = threading.Event()
         self.release = threading.Event()
         self.proxied = 0
@@ -213,11 +216,14 @@ class SlowProviderProxy:
             def forward(self):
                 length = int(self.headers.get("Content-Length", "0"))
                 body = self.rfile.read(length) if length else b""
-                if (self.command == "POST" and len(body) == 7
-                        and list(body[:3]) == [1, 1, 0x32]):
-                    ticket = int.from_bytes(body[3:7], "little")
-                    notice = os.path.join(outer.mailbox, f"{ticket:08x}")
-                    if os.path.exists(notice) and b"overlap-hold" in pathlib.Path(notice).read_bytes():
+                if (self.command == "POST" and len(body) == 38
+                        and list(body[:2]) == [1, 4]):
+                    base, generation, size, capacity = (
+                        struct.unpack_from("<Q", body, at)[0] for at in (3,12,21,30))
+                    # Diagnostic only; the real provider validates and claims the slot.
+                    with open(os.path.join(outer.ram,"ram"),"rb") as handle:
+                        notice=os.pread(handle.fileno(),size,base+9)
+                    if b"overlap-hold" in notice:
                         outer.held.set()
                         outer.release.wait(timeout=outer.timeout)
                 url = f"http://127.0.0.1:{outer.target}{self.path}"
@@ -283,12 +289,12 @@ def main() -> int:
     tmp = tempfile.mkdtemp(prefix="skrynia-wasm-pub-")
     operator = os.path.join(tmp, "operator")
     nginx_root = os.path.join(tmp, "nginx-root")
-    # Publication VM user root (mailbox) is disjoint from the source artifact root.
+    # The standalone root has a private user directory and a shared tmpfs.
     pub_user = os.path.join(tmp, "publication-user")
-    mailbox = os.path.join(pub_user, "publication-requests")
+    ram = tempfile.mkdtemp(prefix="skrynia-publication-ram-",dir="/dev/shm")
     source = os.path.join(tmp, "source-disk")
     stage = os.path.join(tmp, "private-stage")
-    for directory in (operator, pub_user, source, nginx_root, stage, mailbox, os.path.join(tmp, "nginx")):
+    for directory in (operator, pub_user, source, nginx_root, stage, os.path.join(tmp, "nginx")):
         os.makedirs(directory, exist_ok=True)
     token = hashlib.sha256(b"real-wasm-publication-test-token").digest()
     os.makedirs(os.path.join(operator, "security"), exist_ok=True)
@@ -301,12 +307,12 @@ def main() -> int:
 
     provider_port, kernel_port, nginx_port = free_port(), free_port(), free_port()
     proxy_port = free_port() if args.overlap_total else provider_port
-    proxy = (SlowProviderProxy(proxy_port, provider_port, mailbox, args.hold_seconds)
+    proxy = (SlowProviderProxy(proxy_port, provider_port, ram, args.hold_seconds)
              if args.overlap_total else None)
     provider = Process(args.provider, provider_port, {
         **os.environ,
         "PUBLICATION_PROVIDER_BIND": f"127.0.0.1:{provider_port}",
-        "PATH_TO_PUBLICATION_REQUESTS": mailbox,
+        "SKRYNIA_RAM_DIR": ram,
         "PATH_TO_SKRYNIA_DISK": source,
         "PATH_TO_PUBLICATION_STAGE": stage,
         "PATH_TO_NGINX_SKRYNIA_ROOT": nginx_root,
@@ -318,6 +324,7 @@ def main() -> int:
         "SKRYNIA_USER_DIR": pub_user,
         "SKRYNIA_BIND": f"127.0.0.1:{kernel_port}",
         "SKRYNIA_SYSCALL_URL": f"http://127.0.0.1:{proxy_port}",
+        "SKRYNIA_RAM_DIR": ram,
     }, f"http://127.0.0.1:{kernel_port}/version", "kernel")
     nginx = Nginx(find_nginx(args.nginx), os.path.join(tmp, "nginx"), nginx_port, nginx_root)
     try:
@@ -329,10 +336,10 @@ def main() -> int:
         url = f"http://127.0.0.1:{kernel_port}/"
         metadata = json.loads(request(url + "version", None, "POST")[1])
         expected = [
-            {"name": name, "params": ["i32"], "results": ["i32"]}
+            {"name": name, "params": ["i64"]*4, "results": ["i64"]}
             for name in ("publish", "unpublish")
         ]
-        record("kernel_discovers_typed_i32_signatures", metadata.get("syscalls") == expected)
+        record("kernel_discovers_typed_shared_ram_signatures", metadata.get("syscalls") == expected)
         record("before_publish_inaccessible", get(nginx_port, "/" + rel)[0] == 404)
 
         record("wasm_publish_returns_zero", wasm_call(url, token, OP_PUBLISH, rel) == 0)
@@ -341,7 +348,7 @@ def main() -> int:
         published = pathlib.Path(nginx_root, rel)
         record("publication_is_the_source_inode",
                not published.is_symlink() and published.samefile(pathlib.Path(source, rel)))
-        record("mailbox_clean_after_publish", not os.listdir(mailbox))
+        record("private_user_clean_after_publish", not os.listdir(pub_user))
 
         record("wasm_unpublish_returns_zero", wasm_call(url, token, OP_UNPUBLISH, rel) == 0)
         # Unpublish of an absent path is idempotent: no node, no conflict.
@@ -363,7 +370,7 @@ def main() -> int:
         rejected = wasm_call(url, b"\x00" * 32, OP_PUBLISH, rel)
         record("wrong_token_denied", rejected == -1
                and get(nginx_port, "/" + rel)[0] == 404
-               and not os.listdir(mailbox), rejected)
+               and not os.listdir(pub_user), rejected)
         missing = f"apps/qual/releases/{RELEASE}/missing.js"
         # A missing source directory is not silently created and served: the
         # provider reports INVALID_SOURCE just like a missing final file.
@@ -387,7 +394,7 @@ def main() -> int:
                and os.path.isdir(conflict_path)
                and not os.path.islink(conflict_path),
                (conflict_code, conflict))
-        record("mailbox_clean_after_failures", not os.listdir(mailbox))
+        record("private_user_clean_after_failures", not os.listdir(pub_user))
 
         paths = [f"apps/qual/releases/{RELEASE}/part{i}.js" for i in range(16)]
         for p in paths:
@@ -396,7 +403,7 @@ def main() -> int:
             codes = list(pool.map(lambda p: wasm_call(url, token, OP_PUBLISH, p), paths))
         record("concurrent_wasm_publications", codes == [0] * 16, codes)
         record("concurrent_bytes_exact", all(get(nginx_port, "/" + p) == (200, p.encode()) for p in paths))
-        record("mailbox_clean_after_concurrency", not os.listdir(mailbox))
+        record("private_user_clean_after_concurrency", not os.listdir(pub_user))
 
         if proxy is not None:
             total = args.overlap_total
@@ -435,7 +442,7 @@ def main() -> int:
                     "http_failures": CALL_FAILURES[:4]})
             record("overlap_peer_bytes_exact",
                    all(get(nginx_port, "/" + p) == (200, payload) for p, payload in overlap))
-            record("overlap_mailbox_clean", not os.listdir(mailbox))
+            record("overlap_private_user_clean", not os.listdir(pub_user))
 
         record("active_published", wasm_call(url, token, OP_PUBLISH, active) == 0)
         before_ok = after_ok = True
@@ -466,6 +473,7 @@ def main() -> int:
         results["workdir"] = tmp
         pathlib.Path(args.results).write_text(json.dumps(results, indent=2))
         shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(ram, ignore_errors=True)
     failed = [name for name, check in results["checks"].items() if not check["ok"]]
     print("ALL_OK=" + str(not failed), "FAILED=" + repr(failed))
     return 1 if failed else 0

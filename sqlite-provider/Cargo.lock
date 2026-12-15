@@ -1532,7 +1532,9 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "libc",
+ "libskrynia",
  "serde_json",
+ "skrynia-ram-ffi",
  "tokio",
 ]
 

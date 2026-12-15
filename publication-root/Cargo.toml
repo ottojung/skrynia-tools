@@ -13,3 +13,6 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 sha2 = "0.10"
 subtle = "2.6"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+skrynia-ram-ffi = { path = "../ram-ffi" }

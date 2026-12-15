@@ -1,6 +1,6 @@
-//! Kernel `clean_relative` grammar plus the mailbox contract: UTF-8,
+//! Kernel `clean_relative` grammar for explicit publication: UTF-8,
 //! non-empty, no NUL/backslash/newline, no `//`, no trailing `/`, no `..`,
-//! at most 4096 bytes, and never the private mailbox directory itself.
+//! at most 4096 bytes, and never a reserved private directory.
 
 pub const MAX: usize = 4096;
 

@@ -1,51 +1,28 @@
 use super::{Fake, bridge, frame};
-
 const PUBLIC: &[u8] = b"apps/hello/releases/r1/index.html";
-
-fn request(op: u8, p: &[u8]) -> frame::Request {
+fn request(publish: bool) -> frame::Request {
     frame::Request {
-        publish: op == frame::OP_PUBLISH,
-        path: p.to_vec(),
+        publish,
+        path: PUBLIC.to_vec(),
     }
 }
-
 #[test]
-fn publish_is_synchronous_and_cleans_mailbox() {
+fn publish_and_unpublish_pass_exact_path_and_status() {
     let mut fake = Fake::default();
+    assert_eq!(bridge::run(&mut fake, &request(true)), bridge::OK);
+    fake.provider = 4;
+    assert_eq!(bridge::run(&mut fake, &request(false)), 4);
     assert_eq!(
-        bridge::run(&mut fake, &request(frame::OP_PUBLISH, PUBLIC)),
-        bridge::OK
+        fake.invokes,
+        vec![(true, PUBLIC.to_vec()), (false, PUBLIC.to_vec())]
     );
-    assert_eq!(fake.invokes, vec![(true, 0)]);
-    assert_eq!(fake.written, vec![PUBLIC.to_vec()]);
-    assert!(fake.files.is_empty());
 }
-
 #[test]
-fn provider_code_passes_through_and_mailbox_is_cleaned() {
+fn uncertain_outcome_is_not_replayed() {
     let mut fake = Fake {
-        provider: 4,
+        trap: true,
         ..Fake::default()
     };
-    assert_eq!(
-        bridge::run(&mut fake, &request(frame::OP_UNPUBLISH, PUBLIC)),
-        4
-    );
-    assert_eq!(fake.invokes, vec![(false, 0)]);
-    assert!(fake.files.is_empty());
-}
-
-#[test]
-fn random_failure_never_invokes_the_provider() {
-    let mut fake = Fake {
-        fail_random: true,
-        ..Fake::default()
-    };
-    let request = frame::Request {
-        publish: true,
-        path: PUBLIC.to_vec(),
-    };
-    assert_eq!(bridge::run(&mut fake, &request), bridge::MAILBOX);
-    assert!(fake.invokes.is_empty());
-    assert!(fake.written.is_empty());
+    assert_eq!(bridge::run(&mut fake, &request(true)), bridge::UNKNOWN);
+    assert_eq!(fake.invokes, vec![(true, PUBLIC.to_vec())]);
 }

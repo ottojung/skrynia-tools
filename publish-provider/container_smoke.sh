@@ -1,100 +1,74 @@
 #!/usr/bin/env bash
-# Real HTTP smoke test against the built container image.
+# Real provider image with a host-side owner using the actual kernel RAM library.
 set -euo pipefail
-
+cd "$(dirname "$0")/.."
 IMAGE="${1:-skrynia-publish-provider:test}"
 ENGINE="${CONTAINER_ENGINE:-podman}"
 PORT="${SMOKE_PORT:-18787}"
 NAME="skrynia-provider-smoke-$$"
 ROOT="$(mktemp -d)"
+RAM="$(mktemp -d /dev/shm/skrynia-pub-smoke-XXXXXX)"
+OWNER_PID=
 cleanup() {
-  "$ENGINE" stop "$NAME" >/dev/null 2>&1 || true
-  "$ENGINE" rm "$NAME" >/dev/null 2>&1 || true
-  chmod -R u+rwX "$ROOT" >/dev/null 2>&1 || true
-  rm -rf "$ROOT" >/dev/null 2>&1 || true
+  "$ENGINE" rm -f "$NAME" >/dev/null 2>&1 || true
+  if [ -n "$OWNER_PID" ]; then kill "$OWNER_PID" 2>/dev/null || true; wait "$OWNER_PID" 2>/dev/null || true; fi
+  rm -rf "$ROOT" "$RAM"
 }
 trap cleanup EXIT
-
-mkdir -p "$ROOT/requests" "$ROOT/publication"/{source/apps/hello,public,stage}
+mkdir -p "$ROOT/publication"/{source/apps/hello,public,stage}
 printf 'hello' > "$ROOT/publication/source/apps/hello/index.html"
-printf 'apps/hello/index.html' > "$ROOT/requests/0000002a"
-
-"$ENGINE" run -d --name "$NAME" --network host --read-only \
-  -v "$ROOT/requests:/srv/publication-requests:ro" \
-  --user "$(id -u):$(id -g)" \
+cargo build --locked --manifest-path publish-provider/Cargo.toml --example ram_owner
+"${CARGO_TARGET_DIR:-publish-provider/target}/debug/examples/ram_owner" "$RAM" apps/hello/index.html > "$ROOT/owner.log" &
+OWNER_PID=$!
+for ((i=0;i<200;i++)); do
+  if grep -q '^READY$' "$ROOT/owner.log"; then break; fi
+  kill -0 "$OWNER_PID"
+  sleep .05
+done
+grep -q '^READY$' "$ROOT/owner.log"
+userns=()
+if [ "$ENGINE" = podman ]; then userns=(--userns=keep-id); fi
+"$ENGINE" run -d --name "$NAME" --network host --read-only "${userns[@]}" \
+  --user "$(id -u):$(id -g)" -v "$RAM:/srv/ram:rw" \
   -v "$ROOT/publication:/srv/publication:rw" \
-  -e "PUBLICATION_PROVIDER_BIND=127.0.0.1:$PORT" \
-  "$IMAGE" >/dev/null
-
-PORT="$PORT" python3 - <<'PY'
-import http.client, json, os, time
-
-port = int(os.environ["PORT"])
-def post(path, payload):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    conn.request("POST", path, body=payload,
-                 headers={"Content-Type": "application/octet-stream"})
-    response = conn.getresponse()
-    body = response.read()
-    conn.close()
-    assert response.status == 200, (path, response.status)
-    return body
-
-def get(path):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    conn.request("GET", path)
-    response = conn.getresponse()
-    body = response.read()
-    conn.close()
-    assert response.status == 200, (path, response.status)
-    return body
-
+  -e "PUBLICATION_PROVIDER_BIND=127.0.0.1:$PORT" "$IMAGE" >/dev/null
+PORT="$PORT" RAM="$RAM" ROOT="$ROOT" python3 - <<'PY'
+import http.client,json,os,pathlib,struct,time
+root=pathlib.Path(os.environ["ROOT"])/"publication"
+ram=pathlib.Path(os.environ["RAM"])/"ram"
+port=int(os.environ["PORT"])
+path=b"apps/hello/index.html"
+def request(method,name,body=None):
+    c=http.client.HTTPConnection("127.0.0.1",port,timeout=5)
+    try:
+        c.request(method,"/"+name,body=body)
+        r=c.getresponse()
+        return r.status,r.read()
+    finally:c.close()
 for _ in range(200):
     try:
-        if json.loads(get("/syscalls_list")) == {"functions": [
-                {"name": name, "params": ["i32"], "results": ["i32"]}
-                for name in ["publish", "unpublish"]]}:
+        status,body=request("GET","syscalls_list")
+        if status==200:
+            assert json.loads(body)=={"functions":[
+                {"name":name,"params":["i64"]*4,"results":["i64"]}
+                for name in ["publish","unpublish"]]}
             break
-    except Exception:
-        time.sleep(0.05)
-else:
-    raise SystemExit("provider did not become ready")
-
-ok = bytes([1, 1, 0x32]) + (0).to_bytes(4, "little")
-assert post("/publish", bytes([1, 1, 0x32]) + (42).to_bytes(4, "little")) == ok
-assert post("/publish", bytes([1, 1, 0x32]) + (42).to_bytes(4, "little")) == ok
-print("container publish ABI OK")
+    except OSError:pass
+    time.sleep(.05)
+else:raise AssertionError("provider not ready")
+for i,name in enumerate(["publish","publish","unpublish","unpublish"]):
+    base=i*8192
+    body=bytes([1,4])+b"".join(bytes([0x40])+struct.pack("<Q",n) for n in (base,1,len(path),4))
+    status,result=request("POST",name,body)
+    assert (status,result)==(200,bytes([1,1,0x40])+struct.pack("<q",4))
+    with ram.open("rb") as f:
+        assert os.pread(f.fileno(),1,base)==b"\x04"
+        assert os.pread(f.fileno(),4,base+9+len(path))==b"\0"*4
+    src=root/"source"/path.decode()
+    dst=root/"public"/path.decode()
+    if name=="publish":assert not dst.is_symlink() and dst.samefile(src)
+    else:assert not dst.exists()
+    assert src.read_bytes()==b"hello"
+    assert request("POST",name,body)[0]==500
+print("PASS: container shared RAM, hard links, withdraw and replay rejection")
 PY
-
-LINK=/srv/publication/public/apps/hello/index.html
-"$ENGINE" exec "$NAME" test ! -L "$LINK"
-"$ENGINE" exec "$NAME" test -f "$LINK"
-test "$ROOT/publication/source/apps/hello/index.html" -ef "$ROOT/publication/public/apps/hello/index.html"
-"$ENGINE" run --rm --network none --read-only --entrypoint /bin/sh \
-  -v "$ROOT/publication/public:/export:ro" "$IMAGE" -ec '
-    test "$(cat /export/apps/hello/index.html)" = hello
-    test ! -e /srv/publication/source
-    test ! -e /srv/publication/stage
-    test ! -e /srv/publication-requests
-  '
-
-PORT="$PORT" python3 - <<'PY'
-import http.client, os
-
-port = int(os.environ["PORT"])
-def post(path):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    conn.request("POST", path, body=bytes([1, 1, 0x32]) + (42).to_bytes(4, "little"),
-                 headers={"Content-Type": "application/octet-stream"})
-    response = conn.getresponse()
-    body = response.read()
-    conn.close()
-    assert response.status == 200 and body == bytes([1, 1, 0x32]) + (0).to_bytes(4, "little")
-post("/unpublish")
-post("/unpublish")
-print("container unpublish ABI OK")
-PY
-
-"$ENGINE" exec "$NAME" test ! -e "$LINK"
-"$ENGINE" exec "$NAME" test -f /srv/publication/source/apps/hello/index.html
-echo "container filesystem checks OK"

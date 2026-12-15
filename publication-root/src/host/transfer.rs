@@ -1,6 +1,6 @@
 //! Kernel `read`/`write` progress handling, independent of the host target.
 //!
-//! ABI 3.1 returns the actual byte count: `0` is EOF/no progress, a short
+//! ABI 3.3 returns the actual byte count: `0` is EOF/no progress, a short
 //! positive count is valid, and a negative error before progress is an error.
 //! A negative result after progress is a successful short transfer.
 
@@ -34,7 +34,7 @@ where
     while at < src.len() {
         let count = write(unsafe { src.as_ptr().add(at) }, src.len() - at);
         if count < 0 {
-            // No replay: the caller removes only the file it just created.
+            // Never replay a transfer after an error.
             return Err(count as i32);
         }
         let accepted = usize::try_from(count).map_err(|_| -6)?;

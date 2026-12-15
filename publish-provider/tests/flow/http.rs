@@ -14,8 +14,8 @@ fn syscalls_list_advertises_both_names() {
     assert_eq!(
         value,
         serde_json::json!({"functions": [
-            {"name": "publish", "params": ["i32"], "results": ["i32"]},
-            {"name": "unpublish", "params": ["i32"], "results": ["i32"]}
+            {"name": "publish", "params": ["i64","i64","i64","i64"], "results": ["i64"]},
+            {"name": "unpublish", "params": ["i64","i64","i64","i64"], "results": ["i64"]}
         ]})
     );
     assert_eq!(

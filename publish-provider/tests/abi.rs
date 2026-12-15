@@ -1,37 +1,25 @@
-//! Pure ABI and path-grammar checks, independent of ambient I/O.
-
 use skrynia_publish_provider::abi;
-
 #[test]
-fn typed_i32_little_endian_codec_is_exact() {
-    assert_eq!(abi::decode(&[1, 1, 0x32, 4, 3, 2, 1]), Ok(0x0102_0304));
-    assert_eq!(
-        abi::encode(abi::DEST_CONFLICT),
-        vec![1, 1, 0x32, 4, 0, 0, 0]
-    );
-    for value in [0, 1, 0x8000_0000, u32::MAX] {
-        assert_eq!(abi::decode(&abi::encode(value)), Ok(value));
+fn exact_typed_i64_wire() {
+    let mut body = vec![1, 4];
+    let values = [42, 1, 17, 4u64];
+    for n in values {
+        body.push(0x40);
+        body.extend(n.to_le_bytes());
     }
-    for bad in [
-        &[][..],
-        &[0, 0, 0, 0],
-        &[2, 1, 0x32, 4, 3, 2, 1],
-        &[1, 0, 0x32, 4, 3, 2, 1],
-        &[1, 1, 0x40, 4, 3, 2, 1, 0, 0, 0, 0],
-        &[1, 1, 0x32, 4, 3, 2],
-        &[1, 1, 0x32, 4, 3, 2, 1, 0],
-    ] {
-        assert_eq!(abi::decode(bad), Err(abi::BAD_TICKET));
-    }
+    assert_eq!(abi::decode(&body), Some(values));
+    assert_eq!(abi::encode(4), vec![1, 1, 0x40, 4, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(abi::decode(&body[..37]), None);
+    body[2] = 0x32;
+    assert_eq!(abi::decode(&body), None);
 }
-
 #[test]
-fn syscalls_list_advertises_both_names() {
+fn discovery_is_exact() {
     assert_eq!(
         abi::syscalls_list(),
-        serde_json::json!({"functions": [
-            {"name": "publish", "params": ["i32"], "results": ["i32"]},
-            {"name": "unpublish", "params": ["i32"], "results": ["i32"]}
+        serde_json::json!({"functions":[
+            {"name":"publish","params":["i64","i64","i64","i64"],"results":["i64"]},
+            {"name":"unpublish","params":["i64","i64","i64","i64"],"results":["i64"]}
         ]})
     );
 }

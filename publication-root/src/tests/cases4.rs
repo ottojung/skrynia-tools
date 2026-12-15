@@ -1,33 +1,4 @@
-use super::{Fake, auth, bridge, frame};
-
-const PUBLIC: &[u8] = b"apps/hello/releases/r1/index.html";
-
-fn request(op: u8, p: &[u8]) -> frame::Request {
-    frame::Request {
-        publish: op == frame::OP_PUBLISH,
-        path: p.to_vec(),
-    }
-}
-
-#[test]
-fn trap_is_unknown_and_cleanup_failure_is_reported() {
-    let mut fake = Fake {
-        trap: true,
-        ..Fake::default()
-    };
-    assert_eq!(
-        bridge::run(&mut fake, &request(frame::OP_PUBLISH, PUBLIC)),
-        bridge::UNKNOWN
-    );
-    let mut fake = Fake {
-        deny_delete: true,
-        ..Fake::default()
-    };
-    assert_eq!(
-        bridge::run(&mut fake, &request(frame::OP_PUBLISH, PUBLIC)),
-        bridge::CLEANUP
-    );
-}
+use super::{auth, bridge};
 
 #[test]
 fn token_check_is_shape_validated() {

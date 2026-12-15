@@ -19,4 +19,5 @@ fn main() {
     source_lints::check(&root.join("publication-root"));
     source_lints::check(&root.join("grant-cli"));
     source_lints::check(&root.join("sqlite-provider"));
+    source_lints::check(&root.join("ram-ffi"));
 }

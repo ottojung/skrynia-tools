@@ -15,17 +15,17 @@ fn generation(cells: &[AtomicU8]) -> u64 {
 impl<'a> Lease<'a> {
     pub(super) fn claim(cells: &'a [AtomicU8], expected: u64) -> Result<Self, String> {
         if expected == 0 || generation(cells) != expected {
-            return Err("stale SQL buffer generation".into());
+            return Err("stale FFI buffer generation".into());
         }
         let state = &cells[0];
         state
             .compare_exchange(READY, ACTIVE, SeqCst, SeqCst)
-            .map_err(|_| "SQL buffer not ready")?;
+            .map_err(|_| "FFI buffer not ready")?;
         let guard = Self { state, next: READY };
         // The guest might have released and reused the slot after the first
         // check but before our CAS. Recheck under exclusive ownership.
         if generation(cells) != expected {
-            return Err("stale SQL buffer generation".into());
+            return Err("stale FFI buffer generation".into());
         }
         Ok(guard)
     }

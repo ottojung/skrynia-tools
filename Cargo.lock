@@ -1008,6 +1008,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "skrynia-ram-ffi"
+version = "0.1.0"
+dependencies = [
+ "skrynia-native-service",
+ "skrynia-program-repository",
+]
+
+[[package]]
 name = "skrynia-tools"
 version = "0.1.0"
 dependencies = [

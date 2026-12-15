@@ -1,6 +1,6 @@
 //! One external delivery. Subscription semantics stay in the grant service;
 //! this only turns a due record into a generic encrypted wake-up.
-use crate::config::GrantSenderConfig;
+use crate::config::DeliveryPolicy;
 use crate::snapshot::{Pending, Record};
 use base64ct::{Base64UrlUnpadded, Encoding};
 use webpush_sender::{
@@ -45,7 +45,7 @@ fn retry(pending: &Pending, now: u64) -> Delivery {
 /// Injected delivery capabilities. Bundled so one delivery cannot mix
 /// capabilities from different senders.
 pub struct Caps<'a, R, T, G, C> {
-    pub cfg: &'a GrantSenderConfig,
+    pub policy: DeliveryPolicy<'a>,
     pub resolver: &'a R,
     pub transport: &'a T,
     pub rng: &'a G,
@@ -68,7 +68,7 @@ fn mapped<R: Resolver, T: PushTransport, G: Rng, C: Clock>(
     if body.is_empty() || body.len() > 4096 {
         return Err(Error::Quota);
     }
-    let exp = caps.clock.now_ms() / 1000 + u64::from(caps.cfg.ttl_secs);
+    let exp = caps.clock.now_ms() / 1000 + u64::from(caps.policy.ttl_secs);
     let aud = if target.port == 443 {
         format!("https://{}", target.host)
     } else {
@@ -79,9 +79,9 @@ fn mapped<R: Resolver, T: PushTransport, G: Rng, C: Clock>(
         ip: target.ip,
         port: target.port,
         path: target.path.clone(),
-        authorization: authorization(key, &key.sign(&aud, exp, &caps.cfg.vapid_subject)?),
-        ttl: caps.cfg.ttl_secs,
-        topic: topic_for(&caps.cfg.topic, pending.generation, record.id.as_bytes()),
+        authorization: authorization(key, &key.sign(&aud, exp, caps.policy.vapid_subject)?),
+        ttl: caps.policy.ttl_secs,
+        topic: topic_for(caps.policy.topic, pending.generation, record.id.as_bytes()),
         body,
     };
     let reply = caps

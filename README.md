@@ -21,6 +21,8 @@ protocols are entirely userland.
   separate program-management page for the ordinary management program.
 - `grant-cli/`: minimal CLI for the shared grant interface; see
   [grant client](docs/grant-client.md).
+- `sqlite-provider/`: optional generic transactional SQLite FFI for trusted
+  ordinary WASM programs, with private operator-selected database storage.
 - `publication-root/` and `publish-provider/`: separate private publication
   lifecycle and explicit hard links in a distinct nginx root.
 - `webpush-sender/`: standalone WebPush cryptography and transport library.

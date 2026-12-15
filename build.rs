@@ -7,6 +7,8 @@ fn main() {
     println!("cargo:rerun-if-changed=examples");
     println!("cargo:rerun-if-changed=benches");
     println!("cargo:rerun-if-changed=publish-provider");
+    println!("cargo:rerun-if-changed=sqlite-provider/src");
+    println!("cargo:rerun-if-changed=sqlite-provider/tests");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     source_lints::check(root);
     source_lints::check(&root.join("program0"));
@@ -16,4 +18,5 @@ fn main() {
     source_lints::check(&root.join("native-service"));
     source_lints::check(&root.join("publication-root"));
     source_lints::check(&root.join("grant-cli"));
+    source_lints::check(&root.join("sqlite-provider"));
 }

@@ -340,7 +340,7 @@ fn deliver_with(status: u16) -> (Delivery, Vec<webpush_sender::push::PushRequest
         &pending(4, 1, 0),
         &vapid_key(&vapid()).unwrap(),
         Caps {
-            cfg: &cfg,
+            policy: cfg.policy(),
             resolver: &public(),
             transport: &transport,
             rng: &TestRng(3),
@@ -404,7 +404,7 @@ fn provider_retry_after_floors_the_retry_delay() {
         &pending(4, 1, 0),
         &vapid_key(&vapid()).unwrap(),
         Caps {
-            cfg: &cfg,
+            policy: cfg.policy(),
             resolver: &public(),
             transport: &transport,
             rng: &TestRng(3),
@@ -426,7 +426,7 @@ fn provider_retry_after_floors_the_retry_delay() {
         &pending(4, 1, 0),
         &vapid_key(&vapid()).unwrap(),
         Caps {
-            cfg: &cfg,
+            policy: cfg.policy(),
             resolver: &public(),
             transport: &transport,
             rng: &TestRng(3),
@@ -484,7 +484,7 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
         Caps {
-            cfg: &cfg,
+            policy: cfg.policy(),
             resolver: &loopback,
             transport: &FakeTransport::new(201),
             rng: &TestRng(3),
@@ -507,7 +507,7 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
         Caps {
-            cfg: &cfg,
+            policy: cfg.policy(),
             resolver: &mixed,
             transport: &FakeTransport::new(201),
             rng: &TestRng(3),
@@ -526,7 +526,7 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
         Caps {
-            cfg: &cfg,
+            policy: cfg.policy(),
             resolver: &ErrResolver,
             transport: &FakeTransport::new(201),
             rng: &TestRng(3),
@@ -555,7 +555,7 @@ fn blocked_endpoint_retires_but_dns_and_transport_failures_retry() {
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
         Caps {
-            cfg: &cfg,
+            policy: cfg.policy(),
             resolver: &public(),
             transport: &FailTransport(&clock),
             rng: &TestRng(3),
@@ -654,7 +654,7 @@ fn crypto_failure_is_retry_not_immediate_retire() {
         &pending(1, 0, 0),
         &vapid_key(&vapid()).unwrap(),
         Caps {
-            cfg: &cfg,
+            policy: cfg.policy(),
             resolver: &public(),
             transport: &FakeTransport::new(201),
             rng: &TestRng(3),

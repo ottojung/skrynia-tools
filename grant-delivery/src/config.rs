@@ -21,3 +21,21 @@ impl GrantSenderConfig {
             && !self.vapid_subject.is_empty()
     }
 }
+
+/// Delivery parameters independent of how subscriptions are persisted.
+#[derive(Clone, Copy)]
+pub struct DeliveryPolicy<'a> {
+    pub vapid_subject: &'a str,
+    pub ttl_secs: u32,
+    pub topic: &'a [u8; 16],
+}
+
+impl GrantSenderConfig {
+    pub fn policy(&self) -> DeliveryPolicy<'_> {
+        DeliveryPolicy {
+            vapid_subject: &self.vapid_subject,
+            ttl_secs: self.ttl_secs,
+            topic: &self.topic,
+        }
+    }
+}

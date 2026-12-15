@@ -135,7 +135,7 @@ impl<R: Resolver, T: PushTransport, G: Rng, C: Clock> Sender<'_, R, T, G, C> {
                 &pending,
                 &key,
                 Caps {
-                    cfg: self.cfg,
+                    policy: self.cfg.policy(),
                     resolver: self.resolver,
                     transport: self.transport,
                     rng: self.rng,

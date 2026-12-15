@@ -17,7 +17,7 @@ pub mod testkit;
 #[cfg(test)]
 mod tests;
 
-pub use config::GrantSenderConfig;
+pub use config::{DeliveryPolicy, GrantSenderConfig};
 pub use deliver::{Caps, Delivery, backoff, deliver};
 pub use receipt::{
     Outcome, Receipt, name as receipt_name, parse as parse_receipt, record_hash,

@@ -12,7 +12,7 @@ pub fn decode(body: &[u8]) -> Option<[u64; 4]> {
         return None;
     }
     let mut args = [0; 4];
-    for (arg, chunk) in args.iter_mut().zip(body[2..].chunks_exact(9)) {
+    for (arg, chunk) in args.iter_mut().zip(body[2..].as_chunks::<9>().0.iter()) {
         if chunk[0] != 0x40 {
             return None;
         }

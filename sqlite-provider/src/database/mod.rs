@@ -33,4 +33,5 @@ pub struct Database {
 }
 
 #[cfg(all(test, feature = "publication-ffi"))]
+#[path = "../publication/order_test/mod.rs"]
 mod publication_order;

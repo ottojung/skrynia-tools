@@ -9,32 +9,12 @@ use std::{
     time::Duration,
 };
 
+mod fixture;
+mod worker;
+
 #[test]
 fn publication_waits_for_metadata_writer_but_reads_do_not() {
-    let tmp = tempfile::tempdir().unwrap();
-    let [versions, public, stage] =
-        ["versions", "public", "stage"].map(|name| tmp.path().join(name));
-    for path in [&versions, &public, &stage] {
-        fs::create_dir(path).unwrap();
-    }
-    fs::write(versions.join("version-a"), b"private").unwrap();
-    fs::write(public.join("item"), b"previous").unwrap();
-    let state = Arc::new(State {
-        roots: roots::open_publication(&versions, &public, &stage).unwrap(),
-        lock: Default::default(),
-    });
-    let db = Database::initialize(&tmp.path().join("metadata.db")).unwrap();
-    let init = serde_json::to_vec(&json!({"mode":"write","statements":[
-        {"sql":"CREATE TABLE authority(allowed INTEGER NOT NULL)"},
-        {"sql":"INSERT INTO authority VALUES(1)"}
-    ]}))
-    .unwrap();
-    let reply = db.transact(&init, 4096).unwrap();
-    assert!(matches!(
-        serde_json::from_slice::<Reply>(&reply).unwrap(),
-        Reply::Committed { .. }
-    ));
-
+    let (_tmp, db, state, public) = fixture::fixture();
     // Simulate a metadata writer that has entered the same admission
     // boundary and revoked authority, but has not yet committed.
     let writer = db.writer_guard().unwrap();
@@ -44,24 +24,7 @@ fn publication_waits_for_metadata_writer_but_reads_do_not() {
         .unwrap();
     tx.execute("UPDATE authority SET allowed=0", []).unwrap();
 
-    let request = serde_json::to_vec(&json!({
-        "batch":{"mode":"read","statements":[
-            {"sql":"SELECT 1 FROM authority WHERE allowed=1","expect_rows":1},
-            {"sql":"SELECT 'version-a'"}
-        ]},
-        "destination":"item","action":{"Publish":{"source_step":1}}
-    }))
-    .unwrap();
-    let (started_send, started_recv) = mpsc::channel();
-    let (send, recv) = mpsc::channel();
-    let d = db.clone();
-    let s = state.clone();
-    let worker = thread::spawn(move || {
-        started_send.send(()).unwrap();
-        send.send(publication::execute(&d, &s, &request, 4096))
-            .unwrap();
-    });
-    started_recv.recv_timeout(Duration::from_secs(2)).unwrap();
+    let (recv, worker) = worker::publish(db.clone(), state);
     // WAL readers still see the old committed value while the writer is
     // paused. Publication is different: it must not act on that snapshot.
     let raw = serde_json::to_vec(&json!({"mode":"read","statements":[

@@ -8,18 +8,18 @@ pub(super) fn read(
 ) -> Result<Vec<u8>, &'static str> {
     let mut len = [0; 8];
     ram.read_at(length_at, &mut len)
-        .map_err(|_| "SQL response length")?;
-    let len = usize::try_from(i64::from_le_bytes(len)).map_err(|_| "SQL provider failure")?;
+        .map_err(|_| "FFI response length")?;
+    let len = usize::try_from(i64::from_le_bytes(len)).map_err(|_| "FFI provider failure")?;
     if len > capacity
         || ram
             .cas(base, scratch::COMPLETE, scratch::COMPLETE)
-            .map_err(|_| "SQL buffer state")?
+            .map_err(|_| "FFI buffer state")?
             != scratch::COMPLETE
     {
-        return Err("invalid SQL provider response");
+        return Err("invalid FFI provider response");
     }
     let mut output = vec![0; len];
     ram.read_at(output_at, &mut output)
-        .map_err(|_| "SQL response read")?;
+        .map_err(|_| "FFI response read")?;
     Ok(output)
 }

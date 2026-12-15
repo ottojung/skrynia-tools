@@ -1,0 +1,12 @@
+[package]
+name = "skrynia-ram-ffi"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+skrynia-program-repository = { path = "../program-repository" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+skrynia-native-service = { path = "../native-service" }

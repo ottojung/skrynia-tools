@@ -17,7 +17,9 @@ exports a safe `transact` wrapper.
 Each call owns a connection and exactly one read or write transaction. WAL
 permits concurrent snapshot readers, including during a writer. Write
 transactions use BEGIN IMMEDIATE: SQLite serializes the short database write
-transactions, not entire application requests. No transaction handle or lock
+transactions, not entire application requests. Clones of one native database
+handle queue local writes before entering SQLite; readers bypass this queue.
+Independent processes still rely on SQLite WAL locking and busy handling. No transaction handle or lock
 survives a successful FFI call or a guest trap. Large objects should be staged
 and streamed outside SQL transactions; this provider is for bounded metadata
 batches, not 10 GB payloads.

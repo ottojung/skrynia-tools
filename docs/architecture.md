@@ -22,6 +22,10 @@ ordinary user-supplied programs. Tools provides optional components:
   ordinary grant operations for objects, grants and static application files,
   with operator-supplied credentials per session. A separate page operates the
   ordinary management program.
+- **SQLite provider:** optional native named FFI for parameterized, bounded
+  read/write batches on an operator-selected database. WAL allows concurrent
+  readers; grant authority and transaction plans belong to userland. No
+  transaction or lock outlives the FFI call.
 - **Publication provider:** separate HTTP syscall service with a private
   ticket mailbox, explicit publish/unpublish and a distinct nginx root.
 - **Web Push sender:** separate process with narrowly authorized hint access

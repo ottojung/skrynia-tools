@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Verify real compiled WASM linkage under the ABI 3.3 fixed namespace.
 
-The dedicated root imports the publish/unpublish named FFI and only fixed
-imports from `skrynia_v3_3`; the dumb P0 imports no named FFI. Parses the WASM
+The dedicated root imports only fixed functions; the embedded trampoline uses named FFI from `skrynia_v3_3`; the dumb P0 imports no named FFI. Parses the WASM
 import/export/type sections directly; no external tools needed.
 Usage: check_wasm_abi.py --root <publication-root.wasm> --generic-p0 <program0.wasm>
 """
@@ -96,17 +95,17 @@ def main() -> int:
     ap.add_argument("--generic-p0", required=True)
     args = ap.parse_args()
     imports, exports = inspect(args.root)
-    wanted = {(FFI_MODULE, "publish"), (FFI_MODULE, "unpublish")}
+    wanted = {(FIXED_MODULE, "eval"), (FIXED_MODULE, "open_ram")}
     if not wanted.issubset(imports):
         print("root missing syscalls", sorted(wanted - set(imports)), file=sys.stderr)
         return 1
-    if any(imports[key] != (1, 1) for key in wanted):
-        print("wrong syscall signature", {k: imports[k] for k in wanted}, file=sys.stderr)
+    if imports[(FIXED_MODULE,"eval")] != (4,1) or imports[(FIXED_MODULE,"open_ram")] != (0,1):
+        print("wrong shared RAM or eval signature", file=sys.stderr)
         return 1
     if "skrynia_main" not in exports:
         print("root missing skrynia_main export", file=sys.stderr)
         return 1
-    if any(module not in (FIXED_MODULE, FFI_MODULE) for module, _ in imports):
+    if any(module != FIXED_MODULE for module, _ in imports):
         print("root has unexpected import namespace", sorted(imports), file=sys.stderr)
         return 1
     p0_imports, _ = inspect(args.generic_p0)

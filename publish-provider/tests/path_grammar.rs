@@ -1,4 +1,4 @@
-use skrynia_publish_provider::{mailbox, path};
+use skrynia_publish_provider::path;
 
 #[test]
 fn path_grammar_matches_kernel_clean_relative() {
@@ -27,10 +27,4 @@ fn path_grammar_matches_kernel_clean_relative() {
     }
     let long = vec![b'a'; 4097];
     assert!(path::clean(&long).is_err());
-}
-
-#[test]
-fn ticket_name_is_fixed_lowercase_hex() {
-    assert_eq!(mailbox::name(42), "0000002a");
-    assert_eq!(mailbox::name(u32::MAX), "ffffffff");
 }

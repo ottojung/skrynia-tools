@@ -2,8 +2,7 @@
 """Assert the compiled root uses only ABI 3.3 fixed imports.
 
 Checks exact WASM value types against the owner-approved 21-function
-`skrynia_v3_3` inventory and the preserved typed (i32)->i32 publish/unpublish
-provider signature. The retired `skrynia` namespace, old-pointer and retired
+`skrynia_v3_3` inventory and the shared RAM/eval transport of the publication root. The retired `skrynia` namespace, old-pointer and retired
 imports are rejected; buffer pointers and lengths must be u64 (WASM i64) and
 bulk read/write must return an i64 byte count.
 """
@@ -41,8 +40,7 @@ TARGET = {
     "eval": ((I64, I64, I32, I32), (I64,)),
 }
 assert len(TARGET) == 21
-REQUIRED = {"open_disk", "close", "read", "write", "mkdir", "delete", "sync",
-            "secure_random_bits"}
+REQUIRED = {"open_disk", "close", "read", "write", "open_ram", "seek", "truncate", "cas1", "now", "eval"}
 
 
 def inspect(path: str):
@@ -100,11 +98,8 @@ def main() -> int:
             print("wrong ABI 3.3 signature", import_name, sig, file=sys.stderr)
             return 1
     syscall = {k: v for (m, k), v in imports.items() if m == FFI_MODULE}
-    if set(syscall) != {"publish", "unpublish"}:
-        print("unexpected syscall namespace", sorted(syscall), file=sys.stderr)
-        return 1
-    if any(sig != ((I32,), (I32,)) for sig in syscall.values()):
-        print("publish/unpublish must be (i32)->i32", file=sys.stderr)
+    if syscall:
+        print("named FFI must remain in the embedded trampoline", sorted(syscall), file=sys.stderr)
         return 1
     if not REQUIRED.issubset(fixed):
         print("missing target imports", sorted(REQUIRED - set(fixed)), file=sys.stderr)

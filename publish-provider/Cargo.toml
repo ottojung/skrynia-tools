@@ -2,7 +2,7 @@
 name = "skrynia-publish-provider"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.93"
 license = "AGPL-3.0-or-later"
 publish = false
 description = "Private publication syscall provider for Skrynia disk and nginx roots"
@@ -18,6 +18,8 @@ path = "src/main.rs"
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 libc = "0.2"
+skrynia-ram-ffi = { path = "../ram-ffi" }
+libskrynia = { git = "https://github.com/ottojung/Skrynia", rev = "7dd7b8d72ed3ec16a3c95d81112ac78c0b346820" }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 

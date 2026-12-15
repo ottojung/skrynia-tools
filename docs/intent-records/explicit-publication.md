@@ -30,7 +30,6 @@ Use unpublish to revoke that entry, not a write to the private path.
 
 Use the kernel's typed named FFI for discovery and calls. The
 [publication provider contract](../../publish-provider/README.md) defines the
-currently implemented signatures and wire format; replace its mailbox
-mechanism with shared RAM. The standard deployment uses the generic kernel
+shared-RAM signatures and wire format. The standard deployment uses the generic kernel
 executable and one separate trusted provider container. No fallback or replay
 after a call begins or fails.

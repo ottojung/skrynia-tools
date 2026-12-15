@@ -2,24 +2,14 @@
 
 mod fixture;
 mod net;
+mod spawn;
 
 pub use fixture::Fixture;
-pub use net::{call_at, client, wait_ready};
+pub use net::{client, wait_ready};
+mod exchange;
+pub use exchange::{args, code, post, prepare};
 
-use std::path::{Path, PathBuf};
-
-pub fn call(f: &Fixture, name: &str, ticket: u32) -> u32 {
-    call_at(&f.base, name, ticket)
-}
-
-pub fn request(f: &Fixture, ticket: u32, path: &[u8]) {
-    request_at(&f.requests, ticket, path);
-}
-
-pub fn request_at(dir: &Path, ticket: u32, path: &[u8]) {
-    let name = format!("{ticket:08x}");
-    std::fs::write(dir.join(name), path).expect("write request");
-}
+use std::path::PathBuf;
 
 pub fn source(f: &Fixture, rel: &str, content: &[u8]) -> PathBuf {
     let path = f.disk.join(rel);
@@ -36,11 +26,6 @@ pub fn published(f: &Fixture, rel: &str) -> Option<Vec<u8>> {
         return None;
     }
     std::fs::read(path).ok()
-}
-
-pub fn code(f: &Fixture, name: &str, ticket: u32, path: &[u8]) -> u32 {
-    request(f, ticket, path);
-    call(f, name, ticket)
 }
 
 impl Drop for Fixture {

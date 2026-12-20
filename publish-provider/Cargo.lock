@@ -837,7 +837,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 [[package]]
 name = "libskrynia"
 version = "0.1.0"
-source = "git+https://github.com/ottojung/Skrynia?rev=7dd7b8d72ed3ec16a3c95d81112ac78c0b346820#7dd7b8d72ed3ec16a3c95d81112ac78c0b346820"
+source = "git+https://github.com/ottojung/Skrynia?rev=adc3715b9b06c263d22fc8af26071d0ed346a215#adc3715b9b06c263d22fc8af26071d0ed346a215"
 dependencies = [
  "axum",
  "futures-util",

@@ -19,7 +19,7 @@ path = "src/main.rs"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 libc = "0.2"
 skrynia-ram-ffi = { path = "../ram-ffi" }
-libskrynia = { git = "https://github.com/ottojung/Skrynia", rev = "adc3715b9b06c263d22fc8af26071d0ed346a215" }
+libskrynia = { git = "https://github.com/ottojung/Skrynia", rev = "a701a6250b9791e6cf2fa0b9df72551b09fe1426" }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 

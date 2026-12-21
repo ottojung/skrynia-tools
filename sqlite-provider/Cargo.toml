@@ -25,7 +25,7 @@ remote-ffi = ["publication-ffi", "dep:axum", "dep:tokio"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.libskrynia]
 git = "https://github.com/ottojung/Skrynia"
-rev = "adc3715b9b06c263d22fc8af26071d0ed346a215"
+rev = "a701a6250b9791e6cf2fa0b9df72551b09fe1426"
 optional = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.wasmtime]

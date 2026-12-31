@@ -1,9 +1,10 @@
 use super::*;
 
 impl<E: Executor> Metadata<E> {
-    /// Is this a previously allocated name in this database's namespace
-    /// with no live, staged or retired reference? This covers a late file
-    /// creation after an expired reservation was already reclaimed.
+    /// Is this a previously allocated name with no live, staged or retired
+    /// reference? This covers a late file creation after an expired
+    /// reservation was already reclaimed. Nothing allocates names in this
+    /// database's earlier namespaces any more.
     pub fn is_orphan_version(&self, version: &str) -> Result<bool> {
         Ok(!self.orphan_versions(&[version.to_owned()])?.is_empty())
     }
@@ -32,7 +33,8 @@ impl<E: Executor> Metadata<E> {
             &format!(
                 "WITH candidates(version,counter) AS (VALUES {})
                 SELECT c.version FROM candidates c JOIN version_sequence s ON s.singleton=1
-                WHERE s.namespace=substr(c.version,1,16) AND s.counter>=c.counter
+                WHERE ((s.namespace=substr(c.version,1,16) AND s.counter>=c.counter)
+                    OR EXISTS(SELECT 1 FROM earlier_namespaces WHERE namespace=substr(c.version,1,16)))
                 AND NOT EXISTS(SELECT 1 FROM objects WHERE version=c.version)
                 AND NOT EXISTS(SELECT 1 FROM publications WHERE version=c.version)
                 AND NOT EXISTS(SELECT 1 FROM publication_pending WHERE prior_version=c.version)

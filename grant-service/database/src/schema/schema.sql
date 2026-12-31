@@ -88,6 +88,9 @@ CREATE TABLE version_sequence (
 -- statement
 INSERT INTO version_sequence VALUES(1,lower(hex(randomblob(8))),0);
 -- statement
+-- Those this host used in its earlier terms.
+CREATE TABLE earlier_namespaces (namespace TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
+-- statement
 CREATE TABLE staging_budget (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
     max_bytes INTEGER NOT NULL CHECK(max_bytes BETWEEN 1 AND 9007199254740991),
@@ -281,6 +284,13 @@ CREATE TABLE replication_peers (
     seen_at INTEGER,
     asked_at INTEGER,
     retained INTEGER
+) STRICT, WITHOUT ROWID;
+-- statement
+-- The rows of a full copy, only while it is installed.
+CREATE TABLE replication_seen (
+    tbl TEXT NOT NULL,
+    key TEXT NOT NULL,
+    PRIMARY KEY(tbl,key)
 ) STRICT, WITHOUT ROWID;
 -- statement
 -- Fetched version files that no installed row names yet. The digest is set

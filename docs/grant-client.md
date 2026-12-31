@@ -3,11 +3,11 @@
 The CLI (`grant-cli`), the static web administration view
 (`web-admin-v3/grant.html` + `grant.js` + `grant_install.js`) and every
 application use the exact same shared grant interface implemented as
-ordinary WASM programs in Skrynia Apps. Neither the CLI nor the web view
+ordinary WASM programs in `grant-service/`. Neither the CLI nor the web view
 has a special program, a privileged endpoint or an account model, and
 neither adds operations beyond the shared grant wire contract maintained
-alongside the Apps service (`grant-service/protocol.md` there, pinned
-from the historical specification).
+alongside the service in
+[`grant-service/protocol.md`](../grant-service/protocol.md).
 
 ## Authority model
 

@@ -19,6 +19,10 @@ protocols are entirely userland.
   consumes them. See [direct SDK](docs/direct-sdk.md).
 - `web-admin-v3/`: static grant administration and file installation, plus a
   separate program-management page for the ordinary management program.
+- `grant-service/`: the shared grant service: the ordinary grant program, its
+  native provider and the browser client. See the
+  [protocol](grant-service/protocol.md) and
+  [provider](grant-service/database-host/README.md).
 - `grant-cli/`: minimal CLI for the shared grant interface; see
   [grant client](docs/grant-client.md).
 - `ram-ffi/`: reusable userland shared-RAM buffer protocol and trap-safe
@@ -42,7 +46,8 @@ See the [owner intent](docs/intent-records/program-dispatch.md),
 ## Qualification
 
 Use the independent dispatcher, management and publication qualification tests.
-The Apps repository pins and qualifies the shared grant service and its tools.
+`scripts/qualify-grant-service.sh KERNEL_CHECKOUT` builds and qualifies the grant
+service, its CLI and its web administration on the pinned kernel.
 Initial provisioning is described in [program-management](program-management/README.md).
 Run the tests and structural checks required by [AGENTS.md](AGENTS.md).
 Hosted disposable acceptance is not authorization for production deployment.

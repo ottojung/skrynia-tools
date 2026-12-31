@@ -4,6 +4,9 @@ mod init;
 mod serve;
 mod workers;
 
+use serve::{open_existing, validate_vapid};
+use workers::start as start_workers;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {

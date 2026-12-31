@@ -159,7 +159,9 @@ followed another one has the newer data and must be restored again.
 **A replica does not catch up.** Its `status` shows when it last held
 everything, and its log says why it cannot copy. One damaged or missing file on
 the leader stops every copy, because a copy is complete or not installed. The
-log names the row and the file. Write or delete that object on the leader.
+log names the row and the file. If it names
+`objects`, write or delete that object on the leader. If it names
+`publications`, publish the key again from a good object, or withdraw it.
 
 **Removing a host for good.** Delete it from the others' peers and restart
 them. The leader still knows it and waits, because the setting may have been

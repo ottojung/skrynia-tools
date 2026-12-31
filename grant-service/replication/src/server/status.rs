@@ -22,8 +22,9 @@ fn answer(shared: &Shared, seen: &Seen) -> Result<Status> {
         store::follow(&conn, h.term)?;
         (shared.superseded)();
     } else if leads && seen.term == h.term && (h.pruned..=h.sequence).contains(&seen.sequence) {
-        // The position it reports is installed there.
-        store::retain(&conn, &seen.name, seen.sequence)?;
+        // The position it reports is installed there. If that cannot be
+        // written, the change log only stays longer.
+        let _ = store::retain(&conn, &seen.name, seen.sequence);
         shared.holds.release(&seen.name, seen.sequence);
     }
     let h = store::host(&conn)?;

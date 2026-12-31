@@ -6,12 +6,16 @@ use skrynia_sqlite_provider::Database;
 
 mod server;
 use server::serve;
+pub use server::shared;
 
 const SECRET: &str = "a secret for this test and no other";
 
 fn send(r: RequestBuilder) -> reqwest::blocking::Response {
     r.bearer_auth(SECRET).header(NAME, "b").send().unwrap()
 }
+
+const FULL: &str = "CREATE TRIGGER full BEFORE INSERT ON replication_peers
+    BEGIN SELECT RAISE(ABORT,'disk full'); END;";
 
 /// From the batch until the replica reports its position, the leader keeps
 /// the files that the batch names.
@@ -43,11 +47,10 @@ fn replaced_files_stay_while_a_replica_fetches() {
         sequence: end,
         terms: String::new(),
     };
-    assert!(
-        send(http.get(format!("{url}/status")).query(&seen))
-            .status()
-            .is_success()
-    );
+    // A full disk keeps the leader from recording it, but not from answering.
+    a.conn().execute_batch(FULL).unwrap();
+    let status = send(http.get(format!("{url}/status")).query(&seen));
+    assert!(status.status().is_success());
     assert_eq!(collect(), 1);
     assert_eq!(send(http.get(format!("{url}/files/{old}"))).status(), 404);
     let stranger = http.get(format!("{url}/files/{old}")).send().unwrap();

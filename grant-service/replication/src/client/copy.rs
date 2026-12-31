@@ -16,12 +16,13 @@ impl Peers {
     }
 
     fn batch(&self, shared: &Shared, peer: &Peer, req: &Request) -> Result<Option<File>> {
-        let mut response = self
-            .http
+        // Sending the request counts as one read. Allow 10 kB/s for its keys.
+        let bytes: usize = req.keys.iter().map(|(t, k)| t.len() + k.len() + 8).sum();
+        let sending = Duration::from_secs(bytes as u64 / 10_000);
+        let mut response = client(self.patience + sending)?
             .post(format!("{}/batch", peer.url))
             .bearer_auth(&shared.config.secret)
             .json(req)
-            .timeout(sending(req))
             .send()?;
         match response.status() {
             StatusCode::NO_CONTENT => return Ok(None),
@@ -44,10 +45,4 @@ impl Peers {
             .error_for_status()?;
         apply::verified(from, w, to)
     }
-}
-
-/// The time limit also covers sending the request, at 10 kB/s or more.
-fn sending(req: &Request) -> Duration {
-    let bytes: usize = req.keys.iter().map(|(t, k)| t.len() + k.len() + 8).sum();
-    Duration::from_secs(60 + bytes as u64 / 10_000)
 }

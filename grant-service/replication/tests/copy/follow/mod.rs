@@ -2,6 +2,7 @@ use super::*;
 
 mod details;
 mod served;
+mod slow;
 
 #[test]
 fn replicas_follow_random_changes() {

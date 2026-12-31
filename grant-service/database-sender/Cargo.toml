@@ -1,0 +1,20 @@
+[package]
+name = "skrynia-grant-database-sender"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+skrynia-grant-database = { path = "../database" }
+skrynia-grant-push = { path = "../push" }
+skrynia-sqlite-provider = { git = "https://github.com/ottojung/skrynia-tools", rev = "fbcc2b380d302d0beb5985305961224e3fc7f263" }
+grant-delivery = { git = "https://github.com/ottojung/skrynia-tools", rev = "fbcc2b380d302d0beb5985305961224e3fc7f263" }
+webpush-sender = { git = "https://github.com/ottojung/skrynia-tools", rev = "fbcc2b380d302d0beb5985305961224e3fc7f263" }
+hex = "0.4"
+
+[dev-dependencies]
+skrynia-grant-model = { path = "../model" }
+tempfile = "3"
+# Test-only trust and loopback pinning; not enabled in provider release builds.
+webpush-sender = { git = "https://github.com/ottojung/skrynia-tools", rev = "fbcc2b380d302d0beb5985305961224e3fc7f263", features = ["test-transport"] }

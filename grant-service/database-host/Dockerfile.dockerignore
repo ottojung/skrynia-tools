@@ -1,0 +1,5 @@
+**
+!grant-service/
+!grant-service/**
+**/target
+**/__pycache__

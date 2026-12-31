@@ -1,0 +1,18 @@
+[package]
+name = "skrynia-grant-database-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+skrynia-grant-database = { path = "../database" }
+skrynia-grant-model = { path = "../model" }
+skrynia-grant-push = { path = "../push" }
+skrynia-sqlite-provider = { git = "https://github.com/ottojung/skrynia-tools", rev = "fbcc2b380d302d0beb5985305961224e3fc7f263", features = ["remote-ffi"] }
+skrynia-publish-provider = { git = "https://github.com/ottojung/skrynia-tools", rev = "fbcc2b380d302d0beb5985305961224e3fc7f263" }
+
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "signal"] }
+skrynia-grant-database-sender = { path = "../database-sender" }
+hex = "0.4"

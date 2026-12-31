@@ -67,13 +67,15 @@ CREATE INDEX publication_version ON publications(version);
 -- statement
 -- Host-local: public links not yet known to match their publication row.
 -- A definitively refused publish returns to the prior row. Rows installed
--- by replication are never undone here (revert=0).
+-- by replication are never undone here (revert=0). Each request for the key
+-- draws a new attempt number, so that an older one cannot settle it.
 CREATE TABLE publication_pending (
     key TEXT PRIMARY KEY,
     revert INTEGER NOT NULL CHECK(revert IN (0,1)),
     prior_bytes INTEGER,
     prior_sha256 TEXT,
-    prior_version TEXT
+    prior_version TEXT,
+    attempt INTEGER NOT NULL DEFAULT (random())
 ) STRICT, WITHOUT ROWID;
 -- statement
 CREATE INDEX publication_prior ON publication_pending(prior_version);

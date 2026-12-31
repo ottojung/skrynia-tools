@@ -34,7 +34,8 @@ impl<E: Executor> Metadata<E> {
         p.add(
             &format!("INSERT INTO retired_versions(version,staging_bytes) SELECT version,reserved_bytes FROM staged_versions s WHERE version IN ({SELECT})
                 AND NOT EXISTS(SELECT 1 FROM objects WHERE version=s.version)
-                AND NOT EXISTS(SELECT 1 FROM publications WHERE version=s.version)"),
+                AND NOT EXISTS(SELECT 1 FROM publications WHERE version=s.version)
+                ON CONFLICT(version) DO NOTHING"),
             params.clone(),
         );
         p.add(

@@ -20,7 +20,7 @@ impl Install<'_> {
         if t.name == "publications" {
             self.tx
                 .prepare_cached(
-                    "INSERT INTO publication_pending(key,revert) VALUES(?1,0) ON CONFLICT(key) DO UPDATE SET revert=0",
+                    "INSERT INTO publication_pending(key,revert) VALUES(?1,0) ON CONFLICT(key) DO UPDATE SET revert=0,attempt=random()",
                 )?
                 .execute([row[0].as_str().ok_or("invalid publication")?])?;
         }

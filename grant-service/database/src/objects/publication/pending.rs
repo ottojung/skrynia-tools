@@ -6,6 +6,7 @@ pub struct Pending {
     pub key: String,
     pub revert: bool,
     pub version: Option<String>,
+    pub attempt: i64,
 }
 
 impl<E: Executor> Metadata<E> {
@@ -25,7 +26,7 @@ impl<E: Executor> Metadata<E> {
         let mut p = Plan::new(Mode::Read);
         p.output_capacity(skrynia_sqlite_provider::MAX_FRAME);
         p.add(
-            "SELECT n.key,n.revert,b.version FROM publication_pending n
+            "SELECT n.key,n.revert,b.version,n.attempt FROM publication_pending n
             LEFT JOIN publications b ON b.key=n.key
             WHERE n.key>?3 AND (b.version IS NULL)=?2 ORDER BY n.key LIMIT ?1",
             params,
@@ -36,12 +37,13 @@ impl<E: Executor> Metadata<E> {
 }
 
 fn pending(row: &[Cell]) -> Result<Pending> {
-    let [key, revert, version] = row else {
+    let [key, revert, version, Cell::Integer(attempt)] = row else {
         return Err(Error::Database);
     };
     Ok(Pending {
         key: text(key)?,
         revert: number(revert)? == 1,
         version: optional_text(version)?,
+        attempt: *attempt,
     })
 }

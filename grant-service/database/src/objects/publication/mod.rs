@@ -5,6 +5,8 @@
 //! so concurrent calls and the host may repeat it safely.
 use super::*;
 
+#[cfg(target_arch = "wasm32")]
+mod attempt;
 mod begin;
 #[cfg(target_arch = "wasm32")]
 mod guest;

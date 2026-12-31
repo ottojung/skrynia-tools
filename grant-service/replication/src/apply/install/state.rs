@@ -27,6 +27,9 @@ impl Install<'_> {
         if header.term == self.before.term {
             return Ok(());
         }
+        // A publish of this host's own terms is now the new leader's.
+        self.tx
+            .execute("UPDATE publication_pending SET revert=0", [])?;
         self.tx.execute("DELETE FROM replication_terms", [])?;
         for term in &header.terms {
             self.tx

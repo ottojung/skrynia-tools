@@ -1,4 +1,4 @@
-use super::*;
+use super::{attempt::add_attempt, *};
 use skrynia_sqlite_provider::PublicationAction;
 
 const WITHDRAWN: Error = Error::Push("publication_withdrawn");
@@ -17,10 +17,11 @@ impl Metadata<Guest> {
             "SELECT version FROM publications WHERE key=?1",
             vec![cell(key)],
         );
+        let attempt = add_attempt(&mut p, key);
         match p.run_publication(key, PublicationAction::Publish { source_step }) {
             Ok(rows) => {
                 let version = text(&one(&rows[source_step])?[0])?;
-                self.settle_publication(key, Some(&version))
+                self.finish(key, Some(&version), &rows[attempt].rows)
             }
             // There was no version to refuse. By now there may be another.
             Err(WITHDRAWN) => Err(REFUSED),
@@ -42,7 +43,8 @@ impl Metadata<Guest> {
             vec![cell(key)],
             REFUSED,
         );
-        p.run_publication(key, PublicationAction::Unpublish)?;
-        self.settle_publication(key, None)
+        let attempt = add_attempt(&mut p, key);
+        let rows = p.run_publication(key, PublicationAction::Unpublish)?;
+        self.finish(key, None, &rows[attempt].rows)
     }
 }

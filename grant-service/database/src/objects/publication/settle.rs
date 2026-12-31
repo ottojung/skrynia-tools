@@ -1,10 +1,11 @@
 use super::*;
 
-const SETTLED: &str = "(SELECT version FROM publications WHERE key=?1) IS ?2";
+const SETTLED: &str = "(SELECT version FROM publications WHERE key=?1) IS ?2
+                AND (SELECT attempt FROM publication_pending WHERE key=?1)=?3";
 impl<E: Executor> Metadata<E> {
     /// The public link is known to match this version (or to be absent).
-    /// A newer row for the key stays pending.
-    pub fn settle_publication(&self, key: &str, version: Option<&str>) -> Result<()> {
+    /// A newer request for the key stays pending.
+    pub fn settle_publication(&self, key: &str, version: Option<&str>, attempt: i64) -> Result<()> {
         let mut p = Plan::new(Mode::Write);
         let v = version.map_or(Cell::Null, cell);
         // The prior version is released by moving it out of the pending row.
@@ -17,11 +18,11 @@ impl<E: Executor> Metadata<E> {
                 AND NOT EXISTS(SELECT 1 FROM publication_pending WHERE prior_version=n.prior_version AND key<>?1)
                 ON CONFLICT(version) DO NOTHING"
             ),
-            vec![cell(key), v.clone()],
+            vec![cell(key), v.clone(), Cell::Integer(attempt)],
         );
         p.add(
             &format!("DELETE FROM publication_pending WHERE key=?1 AND {SETTLED}"),
-            vec![cell(key), v],
+            vec![cell(key), v, Cell::Integer(attempt)],
         );
         p.run(&self.executor)?;
         Ok(())

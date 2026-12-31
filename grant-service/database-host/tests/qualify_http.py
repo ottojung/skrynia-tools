@@ -2315,7 +2315,7 @@ def key_grammar_contract(machine, token):
 
 
 def provider_layout_contract(machine):
-    # serve.rs and the publication provider refuse operator layouts that
+    # serve/ and the publication provider refuse operator layouts that
     # could expose private storage through nginx, serve the private source,
     # put the database inside a served root, or hard-link across mounts
     # (which would force a byte copy). These guards were only covered by the

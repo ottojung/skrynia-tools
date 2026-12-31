@@ -7,7 +7,7 @@ fn a_late_request_does_not_settle_a_newer_one() {
     let a = Host::leader("a");
     a.write("x/1", b"one");
     let (m, hash) = (&a.metadata, digest(b"one"));
-    let first = m.begin_publish(&a.token, "x/1", &hash).unwrap();
+    let (_, first) = m.begin_publish(&a.token, "x/1", &hash).unwrap();
     let v = m.head("x/1").unwrap().version;
     a.unpublish("x/1");
     m.begin_publish(&a.token, "x/1", &hash).unwrap();
@@ -24,7 +24,7 @@ fn a_late_refusal_does_not_undo_a_newer_request() {
     let a = Host::leader("a");
     a.write("x/1", b"one");
     let (m, hash) = (&a.metadata, digest(b"one"));
-    let first = m.begin_publish(&a.token, "x/1", &hash).unwrap();
+    let (_, first) = m.begin_publish(&a.token, "x/1", &hash).unwrap();
     let v = m.head("x/1").unwrap().version;
     a.publish("x/1");
     m.begin_publish(&a.token, "x/1", &hash).unwrap();

@@ -18,7 +18,8 @@ fn begin(p: &mut Plan, key: &str) -> usize {
 }
 
 impl<E: Executor> Metadata<E> {
-    pub fn begin_publish(&self, token: &str, key: &str, expected: &str) -> Result<i64> {
+    /// Answers the version to link, and the number of this attempt.
+    pub fn begin_publish(&self, token: &str, key: &str, expected: &str) -> Result<(String, i64)> {
         if !valid_key(key) {
             return Err(D::InvalidKey.into());
         }
@@ -33,7 +34,11 @@ impl<E: Executor> Metadata<E> {
             vec![cell(key)],
             Error::Database,
         );
-        attempt(&p.run(&self.executor)?[step].rows)?.ok_or(Error::Database)
+        let row = "SELECT version FROM publications WHERE key=?1";
+        let version = p.add(row, vec![cell(key)]);
+        let rows = p.run(&self.executor)?;
+        let version = text(&one(&rows[version])?[0])?;
+        Ok((version, attempt(&rows[step].rows)?.ok_or(Error::Database)?))
     }
 
     /// Withdrawal needs no private source and may be repeated.

@@ -1,17 +1,16 @@
 use super::*;
 use skrynia_sqlite_provider::PublicationAction;
 
-/// The row asks for the opposite by now.
+/// The row asks for something else by now.
 pub(super) const OVERTAKEN: Error = Error::Push("publication_overtaken");
 
 /// Both answer whether the key is settled now.
 impl Metadata<Guest> {
-    /// Link whatever the row names now, not what this call recorded.
-    pub(super) fn link(&self, key: &str) -> Result<bool> {
+    pub(super) fn link(&self, key: &str, version: &str) -> Result<bool> {
         let mut p = Plan::new(Mode::Read);
         p.require(
-            "SELECT 1 FROM publications WHERE key=?1",
-            vec![cell(key)],
+            "SELECT 1 FROM publications WHERE key=?1 AND version=?2",
+            vec![cell(key), cell(version)],
             OVERTAKEN,
         );
         let source_step = p.add(
@@ -20,8 +19,7 @@ impl Metadata<Guest> {
         );
         let step = add_attempt(&mut p, key);
         let rows = p.run_publication(key, PublicationAction::Publish { source_step })?;
-        let version = text(&one(&rows[source_step])?[0])?;
-        self.finish(key, Some(&version), &rows[step].rows)
+        self.finish(key, Some(version), &rows[step].rows)
     }
 
     pub(super) fn unlink(&self, key: &str) -> Result<bool> {

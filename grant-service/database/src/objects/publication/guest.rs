@@ -2,14 +2,11 @@ use super::{link::OVERTAKEN, *};
 
 impl Metadata<Guest> {
     pub fn publish(&self, token: &str, key: &str, expected: &str) -> Result<()> {
-        let own = self.begin_publish(token, key, expected)?;
-        match until_settled(|| self.link(key)) {
-            // There was no version to refuse. By now there may be another.
+        let (version, attempt) = self.begin_publish(token, key, expected)?;
+        match until_settled(|| self.link(key, &version)) {
             Err(OVERTAKEN) => Err(REFUSED),
             Err(Error::Push(e)) => {
-                if let Some(v) = self.publication(key)? {
-                    self.refuse_publication(key, &v.version, own)?;
-                }
+                self.refuse_publication(key, &version, attempt)?;
                 Err(Error::Push(e))
             }
             other => other,

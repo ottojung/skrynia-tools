@@ -21,7 +21,6 @@ impl Peers {
             .post(format!("{}/batch", peer.url))
             .bearer_auth(&shared.config.secret)
             .json(req)
-            .timeout(Duration::from_secs(3600))
             .send()?;
         match response.status() {
             StatusCode::NO_CONTENT => return Ok(None),
@@ -31,7 +30,7 @@ impl Peers {
         let dir = shared.database.parent().ok_or("invalid database path")?;
         let mut file = tempfile::tempfile_in(dir)?;
         response.copy_to(&mut file)?;
-        Ok(Some(file))
+        batch::begins(&mut file).map(|some| some.then_some(file))
     }
 
     fn file(&self, shared: &Shared, peer: &Peer, w: &Wanted, to: &mut File) -> Result<()> {

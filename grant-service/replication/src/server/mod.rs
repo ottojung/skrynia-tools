@@ -19,6 +19,7 @@ mod report;
 mod secret;
 mod shared;
 mod status;
+mod waiting;
 
 use holds::Holds;
 pub use report::{Seen, Status};

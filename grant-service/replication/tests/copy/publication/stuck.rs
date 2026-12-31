@@ -1,4 +1,5 @@
 use super::*;
+use skrynia_grant_replication::links;
 
 /// Names the provider never accepts are settled at once.
 #[test]
@@ -30,11 +31,10 @@ fn a_failing_link_does_not_block_the_others() {
     a.write("b/1", b"one");
     let hash = digest(b"one");
     a.metadata.begin_publish(&a.token, "b/1", &hash).unwrap();
-    let mut skip = 0;
-    for _ in 0..3 {
+    let mut round = links::Round::new(true);
+    for _ in 0..5 {
         let public = a.path("public");
-        skrynia_grant_replication::links::settle(&a.metadata, &a.links, &public, 2, &mut skip)
-            .unwrap();
+        links::settle(&a.metadata, &a.links, &public, 2, &mut round).unwrap();
     }
     assert_eq!(fs::read(a.path("public/b/1")).unwrap(), b"one");
 }

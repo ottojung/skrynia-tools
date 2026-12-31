@@ -20,3 +20,20 @@ fn a_refused_publish_returns_to_a_copied_publication() {
     a.retire();
     a.check();
 }
+
+/// A replica must not make changes of its own.
+#[test]
+fn a_replica_does_not_undo_a_refused_publish() {
+    let a = Host::leader("a");
+    a.write("x/1", b"one");
+    let hash = digest(b"one");
+    a.metadata.begin_publish(&a.token, "x/1", &hash).unwrap();
+    fs::create_dir_all(a.path("public/x/1/in-the-way")).unwrap();
+    let before = a.dump();
+    a.step_down();
+    a.settle();
+    assert_eq!(a.dump(), before);
+    a.promote(Role::Replica);
+    a.settle();
+    assert_eq!(a.metadata.publication("x/1").unwrap(), None);
+}

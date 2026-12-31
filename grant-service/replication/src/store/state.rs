@@ -28,6 +28,16 @@ pub fn start_serving(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// This host held everything its leader had at this time.
+pub fn complete(conn: &Connection, at: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE replication_host SET complete_at=?1
+        WHERE complete_at IS NULL OR complete_at NOT BETWEEN ?1-15000 AND ?1",
+        [at],
+    )?;
+    Ok(())
+}
+
 /// Another host leads a newer term. The position is kept in the old term.
 /// Does nothing if this host began another term in the meantime.
 pub fn follow(conn: &Connection, term: i64) -> Result<()> {

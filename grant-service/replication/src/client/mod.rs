@@ -2,7 +2,7 @@
 use crate::{
     Result,
     apply::{self, Wanted},
-    batch::{Header, Request},
+    batch::{self, Header, Request},
     config::Peer,
     server::{NAME, Seen, Shared, Status},
     store::{self, Role},
@@ -14,7 +14,7 @@ mod copy;
 mod judge;
 mod status;
 
-pub use judge::{Verdict, judge};
+pub use judge::{Verdict, judge, outranked};
 
 pub struct Peers {
     http: Client,
@@ -26,6 +26,8 @@ impl Peers {
             http: Client::builder()
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
+                // Less than the server allows, so that none closes while used.
+                .pool_idle_timeout(Duration::from_secs(45))
                 .connect_timeout(Duration::from_secs(5))
                 // For each read, so it finds a stalled host during any copy.
                 .timeout(Duration::from_secs(60))

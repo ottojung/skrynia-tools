@@ -14,6 +14,7 @@ fn tidy(a: &Host) -> u64 {
 fn measure([a, b]: &[Host; 2], changes: usize) -> [u64; 3] {
     for i in 0..changes {
         a.write(&format!("x/{changes}/{i}"), b"value");
+        a.publish(&format!("x/{changes}/{i}"));
         a.write("x/hot", format!("{i}").as_bytes());
     }
     let (header, work) = copy(a, b);

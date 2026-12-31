@@ -5,6 +5,7 @@ mod lagging;
 mod mistake;
 mod permission;
 mod random;
+mod restarted;
 mod restored;
 
 /// Two replicas, repeated failovers, and former leaders with lost changes.

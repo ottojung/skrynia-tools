@@ -37,7 +37,7 @@ impl Config {
             floor: number("SKRYNIA_REPLICATION_LOG_FLOOR", default.floor)?,
         };
         let poll_ms = number("SKRYNIA_REPLICATION_POLL_MS", 1000)?;
-        if poll_ms == 0 || !(1..=100).contains(&limit.percent) {
+        if !(1..=10_000).contains(&poll_ms) || !(1..=100).contains(&limit.percent) {
             return Err("invalid replication limits".into());
         }
         Ok(Some(Self {

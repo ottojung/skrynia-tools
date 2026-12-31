@@ -1,9 +1,13 @@
 use super::*;
 
+/// A host that missed more periods of leadership must be created again.
+const TERMS_KEPT: i64 = 256;
+
 /// Begin a new term on this host. The caller has established that no other
 /// host leads. The term starts from the time, so that it is newer than terms
-/// this host never heard of, and object files get names no host has used. The log is kept for every known host, so that each can follow
-/// from its own position.
+/// this host never heard of, and object files get names no host has
+/// used. The log is kept for every known host, so that each can follow from
+/// its own position.
 pub fn lead(conn: &mut Connection, from: Role) -> Result<i64> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let h = host(&tx)?;
@@ -25,6 +29,11 @@ pub fn lead(conn: &mut Connection, from: Role) -> Result<i64> {
         params![term, h.sequence],
     )?;
     tx.execute(
+        "DELETE FROM replication_terms WHERE term NOT IN
+        (SELECT term FROM replication_terms ORDER BY term DESC LIMIT ?1)",
+        [TERMS_KEPT],
+    )?;
+    tx.execute(
         "UPDATE replication_host SET role='leader',term=?1,cleared=1,serving=0,handover=NULL",
         [term],
     )?;
@@ -34,5 +43,13 @@ pub fn lead(conn: &mut Connection, from: Role) -> Result<i64> {
     )?;
     tx.execute("UPDATE replication_peers SET retained=?1", [h.pruned])?;
     tx.commit()?;
+    Ok(term)
+}
+
+/// Begin a new term on a leader that serves, so that a host waiting with a
+/// newer term, but without the right to serve, follows this one.
+pub fn outrank(conn: &mut Connection) -> Result<i64> {
+    let term = lead(conn, Role::Leader)?;
+    start_serving(conn)?;
     Ok(term)
 }

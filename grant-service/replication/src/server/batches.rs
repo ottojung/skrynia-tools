@@ -1,13 +1,18 @@
 use super::files::stream;
+use super::waiting::waiting;
 use super::*;
-use std::{fs::File, io::Seek};
+use std::{fs::File, io::Seek, time::Duration};
 
 pub(super) async fn batches(
     State(shared): State<Arc<Shared>>,
     Json(req): Json<batch::Request>,
 ) -> std::result::Result<Response, Failure> {
     shared.known(&req.name)?;
-    Ok(match blocking(move || build(&shared, &req)).await? {
+    let mut work = Box::pin(blocking(move || build(&shared, &req)));
+    let Ok(built) = tokio::time::timeout(Duration::from_secs(10), &mut work).await else {
+        return Ok(waiting(work));
+    };
+    Ok(match built? {
         None => StatusCode::NO_CONTENT.into_response(),
         Some(file) => stream(file),
     })

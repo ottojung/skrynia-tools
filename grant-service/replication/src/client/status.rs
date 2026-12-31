@@ -7,9 +7,10 @@ impl Peers {
         let seen = Seen {
             name: shared.config.name.clone(),
             role: h.role,
-            serving: h.serving,
+            serving: h.serves(),
             term: h.term,
             sequence: h.sequence,
+            terms: Seen::recent(&store::terms(&conn)?),
         };
         let status: Status = self
             .http

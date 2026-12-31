@@ -1,5 +1,18 @@
 use super::*;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Seek};
+
+/// The leader sends spaces while it builds a batch. Is there one after them?
+/// Anything else is the reason why there is none.
+pub fn begins(file: &mut (impl Read + Seek)) -> Result<bool> {
+    file.rewind()?;
+    let mut line = String::new();
+    BufReader::new(&mut *file).read_line(&mut line)?;
+    match line.trim() {
+        "" => Ok(false),
+        header if header.starts_with('{') => Ok(true),
+        reason => Err(format!("the leader could not build a batch: {reason}").into()),
+    }
+}
 
 /// Read a batch that was stored completely.
 pub fn scan(

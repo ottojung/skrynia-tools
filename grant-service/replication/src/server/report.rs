@@ -6,7 +6,7 @@ pub struct Status {
     pub release: String,
     pub name: String,
     pub role: store::Role,
-    /// A leader that waits for its operator does not serve.
+    /// It serves, or may and is about to. False if it waits for its operator.
     pub serving: bool,
     pub term: i64,
     pub sequence: i64,
@@ -22,4 +22,18 @@ pub struct Seen {
     pub serving: bool,
     pub term: i64,
     pub sequence: i64,
+    /// The newest of its terms, separated by commas.
+    pub terms: String,
+}
+
+impl Seen {
+    pub fn recent(terms: &[(i64, i64)]) -> String {
+        let last = terms.iter().rev().take(32).map(|t| t.0.to_string());
+        last.collect::<Vec<_>>().join(",")
+    }
+
+    pub(super) fn related(&self, terms: &[(i64, i64)]) -> bool {
+        let mut theirs = self.terms.split(',').filter_map(|t| t.parse().ok());
+        theirs.any(|n: i64| terms.iter().any(|t| t.0 == n))
+    }
 }

@@ -16,7 +16,8 @@ impl Host {
     }
 
     pub fn settle(&self) {
-        links::settle_all(&self.metadata, &self.links, &self.path("public")).unwrap();
+        let round = &mut links::Round::new(self.state().role == Role::Leader);
+        links::settle_all(&self.metadata, &self.links, &self.path("public"), round).unwrap();
     }
 
     /// Another host leads a newer term.

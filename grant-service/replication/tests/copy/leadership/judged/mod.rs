@@ -2,6 +2,7 @@ use super::*;
 use skrynia_grant_replication::client::{Verdict, judge, leader};
 use skrynia_grant_replication::config::peers;
 
+mod outranked;
 mod status;
 use status::{status, verdict};
 
@@ -33,6 +34,7 @@ fn leaders_that_do_not_know_each_other_wait_for_the_operator() {
     } else {
         (&b, &a)
     };
+    store::start(&new.conn(), false).unwrap();
     store::start_serving(&old.conn()).unwrap();
     assert_eq!(verdict(new, old), Verdict::Rival);
     assert_eq!(verdict(old, new), Verdict::Rival);

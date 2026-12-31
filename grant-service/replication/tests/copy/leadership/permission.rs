@@ -21,6 +21,8 @@ fn only_a_serving_leader_can_switch() {
     store::saw(&conn, "b", b.role, b.term, b.sequence).unwrap();
     assert!(store::hand_over(&conn, "b").is_err());
     store::start_serving(&conn).unwrap();
+    assert!(store::hand_over(&conn, "b").is_err(), "b has not reached a");
+    store::asked(&conn, "b").unwrap();
     assert!(store::hand_over(&conn, "c").is_err());
     store::hand_over(&conn, "b").unwrap();
     assert!(store::hand_over(&conn, "b").is_err(), "redirected");

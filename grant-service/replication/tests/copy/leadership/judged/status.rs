@@ -7,7 +7,7 @@ pub fn status(h: &Host) -> Status {
         release: String::new(),
         name: h.name.clone(),
         role: s.role,
-        serving: s.serving,
+        serving: s.serves(),
         term: s.term,
         sequence: s.sequence,
         terms: store::terms(&h.conn()).unwrap(),

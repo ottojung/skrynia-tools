@@ -10,7 +10,7 @@ pub fn hand_over(conn: &Connection, to: &str) -> Result<()> {
         let recent = |t| (0..30_000).contains(&(now() - t));
         k.role == Some(Role::Replica.text().into())
             && k.term == Some(h.term)
-            && k.seen_at.is_some_and(recent)
+            && k.asked_at.is_some_and(recent)
     });
     if !follows {
         return Err(format!("{to} is not following this leader now").into());

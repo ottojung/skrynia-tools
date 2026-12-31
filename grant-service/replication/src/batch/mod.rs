@@ -15,7 +15,7 @@ mod table;
 pub use build::build;
 use cells::cells;
 pub use cells::{read, sql};
-pub use scan::scan;
+pub use scan::{begins, scan};
 pub use table::{filter, key_values, table};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

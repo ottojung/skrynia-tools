@@ -13,9 +13,11 @@ pub(super) async fn status(
 fn answer(shared: &Shared, seen: &Seen) -> Result<Status> {
     let conn = store::open(&shared.database)?;
     store::saw(&conn, &seen.name, seen.role, seen.term, seen.sequence)?;
+    store::asked(&conn, &seen.name)?;
     let h = store::host(&conn)?;
     let leads = h.role == Role::Leader;
-    if leads && seen.term > h.term && seen.serving {
+    let newer = seen.serving && seen.term > h.term;
+    if leads && newer && seen.related(&store::terms(&conn)?) {
         store::follow(&conn, h.term)?;
         (shared.superseded)();
     } else if leads && seen.term == h.term && (h.pruned..=h.sequence).contains(&seen.sequence) {
@@ -29,7 +31,7 @@ fn answer(shared: &Shared, seen: &Seen) -> Result<Status> {
         release: crate::RELEASE.into(),
         name: shared.config.name.clone(),
         role: h.role,
-        serving: h.serving,
+        serving: h.serves(),
         term: h.term,
         sequence: h.sequence,
         terms: store::terms(&conn)?,

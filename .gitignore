@@ -15,3 +15,6 @@ __pycache__/
 /.cargo-target-sender/
 /artifacts/
 webpush-sender/target/
+
+# Separate grant-service crates
+/grant-service/*/target/

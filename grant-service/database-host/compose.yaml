@@ -1,0 +1,66 @@
+# Use fresh, separately provisioned paths and exact matching image revisions.
+# No host port or public-network route is published for ffi.
+services:
+  ffi:
+    image: ${SKRYNIA_PROVIDER_IMAGE:?pin provider image}
+    user: "1000:1000"
+    restart: "no"
+    pull_policy: never
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev
+    environment:
+      SKRYNIA_FFI_BIND: 0.0.0.0:8787
+      SKRYNIA_RAM_DIR: /private/ram
+      SKRYNIA_OPERATOR_DIR: /storage/operator
+      SKRYNIA_USER_DIR: /storage/user
+      SKRYNIA_GRANT_DATABASE: /storage/db/grant.db
+      PATH_TO_PUBLICATION_STAGE: /storage/stage
+      PATH_TO_NGINX_SKRYNIA_ROOT: /storage/public
+      SKRYNIA_PUSH_SUBJECT: ${SKRYNIA_PUSH_SUBJECT:?configure VAPID subject}
+      SKRYNIA_PUSH_TOPIC_HEX: ${SKRYNIA_PUSH_TOPIC_HEX:?configure stable topic}
+      SKRYNIA_PUSH_TTL: ${SKRYNIA_PUSH_TTL:-3600}
+      SKRYNIA_PUSH_MAX_ATTEMPTS: ${SKRYNIA_PUSH_MAX_ATTEMPTS:-10}
+      SKRYNIA_PUSH_BATCH: ${SKRYNIA_PUSH_BATCH:-100}
+      SKRYNIA_PUSH_POLL_MS: ${SKRYNIA_PUSH_POLL_MS:-1000}
+    volumes:
+      - "${SKRYNIA_RAM_HOST_DIR:?private host tmpfs}:/private/ram:rw"
+      # One mount: hard links must not cross mount IDs.
+      - "${SKRYNIA_DATA_HOST_DIR:?private and public subdirectories}:/storage:rw"
+    networks: [ffi-private, egress]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8787"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+  kernel:
+    image: ${SKRYNIA_KERNEL_IMAGE:?pin generic kernel image}
+    user: "1000:1000"
+    restart: "no"
+    pull_policy: never
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev
+    depends_on:
+      ffi:
+        condition: service_healthy
+    environment:
+      SKRYNIA_BIND: 0.0.0.0:17380
+      SKRYNIA_SYSCALL_URL: http://ffi:8787
+      SKRYNIA_RAM_DIR: /private/ram
+      SKRYNIA_OPERATOR_DIR: /private/operator
+      SKRYNIA_USER_DIR: /private/user
+      SKRYNIA_ROOT_WASM: /private/program0.wasm
+    volumes:
+      - "${SKRYNIA_RAM_HOST_DIR:?private host tmpfs}:/private/ram:rw"
+      - "${SKRYNIA_DATA_HOST_DIR:?storage root}/operator:/private/operator:rw"
+      - "${SKRYNIA_DATA_HOST_DIR:?storage root}/user:/private/user:rw"
+      - "${SKRYNIA_P0_HOST_FILE:?pinned Program 0 WASM}:/private/program0.wasm:ro"
+    ports:
+      - "127.0.0.1:${SKRYNIA_HTTP_PORT:-17380}:17380"
+    networks: [ffi-private, frontend]
+networks:
+  ffi-private:
+    internal: true
+  egress: {}
+  frontend: {}

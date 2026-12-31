@@ -1,0 +1,11 @@
+**
+!native-service/
+!ram-ffi/
+!program-repository/
+!sqlite-provider/
+!publish-provider/
+!webpush-sender/
+!grant-delivery/
+!grant-service/
+**/target
+**/__pycache__

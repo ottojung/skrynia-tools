@@ -19,6 +19,9 @@ Read README, docs/architecture.md, docs/security.md, and the relevant protocol s
 - **Default rustfmt**, no formatting overrides: `cargo fmt --all -- --check`.
 - The build-time `source_lints` and their self-tests enforce these rules; do not disable or weaken them. Refactor into meaningful small modules instead of compressing code to evade limits.
 
+`grant-service/` is temporarily exempt from the first three rules, by owner
+decision of 2026-12-31, until its files are split. Do not add new violations.
+
 ## Testing and workflow
 
 Understand Skrynia's actual API and Cookbook; document authority and failure assumptions; implement behind injected capabilities; test concurrency, lost replies, crash points, malformed payloads and adversarial writers. Run `cargo fmt --all -- --check`, `cargo test --locked --all-targets`, `rustc --test source_lints/mod.rs -o /tmp/skrynia-lint-tests && /tmp/skrynia-lint-tests`, and `cargo clippy --locked --all-targets -- -D clippy::correctness -D clippy::suspicious -D clippy::perf -D clippy::complexity`. Report checks not run. Make small conceptual commits and keep normative docs consistent with implementation. Do not weaken lint/type settings without direct approval.
@@ -32,7 +35,7 @@ Volodyslav convention for GitHub discussion posts: light metaphor or humor where
 ## Public interface
 
 Skrynia Tools supplies a CLI and static web administration client for the
-shared grant-based interface implemented in Skrynia Apps. Both use the
+shared grant-based interface implemented in `grant-service/`. Both use the
 same publicly invocable ordinary WASM programs and protocol as other apps.
 Authority comes from the supplied root/grant credential, not the client.
 Do not introduce a special administration backend, users/accounts, or

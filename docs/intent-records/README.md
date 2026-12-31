@@ -21,4 +21,6 @@ IDs must be random, unique, stable for an active intent, and not mnemonic. Kinds
 - [App origins](app-origins.md) — stable per-app hosts and relative-link releases.
 - [Explicit publication](explicit-publication.md) — named publish/unpublish imports, shared-RAM exchange and revocation order.
 
+- [Grant service](grant-service.md) — the shared grant interface, no legacy code, CI time.
+- [Private storage](private-publication.md) — constant-work explicit publication by the grant service.
 - [Remote FFI](remote-ffi.md) — shared RAM and two-container deployment.

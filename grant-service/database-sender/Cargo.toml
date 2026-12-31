@@ -1,0 +1,22 @@
+[package]
+name = "skrynia-grant-database-sender"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[workspace]
+
+[dependencies]
+skrynia-grant-database = { path = "../database" }
+skrynia-grant-push = { path = "../push" }
+skrynia-sqlite-provider = { path = "../../sqlite-provider" }
+grant-delivery = { path = "../../grant-delivery" }
+webpush-sender = { path = "../../webpush-sender" }
+hex = "0.4"
+
+[dev-dependencies]
+skrynia-grant-model = { path = "../model" }
+tempfile = "3"
+# Test-only trust and loopback pinning; not enabled in provider release builds.
+webpush-sender = { path = "../../webpush-sender", features = ["test-transport"] }

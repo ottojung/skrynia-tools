@@ -22,6 +22,9 @@ ordinary user-supplied programs. Tools provides optional components:
   ordinary grant operations for objects, grants and static application files,
   with operator-supplied credentials per session. A separate page operates the
   ordinary management program.
+- **Grant service:** the ordinary grant program with its native provider,
+  metadata database, push outbox and browser client. All applications use
+  it through one [protocol](../grant-service/protocol.md).
 - **SQLite provider:** optional native named FFI for parameterized, bounded
   read/write batches on an operator-selected database. WAL allows concurrent
   readers; grant authority and transaction plans belong to userland. No

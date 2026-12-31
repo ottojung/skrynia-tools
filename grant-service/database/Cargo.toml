@@ -1,0 +1,27 @@
+[package]
+name = "skrynia-grant-database"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[workspace]
+
+[dependencies]
+skrynia-grant-model = { path = "../model" }
+skrynia-grant-push = { path = "../push" }
+skrynia-sqlite-provider = { path = "../../sqlite-provider" }
+
+hex = "0.4"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+operator = []
+
+[[bin]]
+name = "grant-reclaim"
+path = "src/bin/grant-reclaim.rs"
+required-features = ["operator"]

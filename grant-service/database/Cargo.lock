@@ -605,17 +605,14 @@ dependencies = [
 [[package]]
 name = "skrynia-native-service"
 version = "0.1.0"
-source = "git+https://github.com/ottojung/skrynia-tools?rev=fbcc2b380d302d0beb5985305961224e3fc7f263#fbcc2b380d302d0beb5985305961224e3fc7f263"
 
 [[package]]
 name = "skrynia-program-repository"
 version = "0.1.0"
-source = "git+https://github.com/ottojung/skrynia-tools?rev=fbcc2b380d302d0beb5985305961224e3fc7f263#fbcc2b380d302d0beb5985305961224e3fc7f263"
 
 [[package]]
 name = "skrynia-ram-ffi"
 version = "0.1.0"
-source = "git+https://github.com/ottojung/skrynia-tools?rev=fbcc2b380d302d0beb5985305961224e3fc7f263#fbcc2b380d302d0beb5985305961224e3fc7f263"
 dependencies = [
  "skrynia-native-service",
  "skrynia-program-repository",
@@ -624,7 +621,6 @@ dependencies = [
 [[package]]
 name = "skrynia-sqlite-provider"
 version = "0.1.0"
-source = "git+https://github.com/ottojung/skrynia-tools?rev=fbcc2b380d302d0beb5985305961224e3fc7f263#fbcc2b380d302d0beb5985305961224e3fc7f263"
 dependencies = [
  "hex",
  "rusqlite",

@@ -1,5 +1,12 @@
 FROM docker.io/library/rust:1.93-bookworm AS build
 WORKDIR /work
+COPY native-service/ native-service/
+COPY ram-ffi/ ram-ffi/
+COPY program-repository/ program-repository/
+COPY sqlite-provider/ sqlite-provider/
+COPY publish-provider/ publish-provider/
+COPY webpush-sender/ webpush-sender/
+COPY grant-delivery/ grant-delivery/
 COPY grant-service/ grant-service/
 RUN cargo build --locked --release --manifest-path grant-service/database-host/Cargo.toml
 FROM docker.io/library/debian:bookworm-slim

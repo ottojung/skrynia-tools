@@ -5,10 +5,12 @@ edition = "2024"
 publish = false
 license = "AGPL-3.0-or-later"
 
+[workspace]
+
 [dependencies]
 skrynia-grant-model = { path = "../model" }
 skrynia-grant-push = { path = "../push" }
-skrynia-sqlite-provider = { git = "https://github.com/ottojung/skrynia-tools", rev = "fbcc2b380d302d0beb5985305961224e3fc7f263" }
+skrynia-sqlite-provider = { path = "../../sqlite-provider" }
 
 hex = "0.4"
 serde_json = "1"

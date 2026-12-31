@@ -112,10 +112,9 @@ must be included even when its inode no longer has a private version name.
 Restore into a new empty storage tree, preserving ownership and links.
 Validate the database, published bytes and credentials before serving.
 
-The repository's `scripts/qualify-shared-ram-stack.sh KERNEL_CHECKOUT TOOLS_CHECKOUT`
-is the exact-pin build and qualification entry point used by the hosted
-workflow. It requires Rust 1.93 with wasm32, the compiled application
-assets, Chromium, Playwright and a working container engine.
+The repository's `scripts/qualify-grant-service.sh KERNEL_CHECKOUT` is the
+exact-pin build and qualification entry point used by the hosted workflow.
+It requires Rust 1.93 with wasm32, Chromium and a working container engine.
 
 No production migration is authorized by these commands. The init command
 is not a legacy importer and refuses an existing database.

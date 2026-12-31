@@ -7,4 +7,4 @@ pub use frame::{
     FrameError, MAX_HEADER, decode, decode_header, encode, error_frame, success_frame,
 };
 pub use plan::{Body, Change, Plan, error_frame_for, plan, plan_body};
-pub use request::{Request, SubscriptionKeys};
+pub use request::*;

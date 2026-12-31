@@ -22,4 +22,16 @@ fn main() {
     source_lints::check(&root.join("sqlite-provider"));
     source_lints::check(&root.join("ram-ffi"));
     source_lints::check(&root.join("grant-delivery"));
+    for name in [
+        "model",
+        "wire",
+        "push",
+        "database",
+        "database-guest",
+        "database-host",
+        "database-sender",
+    ] {
+        println!("cargo:rerun-if-changed=grant-service/{name}/src");
+        source_lints::check(&root.join("grant-service").join(name));
+    }
 }

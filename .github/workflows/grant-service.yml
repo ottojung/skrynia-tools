@@ -1,0 +1,48 @@
+name: Grant service
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [units, http, workers, cli, concurrency, admin, images]
+    env:
+      CHROMIUM_BIN: /usr/bin/google-chrome
+      CONTAINER_ENGINE: docker
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: tools
+      - uses: actions/checkout@v5
+        with:
+          repository: ottojung/Skrynia
+          ref: a701a6250b9791e6cf2fa0b9df72551b09fe1426
+          path: kernel
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.93.0
+        with:
+          components: rustfmt
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: grant-service
+          workspaces: |
+            kernel -> target
+            tools -> target
+            tools/grant-service/database-host -> target
+            tools/grant-service/database-guest -> target
+      - name: Build the stack
+        run: bash tools/scripts/qualify-grant-service.sh kernel --build-only ${{ matrix.suite }}
+      - name: Run the suite
+        run: bash tools/scripts/qualify-grant-service.sh kernel ${{ matrix.suite }}

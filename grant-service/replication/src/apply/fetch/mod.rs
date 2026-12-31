@@ -1,9 +1,12 @@
 use super::*;
-use std::{fs::Permissions, os::unix::fs::PermissionsExt};
 
+mod download;
 mod present;
+mod stale;
 mod verified;
+use download::download;
 use present::Present;
+use stale::discard_stale;
 use verified::Verified;
 
 /// Fetch the files the batch names and this host lacks. A file gets its final
@@ -15,11 +18,12 @@ pub fn fetch(
     stage: &Path,
     mut get: impl FnMut(&Wanted, &mut File) -> Result<()>,
 ) -> Result<usize> {
+    discard_stale(conn, file)?;
     file.seek(SeekFrom::Start(0))?;
     let mut fetched = 0;
     let mut present = Present::new(conn)?;
     let mut done = Verified::new(conn, versions);
-    let all = batch::scan(&*file, |t, _, _, row| {
+    let all = batch::scan(&*file, |t, k, _, row| {
         let Some(w) = row.map(|r| wanted(t, r)).transpose()?.flatten() else {
             return Ok(());
         };
@@ -32,7 +36,8 @@ pub fn fetch(
                 "INSERT INTO replication_files(version) VALUES(?1) ON CONFLICT DO NOTHING",
                 [&w.version],
             )?;
-            download(stage, &path, |to| get(&w, to))?;
+            download(stage, &path, |to| get(&w, to))
+                .map_err(|e| format!("{t} {k}, file {}: {e}", w.version))?;
             fetched += 1;
         }
         done.add(w)
@@ -41,16 +46,4 @@ pub fn fetch(
     done.record()?;
     all?;
     Ok(fetched)
-}
-
-fn download(stage: &Path, path: &Path, get: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
-    let mut part = tempfile::Builder::new()
-        .prefix(".incoming-")
-        // The web server reads public files through this inode.
-        .permissions(Permissions::from_mode(0o666))
-        .tempfile_in(stage)?;
-    get(part.as_file_mut())?;
-    part.as_file().sync_all()?;
-    part.persist(path)?;
-    Ok(())
 }

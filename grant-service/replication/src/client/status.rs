@@ -24,7 +24,8 @@ impl Peers {
         if status.name != peer.name {
             return Err(format!("{} answered as {}", peer.name, status.name).into());
         }
-        store::saw(&conn, &peer.name, status.role, status.term, status.sequence)?;
+        // The answer counts even if a full disk keeps it from being recorded.
+        let _ = store::saw(&conn, &peer.name, status.role, status.term, status.sequence);
         Ok(status)
     }
 

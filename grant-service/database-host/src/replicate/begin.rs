@@ -6,7 +6,12 @@ use skrynia_grant_database::Metadata;
 /// This comes last, so that starts that fail do not use up terms.
 pub fn begin(local: &Local, database: &Database) -> Result<()> {
     let conn = &mut store::open(&local.path)?;
-    if !store::host(conn)?.cleared {
+    let h = store::host(conn)?;
+    if h.role == Role::Replica {
+        // Another leader was noticed since this start was allowed.
+        restart();
+    }
+    if !h.cleared {
         store::lead(conn, Role::Leader)?;
     }
     apply::clean_partial(&local.stage)?;

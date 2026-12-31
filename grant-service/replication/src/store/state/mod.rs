@@ -1,5 +1,8 @@
 use super::*;
 
+mod fetched;
+pub use fetched::{discard, discard_fetched};
+
 /// Turn an empty, freshly initialized database into a replica's.
 pub fn make_replica(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -46,19 +49,4 @@ pub fn follow(conn: &Connection, term: i64) -> Result<()> {
         [term],
     )?;
     Ok(())
-}
-
-/// A copy that was cut short by a change of leader left files that no row
-/// names. Only a replica may still need them.
-pub fn discard_fetched(conn: &mut Connection) -> Result<()> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute(
-        "INSERT INTO retired_versions(version) SELECT version FROM replication_files f
-        WHERE NOT EXISTS(SELECT 1 FROM objects WHERE version=f.version)
-        AND NOT EXISTS(SELECT 1 FROM publications WHERE version=f.version)
-        ON CONFLICT(version) DO NOTHING",
-        [],
-    )?;
-    tx.execute("DELETE FROM replication_files", [])?;
-    Ok(tx.commit()?)
 }

@@ -12,8 +12,9 @@ pub(super) async fn status(
 
 fn answer(shared: &Shared, seen: &Seen) -> Result<Status> {
     let conn = store::open(&shared.database)?;
-    store::saw(&conn, &seen.name, seen.role, seen.term, seen.sequence)?;
-    store::asked(&conn, &seen.name)?;
+    // A full disk here must not keep the other host from its answer.
+    let _ = store::saw(&conn, &seen.name, seen.role, seen.term, seen.sequence)
+        .and_then(|()| store::asked(&conn, &seen.name));
     let h = store::host(&conn)?;
     let leads = h.role == Role::Leader;
     let newer = seen.serving && seen.term > h.term;

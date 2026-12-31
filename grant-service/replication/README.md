@@ -89,7 +89,9 @@ host's backup for it. Limits given to `init` are local to each host, so give
 the same ones to `init-replica`.
 
 The endpoint accepts 128 connections at a time, and closes those that send no
-request for ten seconds.
+request for ten seconds. A hostile machine inside the private network can use
+them up. That stops copying and makes a restarted leader wait, but does not
+disturb a leader that serves.
 
 Do not serve a replica's public directory. The public address must always lead
 to the current leader, for both the kernel and the static files.
@@ -111,7 +113,9 @@ such as `docker compose exec ffi skrynia-grant-database-host status DATABASE`.
 **Planned switch.** Run `switch` on the leader. It stops serving, the named
 host copies the rest and then leads. Nothing that was confirmed is lost.
 If the named host fails or loses its connection before it leads, or this provider is restarted from
-outside during the switch, run `resume` here to call the switch off.
+outside during the switch, run `resume` here to call the switch off. If that
+says that this host is a replica, the named host was already allowed to lead.
+Look at its status, and stop it before you run `takeover` here.
 
 **The leader failed.** Stop its provider. If you cannot, make sure that no
 client reaches it, and stop it as soon as you can. On a replica, run `takeover` to
@@ -145,9 +149,17 @@ then follow it and lose what only they have. A host that still waits was
 created with `init`: create it again with `init-replica`.
 
 **A host was restored from a backup.** A restored replica just catches up. A
-restored leader finds that the others have newer data, and does not serve. To
-keep the newer data, run `takeover` on another host. To return all hosts to
-the backup, run `resume` or `takeover` on the restored one, as above.
+restored leader follows the host that leads now. If none does, it finds that
+the others have newer data, and does not serve: to keep that data, run
+`takeover` on another host. To return all hosts to the backup, first stop the
+providers of all others. Then start the restored host, run `resume` or
+`takeover` there, and start the others. A restored host that has already
+followed another one has the newer data and must be restored again.
+
+**A replica does not catch up.** Its `status` shows when it last held
+everything, and its log says why it cannot copy. One damaged or missing file on
+the leader stops every copy, because a copy is complete or not installed. The
+log names the row and the file. Write or delete that object on the leader.
 
 **Removing a host for good.** Delete it from the others' peers and restart
 them. The leader still knows it and waits, because the setting may have been

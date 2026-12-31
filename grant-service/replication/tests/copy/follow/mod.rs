@@ -1,6 +1,7 @@
 use super::*;
 
 mod details;
+mod served;
 
 #[test]
 fn replicas_follow_random_changes() {

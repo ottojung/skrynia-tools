@@ -18,6 +18,6 @@ pub use lead::{lead, outrank};
 pub use peers::{Known, asked, forget_peers, known, retain, saw};
 pub use prune::prune;
 pub use role::Role;
-pub use state::{complete, discard_fetched, follow, make_replica, start, start_serving};
+pub use state::{complete, discard, discard_fetched, follow, make_replica, start, start_serving};
 pub use switch::{give, hand_over};
 pub use terms::terms;

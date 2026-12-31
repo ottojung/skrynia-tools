@@ -25,16 +25,18 @@ pub fn takeover(db: &Path, confirmed: bool) -> Outcome {
 }
 
 pub fn resume(db: &Path, confirmed: bool) -> Outcome {
-    let (mut conn, h, _) = command(db)?;
+    let (mut conn, h, known) = command(db)?;
     if h.role != Role::Leader {
         return Err("this host is a replica; see takeover".into());
     }
-    if h.serving && h.handover.is_none() {
+    // Unless another one waits because it claims the lead too.
+    let rival = known.iter().any(|k| k.role.as_deref() == Some("leader"));
+    if h.serving && h.handover.is_none() && !rival {
         return Err("this host is serving already".into());
     }
     if !confirmed {
         return Err(format!(
-            "nothing changed. This host will discard what any other host has written since it last led. Make sure that no other host leads, then repeat with {STOPPED}"
+            "nothing changed. This host will discard what any other host has written since it last led with it. Make sure that no other host leads, then repeat with {STOPPED}"
         )
         .into());
     }

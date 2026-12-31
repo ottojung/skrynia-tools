@@ -25,6 +25,7 @@ pub(super) fn step(
     }
     store::complete(conn, asked)?;
     if s.handover.as_deref() == Some(&shared.config.name) {
+        peers.claim(shared, peer, s)?;
         let term = store::lead(conn, Role::Replica)?;
         eprintln!("took over from {} in term {}", s.name, term);
         restart();

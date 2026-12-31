@@ -3,6 +3,8 @@ use skrynia_grant_database::{Metadata, reclaim::Reclaimer};
 
 mod role;
 mod step;
+mod tidy;
+use tidy::tidy;
 
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 
@@ -23,13 +25,10 @@ pub(super) fn run(
     let mut last = String::new();
     let (mut round, mut failures) = (Round::new(false), 0);
     loop {
-        links::settle_all(&metadata, &local.links, &local.public, &mut round)?;
-        while files
-            .retire(store::now() as u64, 1000, None)
-            .map_err(|_| "delete replaced files")?
-            > 0
-        {}
-        match step::step(&mut conn, shared, peers, &mut failures) {
+        // A full disk fails here too, and may have space again later.
+        let done = tidy(&metadata, &files, local, &mut round)
+            .and_then(|()| step::step(&mut conn, shared, peers, &mut failures));
+        match done {
             Ok(true) => {
                 last.clear();
                 continue;

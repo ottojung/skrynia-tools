@@ -20,7 +20,7 @@ pub(super) fn wait(
             restart();
         }
         if now.cleared && now.handover.is_none() {
-            return Ok(());
+            return store::forget_peers(conn, &shared.config.names());
         }
         let reasons = objections(conn, shared, peers, &now)?;
         if reasons.is_empty() && now.handover.is_none() {

@@ -9,9 +9,14 @@ use std::sync::Arc;
 mod push;
 mod reclaimer;
 mod upkeep;
+pub use push::{Push, configuration};
 type Error = Box<dyn std::error::Error>;
-/// All configuration is checked before the first worker starts.
-pub fn start(database: Database, local: Local, shared: Option<Arc<Shared>>) -> Result<(), Error> {
+pub fn start(
+    database: Database,
+    local: Local,
+    shared: Option<Arc<Shared>>,
+    push: Push,
+) -> Result<(), Error> {
     let collector = Reclaimer::new(Metadata::new(database.clone()), local.versions.clone())
         .map_err(|_| "invalid reclamation configuration")?;
     let upkeep = upkeep::Upkeep {
@@ -20,7 +25,6 @@ pub fn start(database: Database, local: Local, shared: Option<Arc<Shared>>) -> R
         shared,
         round: Round::new(true),
     };
-    let push = push::configuration()?;
     supervise("reclaimer", move || reclaimer::run(collector, upkeep))?;
     if let Some((cfg, poll)) = push {
         supervise("webpush", move || {

@@ -1,13 +1,4 @@
-use super::{Host, Known, Role, store};
-
-pub(super) fn ago(at: Option<i64>) -> String {
-    let age = at.map(|t| store::now() - t);
-    match age {
-        None => "never".into(),
-        Some(age) if age < 0 => "at an unknown time (the clock was changed)".into(),
-        Some(age) => format!("{} s ago", age / 1000),
-    }
-}
+use super::{Host, Known, Role, ago, began};
 
 fn activity(h: &Host, running: bool) -> &'static str {
     match (running, h.role) {
@@ -26,6 +17,7 @@ pub(super) fn show(h: &Host, known: &[Known], running: bool) {
         h.sequence
     );
     println!("{}", activity(h, running));
+    println!("this term began {}", began(h.term));
     if let Some(to) = &h.handover {
         println!("handing over to {to}");
     }
@@ -36,10 +28,11 @@ pub(super) fn show(h: &Host, known: &[Known], running: bool) {
     for k in known {
         let full = h.role == Role::Leader && k.retained.is_none();
         println!(
-            "{}: {}, term {}, position {}, seen {}{}",
+            "{}: {}, term {} begun {}, position {}, seen {}{}",
             k.name,
             k.role.as_deref().unwrap_or("unknown"),
             k.term.unwrap_or(0),
+            began(k.term.unwrap_or(0)),
             k.sequence.unwrap_or(0),
             ago(k.seen_at),
             if full { ", needs a full pass" } else { "" }

@@ -9,7 +9,7 @@ use hyper_util::{
 /// files that the service itself needs.
 const CONNECTIONS: usize = 128;
 /// How long a connection may wait for a complete request header.
-const IDLE: Duration = Duration::from_secs(60);
+const IDLE: Duration = Duration::from_secs(10);
 
 pub(super) fn listen(shared: Arc<Shared>) -> Result<()> {
     let listener = std::net::TcpListener::bind(shared.config.bind)?;

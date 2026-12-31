@@ -9,6 +9,13 @@ pub fn objections(
 ) -> Result<Vec<String>> {
     let terms = store::terms(conn)?;
     let (seen, mut reasons) = peers.all(shared);
+    let names = shared.config.names();
+    for k in store::known(conn)?
+        .iter()
+        .filter(|k| !names.contains(&k.name))
+    {
+        reasons.push(format!("SKRYNIA_REPLICATION_PEERS lacks {}", k.name));
+    }
     for (_, s) in &seen {
         match judge(now, &terms, s) {
             Verdict::Clear => (),

@@ -189,6 +189,15 @@ def qualify(a, b, c):
     assert a.command("resume", OTHERS)[0] == 0
     a.stop_front()
     a.serve()
+    # Also before the provider has noticed the switch.
+    b.start([a])
+    until(copied, "copying again", hosts)
+    b.halt()
+    assert a.command("switch", "b")[0] == 0
+    code, text = a.command("resume", OTHERS)
+    assert code == 0, text
+    a.stop_front()
+    a.serve()
     b.start([a])
 
     # The leader fails with one change the replica never saw.
@@ -244,6 +253,14 @@ def qualify(a, b, c):
     assert b.command("takeover", OTHERS)[0] == 0
     until(lambda: a.position()[0] == "replica" and copied(), "the old leader stepping down", hosts)
     assert not a.serving()
+
+    # A new root is a change that only a leader may make.
+    b.halt()
+    a.halt()
+    assert a.command("bootstrap", str(a.root / "private/new-root"))[0] != 0
+    assert "replicated" in a.command("bootstrap", str(a.root / "private/new-root"))[1]
+    b.start([a])
+    a.start([b])
 
     # A third host joins without anything in the design changing.
     for host in (a, b):

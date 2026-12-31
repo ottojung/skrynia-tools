@@ -9,7 +9,7 @@ mod workers;
 
 use serve::{open_existing, validate_vapid};
 use storage::Local;
-use workers::start as start_workers;
+use workers::{Push, configuration as push_configuration, start as start_workers};
 
 const USAGE: &str = "usage: skrynia-grant-database-host serve | init DATABASE ROOT_CREDENTIALS | bootstrap DATABASE ROOT_CREDENTIALS | root DATABASE ROOT_CREDENTIALS | init-replica DATABASE | status DATABASE | switch DATABASE HOST | takeover DATABASE [--others-are-stopped] | resume DATABASE [--others-are-stopped]";
 

@@ -1,5 +1,7 @@
 use super::{Config, Error};
 
+pub type Push = Option<(Config, u64)>;
+
 fn setting(name: &str, default: u64) -> Result<u64, Error> {
     match std::env::var(name) {
         Ok(value) => Ok(value.parse()?),
@@ -9,7 +11,7 @@ fn setting(name: &str, default: u64) -> Result<u64, Error> {
 }
 
 /// The sender's configuration and poll interval, or None if disabled.
-pub(super) fn configuration() -> Result<Option<(Config, u64)>, Error> {
+pub fn configuration() -> Result<Push, Error> {
     let subject = std::env::var("SKRYNIA_PUSH_SUBJECT")?;
     if subject == "disabled" {
         return Ok(None);

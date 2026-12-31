@@ -57,6 +57,9 @@ revocations: a token revoked just before a failure can work again.**
 
 ## Setup
 
+**Keep the clocks of all hosts synchronized.** A term begins with the time. If
+two hosts lead after a mistake, the one whose term is newer wins.
+
 Set these on every host. Without `SKRYNIA_REPLICATION_PEERS` the provider runs
 alone, as before.
 
@@ -76,16 +79,17 @@ network**, such as WireGuard or an SSH tunnel. Never publish it.
 To add a replica, prepare the same directories as for a new installation, but
 create the database with `init-replica DATABASE` instead of `init`. It creates
 no root credential. Start the provider only: a replica does not open its FFI
-port, so its kernel cannot start. Then add its name to the leader's peers and
-restart the leader. The leader waits until it can ask every peer, so start the
-replicas first, or see `resume` below.
+port, so its kernel cannot start. Then add its name to the peers of **every**
+other host and restart each. A host refuses one that is not in its list. The
+leader waits until it can ask every peer, so start the replicas first, or see
+`resume` below.
 
 A host that lost its disk is added again in the same way. Do not use another
 host's backup for it. Limits given to `init` are local to each host, so give
 the same ones to `init-replica`.
 
 The endpoint accepts 128 connections at a time, and closes those that send no
-request for a minute.
+request for ten seconds.
 
 Do not serve a replica's public directory. The public address must always lead
 to the current leader, for both the kernel and the static files.
@@ -109,7 +113,8 @@ host copies the rest and then leads. Nothing that was confirmed is lost.
 If the named host fails or loses its connection before it leads, or this provider is restarted from
 outside during the switch, run `resume` here to call the switch off.
 
-**The leader failed.** Stop it or cut it off. On a replica, run `takeover` to
+**The leader failed.** Stop its provider. If you cannot, make sure that no
+client reaches it, and stop it as soon as you can. On a replica, run `takeover` to
 see how old its copy is and whether another replica has a newer one. Repeat
 with `--others-are-stopped` to take over. If the old leader was still running,
 both serve until they reach each other. Then the old one steps down and its
@@ -127,23 +132,31 @@ other host whether it was replaced. If one does not answer, it waits. If no
 other host has taken over, run `resume --others-are-stopped`. The permission
 holds until this provider stops. **`resume` makes this host's data the right
 one: changes that another host made as a leader in the meantime are lost.** A
-host that waits while another one serves follows that one by itself.
+host that waits while another one serves follows that one by itself, unless it
+has changes that the other one lacks.
 
-**No host serves although all are running.** Either several hosts wait as
-leaders, or all of them follow. This happens after a backup was restored, or
-when clocks were wrong. Compare their `status`. On the host whose data is to
-be kept, run `resume` if it is a leader, or `takeover` if it is a replica. The
-others then follow it.
+**No host serves, or one waits while another one serves.** Several hosts claim
+the lead, or all of them follow. This happens after a restored backup, wrong
+clocks, or a lost connection during several restarts. Decide whose data to
+keep. `status` shows when each term began and when each replica was complete. A
+higher position does not mean newer data. On the host to keep, run `resume` if
+it is a leader, even if it serves, or `takeover` if it is a replica. The others
+then follow it and lose what only they have. A host that still waits was
+created with `init`: create it again with `init-replica`.
 
 **A host was restored from a backup.** A restored replica just catches up. A
 restored leader finds that the others have newer data, and does not serve. To
 keep the newer data, run `takeover` on another host. To return all hosts to
 the backup, run `resume` or `takeover` on the restored one, as above.
 
-To remove a host for good, delete it from the others' peers and restart them.
-When no peers are left, the last host still knows the others and waits, because
-the setting may just have been forgotten. Run `resume` once to let it serve
-alone from then on.
+**Removing a host for good.** Delete it from the others' peers and restart
+them. The leader still knows it and waits, because the setting may have been
+changed by mistake. Run `resume` once.
+
+**Replacing the root.** `bootstrap` refuses to work on a replicated host. On the
+leader, restart the provider without `SKRYNIA_REPLICATION_PEERS`, run `resume`,
+stop it and run `bootstrap`. Then set the peers again and start it. The
+replicas receive the new root like any other change.
 
 ## Tests
 

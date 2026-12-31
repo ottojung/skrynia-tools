@@ -22,7 +22,8 @@ pub fn watch(shared: Arc<Shared>, stop: Arc<tokio::sync::Notify>) {
 fn switching(shared: &Shared, peers: &Peers) -> Result<bool> {
     let mut conn = store::open(&shared.database)?;
     let h = store::host(&conn)?;
-    if h.handover.is_some() {
+    // Also a resume that came before the switch was noticed here.
+    if h.role == Role::Leader && (h.handover.is_some() || h.cleared) {
         return Ok(true);
     }
     let terms = store::terms(&conn)?;

@@ -9,11 +9,11 @@ pub(super) fn run(mut collector: Reclaimer<Database>, mut upkeep: Upkeep) {
             .as_millis()
             .try_into()
             .expect("system clock range");
-        // Replaced files stay while a replica fetches them.
-        let hold = upkeep.shared.as_ref().and_then(|s| s.holds.oldest());
         if let Err(e) = upkeep.run() {
             eprintln!("replication upkeep: {e}");
         }
+        // Replaced files stay while a replica fetches them.
+        let hold = upkeep.shared.as_ref().and_then(|s| s.holds.oldest());
         if collector.tick(now, 100, hold).is_err() {
             eprintln!("reclaimer failed");
             return;

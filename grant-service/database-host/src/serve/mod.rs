@@ -19,6 +19,7 @@ pub fn run() -> Result<(), Error> {
     let _exclusive = open::lock(&paths.database)?;
     let database = open_existing(&paths.database)?;
     let config = Config::from_env().map_err(|e| e.to_string())?;
+    let push = crate::push_configuration()?;
     let (ram, local) = paths.open()?;
     // A replica waits here until it leads. A leader with other hosts first
     // checks that none of them has taken over.
@@ -32,7 +33,7 @@ pub fn run() -> Result<(), Error> {
     metadata.local_root().map_err(|_| "invalid grant schema")?;
     validate_vapid(&metadata)?;
     let app = remote::router(ram, database.clone(), local.links.clone());
-    tokio::runtime::Runtime::new()?.block_on(listen::listen(app, database, local, shared))?;
+    tokio::runtime::Runtime::new()?.block_on(listen::listen(app, database, local, shared, push))?;
     // Only a planned switch ends serving. The next start hands over.
     replicate::restart()
 }

@@ -1,6 +1,7 @@
 pub fn valid_key(key: &str) -> bool {
     key.len() <= 255 && key_syntax(key)
 }
+
 fn key_syntax(key: &str) -> bool {
     !key.is_empty()
         && key.split('/').all(|part| {
@@ -10,6 +11,7 @@ fn key_syntax(key: &str) -> bool {
                 })
         })
 }
+
 pub fn valid_scope(loc: &str) -> bool {
     loc.len() <= 257
         && (loc == "*" || loc.is_empty() || {
@@ -20,6 +22,7 @@ pub fn valid_scope(loc: &str) -> bool {
             }
         })
 }
+
 pub fn matches(loc: &str, key: &str) -> bool {
     if loc.is_empty() {
         false
@@ -29,6 +32,7 @@ pub fn matches(loc: &str, key: &str) -> bool {
         key == loc
     }
 }
+
 pub fn subset(child: &str, parent: &str) -> bool {
     if !valid_scope(child) || !valid_scope(parent) {
         return false;
@@ -41,14 +45,4 @@ pub fn subset(child: &str, parent: &str) -> bool {
     } else {
         child == parent
     }
-}
-pub(crate) fn identifier(s: &str) -> bool {
-    s.len() == 32 && lower_hex(s)
-}
-pub(crate) fn hash(s: &str) -> bool {
-    s.len() == 64 && lower_hex(s)
-}
-fn lower_hex(s: &str) -> bool {
-    s.bytes()
-        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }

@@ -26,3 +26,7 @@ tokio-util = { version = "0.7", features = ["io"] }
 
 [dev-dependencies]
 rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+
+# The tests run SQLite heavily; unoptimized it takes most of their time.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 2

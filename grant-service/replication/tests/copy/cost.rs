@@ -16,21 +16,24 @@ fn fill(a: &Host, objects: usize) {
     c.execute_batch("COMMIT").unwrap();
 }
 
-fn measure(objects: usize, changes: usize) -> [u64; 3] {
+fn pair(objects: usize) -> [Host; 2] {
     let a = Host::leader("a");
     let b = Host::replica("b", &a);
     fill(&a, objects);
     a.write("x/hot", b"0");
     copy(&a, &b);
+    [a, b]
+}
+fn measure([a, b]: &[Host; 2], changes: usize) -> [u64; 3] {
     for i in 0..changes {
-        a.write(&format!("x/{i}"), b"value");
+        a.write(&format!("x/{changes}/{i}"), b"value");
         a.write("x/hot", format!("{i}").as_bytes());
     }
-    let (header, work) = copy(&a, &b);
+    let (header, work) = copy(a, b);
     assert!(!header.unwrap().full);
     assert_eq!(work.files, changes as u64 + 1);
     assert_eq!(a.dump(), b.dump());
-    eprintln!("{objects} objects, {changes} changes: {work:?}");
+    eprintln!("{changes} changes: {work:?}");
     [work.steps, work.read, work.batch]
 }
 
@@ -38,9 +41,10 @@ fn measure(objects: usize, changes: usize) -> [u64; 3] {
 /// twice the changes cost about twice as much.
 #[test]
 fn work_follows_the_changes_and_not_the_size() {
-    let small = measure(100, 30);
-    let large = measure(10_000, 30);
-    let double = measure(10_000, 60);
+    let small = measure(&pair(100), 30);
+    let hosts = pair(10_000);
+    let large = measure(&hosts, 30);
+    let double = measure(&hosts, 60);
     for i in 0..3 {
         let (s, l, d) = (small[i], large[i], double[i]);
         assert!(l * 2 < s * 3, "grew with the size: {s} to {l}");

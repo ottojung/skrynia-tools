@@ -5,7 +5,10 @@ use axum::{
     Json, Router,
     body::Body,
     extract::{DefaultBodyLimit, Path as Param, Query, Request, State},
-    http::{HeaderMap, StatusCode, header::AUTHORIZATION},
+    http::{
+        HeaderMap, StatusCode,
+        header::{AUTHORIZATION, CONNECTION},
+    },
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -13,6 +16,7 @@ use axum::{
 use std::sync::Arc;
 
 mod batches;
+mod claim;
 mod files;
 mod holds;
 mod report;
@@ -22,7 +26,7 @@ mod status;
 mod waiting;
 
 use holds::Holds;
-pub use report::{Seen, Status};
+pub use report::{Claim, Seen, Status};
 pub use shared::Shared;
 
 pub const NAME: &str = "x-skrynia-host";
@@ -42,6 +46,7 @@ async fn blocking<T: Send + 'static>(
 pub fn router(shared: Arc<Shared>) -> Router {
     Router::new()
         .route("/status", get(status::status))
+        .route("/claim", post(claim::claim))
         .route("/batch", post(batches::batches))
         .route("/files/{version}", get(files::file))
         .layer(DefaultBodyLimit::disable())

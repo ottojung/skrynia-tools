@@ -15,6 +15,14 @@ pub struct Status {
     pub handover: Option<String>,
 }
 
+/// A host has everything up to this position and takes over.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Claim {
+    pub name: String,
+    pub term: i64,
+    pub sequence: i64,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Seen {
     pub name: String,

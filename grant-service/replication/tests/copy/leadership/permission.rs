@@ -26,6 +26,15 @@ fn only_a_serving_leader_can_switch() {
     assert!(store::hand_over(&conn, "c").is_err());
     store::hand_over(&conn, "b").unwrap();
     assert!(store::hand_over(&conn, "b").is_err(), "redirected");
+    let (term, end) = (a.state().term, a.state().sequence);
     a.promote(Role::Leader);
     assert_eq!(a.state().handover, None);
+    let give = |term| store::give(&conn, "b", term, end).unwrap();
+    assert!(!give(term), "it was called off");
+    store::start_serving(&conn).unwrap();
+    let term = a.state().term;
+    store::saw(&conn, "b", Role::Replica, term, end).unwrap();
+    store::hand_over(&conn, "b").unwrap();
+    assert!(give(term) && give(term), "its answer may be lost");
+    assert!(store::lead(&mut a.conn(), Role::Leader).is_err());
 }

@@ -26,7 +26,7 @@ fn answer(shared: &Shared, seen: &Seen) -> Result<Status> {
         shared.holds.release(&seen.name, seen.sequence);
     }
     let h = store::host(&conn)?;
-    let drained = shared.drained.load(Ordering::SeqCst);
+    let drained = shared.drained.load(Ordering::SeqCst) || h.role == Role::Replica;
     Ok(Status {
         release: crate::RELEASE.into(),
         name: shared.config.name.clone(),

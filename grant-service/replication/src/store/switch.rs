@@ -1,5 +1,16 @@
 use super::*;
 
+/// The host that the switch names has everything and takes over. This may be
+/// repeated: its answer can be lost.
+pub fn give(conn: &Connection, to: &str, term: i64, sequence: i64) -> Result<bool> {
+    let given = conn.execute(
+        "UPDATE replication_host SET role='replica',cleared=0,serving=0
+        WHERE handover=?1 AND term=?2 AND ?3=(SELECT sequence FROM replication_state)",
+        params![to, term, sequence],
+    )?;
+    Ok(given == 1)
+}
+
 pub fn hand_over(conn: &Connection, to: &str) -> Result<()> {
     let h = host(conn)?;
     if h.role != Role::Leader || !h.serving || h.handover.is_some() {

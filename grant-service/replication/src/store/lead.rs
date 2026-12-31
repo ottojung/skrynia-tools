@@ -37,6 +37,11 @@ pub fn lead(conn: &mut Connection, from: Role) -> Result<i64> {
         "UPDATE replication_host SET role='leader',term=?1,cleared=1,serving=0,handover=NULL",
         [term],
     )?;
+    // Without any name allocated, there is nothing to remember.
+    tx.execute(
+        "INSERT INTO earlier_namespaces SELECT namespace FROM version_sequence WHERE counter>0",
+        [],
+    )?;
     tx.execute(
         "UPDATE version_sequence SET namespace=lower(hex(randomblob(8))),counter=0",
         [],

@@ -32,8 +32,10 @@ impl Install<'_> {
             self.tx
                 .execute("INSERT INTO replication_terms VALUES(?1,?2)", *term)?;
         }
-        self.tx
-            .execute("UPDATE replication_host SET term=?1", [header.term])?;
+        self.tx.execute(
+            "UPDATE replication_host SET term=?1,handover=NULL",
+            [header.term],
+        )?;
         Ok(())
     }
 

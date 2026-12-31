@@ -7,7 +7,8 @@ fn outranks(own: &Host, other: &Host) -> bool {
 }
 
 /// A former leader with a newer term, from a clock that ran ahead, waits. The
-/// one that serves takes a newer term, and the other one follows.
+/// one that serves takes a newer term, and the other one follows. But if it
+/// had changed something, that must not be discarded without an order.
 #[test]
 fn a_waiting_leader_follows_the_one_that_serves() {
     let [a, b] = pair();
@@ -22,13 +23,20 @@ fn a_waiting_leader_follows_the_one_that_serves() {
     store::start(&a.conn(), false).unwrap();
     assert!(outranks(&b, &a) && !outranks(&a, &b));
     let term = a.state().term;
+    a.write("x/2", b"confirmed");
+    assert!(!outranks(&b, &a));
+    assert_eq!(verdict(&a, &b), Verdict::Rival);
+    a.conn()
+        .execute(
+            "UPDATE replication_state SET sequence=?1",
+            [b.state().sequence],
+        )
+        .unwrap();
     store::saw(&b.conn(), "a", Role::Leader, term, 0).unwrap();
     store::outrank(&mut b.conn()).unwrap();
     assert!(b.state().serving);
     assert_eq!(verdict(&a, &b), Verdict::Follow);
     a.step_down();
-    copy(&b, &a);
-    same(&a, &b);
 }
 
 /// The leader's backup was restored on another host.

@@ -31,8 +31,11 @@ pub fn retain(conn: &Connection, name: &str, position: i64) -> Result<()> {
     Ok(())
 }
 
-/// This host shall serve alone from now on.
-pub fn forget_peers(conn: &Connection) -> Result<()> {
-    conn.execute("DELETE FROM replication_peers", [])?;
+/// The operator let this host serve without the hosts that it knows but that
+/// are not configured any more.
+pub fn forget_peers(conn: &Connection, keep: &[String]) -> Result<()> {
+    for k in known(conn)?.iter().filter(|k| !keep.contains(&k.name)) {
+        conn.execute("DELETE FROM replication_peers WHERE name=?1", [&k.name])?;
+    }
     Ok(())
 }

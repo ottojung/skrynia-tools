@@ -19,3 +19,9 @@ pub struct Config {
     pub poll_ms: u64,
     pub limit: Limit,
 }
+
+impl Config {
+    pub fn names(&self) -> Vec<String> {
+        self.peers.iter().map(|p| p.name.clone()).collect()
+    }
+}

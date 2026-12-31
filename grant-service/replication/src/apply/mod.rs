@@ -23,6 +23,6 @@ mod wanted;
 pub use fetch::fetch;
 pub use install::install;
 pub use partial::{clean_partial, verified};
-pub use request::request;
+pub use request::{divergence, request};
 pub use wanted::Wanted;
 use wanted::wanted;

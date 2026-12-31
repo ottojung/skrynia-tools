@@ -14,7 +14,8 @@ pub(super) async fn authorize(
     // Comparing digests does not reveal how much of the secret matched.
     let ok = given.is_some_and(|g| digest(g.as_bytes()) == digest(shared.config.secret.as_bytes()));
     if !ok {
-        return StatusCode::UNAUTHORIZED.into_response();
+        // Do not keep the connection of a stranger.
+        return (StatusCode::UNAUTHORIZED, [(CONNECTION, "close")]).into_response();
     }
     next.run(request).await
 }

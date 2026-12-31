@@ -54,6 +54,32 @@ CREATE TABLE objects (
     version TEXT NOT NULL UNIQUE CHECK(length(version)=32)
 ) STRICT, WITHOUT ROWID;
 -- statement
+-- What is public. The public tree is derived from these rows, and a version
+-- file is kept while it is either current or public.
+CREATE TABLE publications (
+    key TEXT PRIMARY KEY,
+    bytes INTEGER NOT NULL CHECK(bytes BETWEEN 0 AND 10000000000),
+    sha256 TEXT NOT NULL CHECK(length(sha256)=64),
+    version TEXT NOT NULL CHECK(length(version)=32)
+) STRICT, WITHOUT ROWID;
+-- statement
+CREATE INDEX publication_version ON publications(version);
+-- statement
+-- Host-local: public links not yet known to match their publication row.
+-- A definitively refused publish returns to the prior row. Rows installed
+-- by replication are never undone here (revert=0). Each request for the key
+-- draws a new attempt number, so that an older one cannot settle it.
+CREATE TABLE publication_pending (
+    key TEXT PRIMARY KEY,
+    revert INTEGER NOT NULL CHECK(revert IN (0,1)),
+    prior_bytes INTEGER,
+    prior_sha256 TEXT,
+    prior_version TEXT,
+    attempt INTEGER NOT NULL DEFAULT (random())
+) STRICT, WITHOUT ROWID;
+-- statement
+CREATE INDEX publication_prior ON publication_pending(prior_version);
+-- statement
 CREATE TABLE directories (key TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
 -- statement
 CREATE TABLE version_sequence (
@@ -63,6 +89,9 @@ CREATE TABLE version_sequence (
 ) STRICT;
 -- statement
 INSERT INTO version_sequence VALUES(1,lower(hex(randomblob(8))),0);
+-- statement
+-- Those this host used in its earlier terms.
+CREATE TABLE earlier_namespaces (namespace TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
 -- statement
 CREATE TABLE staging_budget (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
@@ -84,8 +113,14 @@ CREATE INDEX stage_expiration ON staged_versions(lease_until,version);
 -- statement
 CREATE TABLE retired_versions (
     version TEXT PRIMARY KEY CHECK(length(version)=32),
-    staging_bytes INTEGER CHECK(staging_bytes BETWEEN 0 AND 10000000000)
+    staging_bytes INTEGER CHECK(staging_bytes BETWEEN 0 AND 10000000000),
+    -- The change sequence around retirement. Trigger order is undefined, so it
+    -- may or may not count the retiring change: only a later checkpoint is sure
+    -- not to name this version.
+    sequence INTEGER NOT NULL DEFAULT 0
 ) STRICT, WITHOUT ROWID;
+-- statement
+CREATE INDEX retired_order ON retired_versions(sequence);
 -- statement
 CREATE TRIGGER stage_insert AFTER INSERT ON staged_versions BEGIN
     UPDATE staging_budget SET uploads=uploads+1,bytes=bytes+NEW.reserved_bytes WHERE singleton=1;
@@ -120,7 +155,9 @@ CREATE TRIGGER object_update AFTER UPDATE ON objects BEGIN
         WITH RECURSIVE prefix(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM prefix WHERE n<length(NEW.key))
         SELECT substr(NEW.key,1,n)||'*' FROM prefix UNION SELECT '*' UNION SELECT NEW.key
     );
-    INSERT INTO retired_versions(version) VALUES(OLD.version);
+    INSERT INTO retired_versions(version,sequence) SELECT OLD.version,(SELECT sequence FROM replication_state)
+        WHERE NOT EXISTS(SELECT 1 FROM publications WHERE version=OLD.version)
+        AND NOT EXISTS(SELECT 1 FROM publication_pending WHERE prior_version=OLD.version);
 END;
 -- statement
 CREATE TRIGGER object_delete AFTER DELETE ON objects BEGIN
@@ -128,7 +165,9 @@ CREATE TRIGGER object_delete AFTER DELETE ON objects BEGIN
         WITH RECURSIVE prefix(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM prefix WHERE n<length(OLD.key))
         SELECT substr(OLD.key,1,n)||'*' FROM prefix UNION SELECT '*' UNION SELECT OLD.key
     );
-    INSERT INTO retired_versions(version) VALUES(OLD.version);
+    INSERT INTO retired_versions(version,sequence) SELECT OLD.version,(SELECT sequence FROM replication_state)
+        WHERE NOT EXISTS(SELECT 1 FROM publications WHERE version=OLD.version)
+        AND NOT EXISTS(SELECT 1 FROM publication_pending WHERE prior_version=OLD.version);
 END;
 -- statement
 CREATE TABLE subscriptions (
@@ -179,3 +218,86 @@ SELECT g.id,
     + (SELECT count(*) FROM grant_ancestors a JOIN subscriptions p ON p.grant_id=a.descendant WHERE a.ancestor=g.id)
       AS objects
 FROM grants g JOIN scope_usage s ON s.scope=g.scope;
+-- statement
+-- Host-local position and size of the change log; see tracking/. Rows
+-- counts replicated rows; it starts at one for push_config.
+CREATE TABLE replication_state (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    sequence INTEGER NOT NULL CHECK(sequence>=0),
+    pruned INTEGER NOT NULL CHECK(pruned>=0),
+    changed INTEGER NOT NULL,
+    rows INTEGER NOT NULL
+) STRICT;
+-- statement
+INSERT INTO replication_state VALUES(1,0,0,0,1);
+-- statement
+-- One record per changed replicated row, including deleted rows.
+CREATE TABLE change_log (
+    tbl TEXT NOT NULL,
+    key TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    PRIMARY KEY(tbl,key)
+) STRICT, WITHOUT ROWID;
+-- statement
+CREATE UNIQUE INDEX change_order ON change_log(sequence);
+-- statement
+CREATE TRIGGER change_insert AFTER INSERT ON change_log BEGIN
+    UPDATE replication_state SET changed=changed+1 WHERE singleton=1;
+END;
+-- statement
+CREATE TRIGGER change_delete AFTER DELETE ON change_log BEGIN
+    UPDATE replication_state SET changed=changed-1 WHERE singleton=1;
+END;
+-- statement
+-- Host-local role. A term is one period of leadership: the time it began in
+-- the high bits, and 20 random low bits so that no two terms are the same.
+-- Cleared is the operator's permission to serve without asking other hosts.
+-- Serving is only true of a running provider; each start resets it. A
+-- replica held everything its leader had at complete_at.
+CREATE TABLE replication_host (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    role TEXT NOT NULL CHECK(role IN ('leader','replica')),
+    term INTEGER NOT NULL CHECK(term>=0),
+    cleared INTEGER NOT NULL DEFAULT 0 CHECK(cleared IN (0,1)),
+    serving INTEGER NOT NULL DEFAULT 0 CHECK(serving IN (0,1)),
+    handover TEXT,
+    complete_at INTEGER
+) STRICT;
+-- statement
+INSERT INTO replication_host(singleton,role,term)
+    VALUES(1,'leader',(CAST(strftime('%s','now') AS INTEGER)<<20)|(random()&1048575));
+-- statement
+-- The sequence at which each term began.
+CREATE TABLE replication_terms (
+    term INTEGER PRIMARY KEY,
+    start INTEGER NOT NULL CHECK(start>=0)
+) STRICT;
+-- statement
+INSERT INTO replication_terms SELECT term,0 FROM replication_host;
+-- statement
+-- What this host last heard from each other host. Retained is the position
+-- the change log is kept for; NULL means that host needs a full pass. Asked_at
+-- is when that host last reached this one, seen_at when either did.
+CREATE TABLE replication_peers (
+    name TEXT PRIMARY KEY,
+    role TEXT,
+    term INTEGER,
+    sequence INTEGER,
+    seen_at INTEGER,
+    asked_at INTEGER,
+    retained INTEGER
+) STRICT, WITHOUT ROWID;
+-- statement
+-- The rows of a full copy, only while it is installed.
+CREATE TABLE replication_seen (
+    tbl TEXT NOT NULL,
+    key TEXT NOT NULL,
+    PRIMARY KEY(tbl,key)
+) STRICT, WITHOUT ROWID;
+-- statement
+-- Fetched version files that no installed row names yet. The digest is set
+-- once the complete file is known to be on disk under its name.
+CREATE TABLE replication_files (
+    version TEXT PRIMARY KEY CHECK(length(version)=32),
+    sha256 TEXT
+) STRICT, WITHOUT ROWID;

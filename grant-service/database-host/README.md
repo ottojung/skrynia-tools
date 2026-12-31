@@ -7,6 +7,9 @@ public dispatch and grant policy. Only private typed scalar FFI calls cross
 the provider network; SQL payloads and results use OS-backed shared RAM.
 The provider has no public grant or administrative route.
 
+The provider can also copy its data to other hosts and hand over to them. See
+[replication](../replication/README.md) for setup and operator commands.
+
 ## Disposable or new installation
 
 Build the provider, grant guest, generic kernel and matching Program 0
@@ -73,6 +76,7 @@ Qualification with disposable storage:
     python3 tests/qualify_workers.py --host PROVIDER_BINARY --kernel KERNEL_BINARY --p0 PROGRAM0_WASM --guest GRANT_WASM
     python3 tests/qualify_streaming.py --host PROVIDER_BINARY --kernel KERNEL_BINARY --p0 PROGRAM0_WASM --guest GRANT_WASM --bytes 33554432
     python3 tests/qualify_backup.py --host PROVIDER_BINARY --kernel KERNEL_BINARY --p0 PROGRAM0_WASM --guest GRANT_WASM
+    python3 tests/qualify_replication.py --host PROVIDER_BINARY --kernel KERNEL_BINARY --p0 PROGRAM0_WASM --guest GRANT_WASM
     python3 tests/qualify_containers.py --engine docker --host PROVIDER_BINARY --kernel KERNEL_BINARY --p0 PROGRAM0_WASM --guest GRANT_WASM --kernel-image KERNEL_IMAGE --provider-image PROVIDER_IMAGE
 
 The container test requires the two supplied images to exist locally and
@@ -108,9 +112,11 @@ disposable public endpoint that returns 2xx.
 For a stopped-state backup, stop the kernel and then the provider, and
 capture the entire persistent storage tree in one private, hard-link-
 preserving archive (mode 0600; no volatile RAM). The separate public tree
-must be included even when its inode no longer has a private version name.
+must be included.
 Restore into a new empty storage tree, preserving ownership and links.
 Validate the database, published bytes and credentials before serving.
+With other hosts configured, see "A host was restored from a backup" in the
+[replication guide](../replication/README.md).
 
 The repository's `scripts/qualify-grant-service.sh KERNEL_CHECKOUT` is the
 exact-pin build and qualification entry point used by the hosted workflow.

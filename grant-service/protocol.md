@@ -80,7 +80,10 @@ removed, and does not delete the private object.
 The grant guest invokes `sql_publication` through a generation-fenced shared
 RAM slot. The trusted FFI provider serializes publication with the relevant
 metadata transaction and hard-links the selected immutable version into the
-separate public path. There are no persistent ticket files. Atomically
+separate public path. There are no persistent ticket files. The database
+records each publication before its link is made, and the provider finishes
+links that a crash left pending. A public version keeps its private file, even
+after its object is replaced or deleted, until it is no longer public. Atomically
 replacing a private object does not silently replace the public inode.
 Source, provider-only staging and public output must be on the same
 provider-visible filesystem mount; no byte copy or hash fallback. Only the
@@ -88,7 +91,9 @@ public output directory may be mounted read-only into nginx.
 
 A definitive provider refusal is `publication_rejected`; a lost or malformed
 acknowledgement is an unknown outcome. Do not automatically retry or replay
-publication. Reconcile the actual public path first.
+publication. Reconcile the actual public path first. A publish whose outcome
+is unknown may still take effect shortly afterwards. A key cannot be public
+while a key below it is public, or the reverse; such a publish is rejected.
 
 ## Persistence and background workers
 
@@ -105,6 +110,10 @@ subscription generation, so stale outcomes cannot erase a newer generation.
 No receipt mailbox or persistent request transport is involved. The
 provider and generic kernel communicate through typed scalar HTTP FFI and
 OS-backed shared RAM; neither the database nor the FFI endpoint is public.
+
+The service can keep copies on other hosts; see [replication](replication/README.md).
+It is invisible to clients, except that a takeover after a failure can lose
+the newest acknowledged changes.
 
 See [database-host](database-host/README.md) for initialization, two-container
 deployment and disposable qualification. Historical release evidence is

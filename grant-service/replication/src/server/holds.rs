@@ -1,0 +1,57 @@
+use std::{
+    collections::HashMap,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+const HOLD: Duration = Duration::from_secs(600);
+const LONGEST_HOLD: Duration = Duration::from_secs(6 * 3600);
+
+/// A replica is fetching the files of a checkpoint at or after this sequence.
+struct Hold {
+    sequence: i64,
+    since: Instant,
+    until: Instant,
+}
+
+/// Which checkpoints other hosts are fetching.
+#[derive(Default)]
+pub struct Holds(Mutex<HashMap<String, Hold>>);
+
+impl Holds {
+    /// The oldest checkpoint whose files must stay on disk.
+    pub fn oldest(&self) -> Option<i64> {
+        let mut holds = self.0.lock().unwrap();
+        let now = Instant::now();
+        holds.retain(|_, h| h.until > now);
+        holds.values().map(|h| h.sequence).min()
+    }
+
+    pub(super) fn begin(&self, name: &str, sequence: i64) {
+        let now = Instant::now();
+        self.0.lock().unwrap().insert(
+            name.into(),
+            Hold {
+                sequence,
+                since: now,
+                until: now + HOLD,
+            },
+        );
+    }
+
+    /// Also covers sending this many bytes at 50 kB/s.
+    pub(super) fn renew(&self, name: &str, bytes: u64) {
+        let hold = HOLD + Duration::from_secs(bytes / 50_000);
+        if let Some(h) = self.0.lock().unwrap().get_mut(name) {
+            h.until = (Instant::now() + hold).min(h.since + LONGEST_HOLD);
+        }
+    }
+
+    /// The replica has installed this position.
+    pub(super) fn release(&self, name: &str, installed: i64) {
+        let mut holds = self.0.lock().unwrap();
+        if holds.get(name).is_some_and(|h| h.sequence <= installed) {
+            holds.remove(name);
+        }
+    }
+}

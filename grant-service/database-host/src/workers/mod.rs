@@ -1,18 +1,31 @@
 //! Background workers share the provider's database handle and lifecycle.
+use crate::Local;
 use skrynia_grant_database::{Metadata, reclaim::Reclaimer};
 use skrynia_grant_database_sender::{Config, production};
+use skrynia_grant_replication::{links::Round, server::Shared};
 use skrynia_sqlite_provider::Database;
-use std::path::PathBuf;
+use std::sync::Arc;
 
 mod push;
 mod reclaimer;
+mod upkeep;
+pub use push::{Push, configuration};
 type Error = Box<dyn std::error::Error>;
-/// All configuration is checked before the first worker starts.
-pub fn start(database: Database, versions: PathBuf) -> Result<(), Error> {
-    let collector = Reclaimer::new(Metadata::new(database.clone()), versions)
+pub fn start(
+    database: Database,
+    local: Local,
+    shared: Option<Arc<Shared>>,
+    push: Push,
+) -> Result<(), Error> {
+    let collector = Reclaimer::new(Metadata::new(database.clone()), local.versions.clone())
         .map_err(|_| "invalid reclamation configuration")?;
-    let push = push::configuration()?;
-    supervise("reclaimer", move || reclaimer::run(collector))?;
+    let upkeep = upkeep::Upkeep {
+        metadata: Metadata::new(database.clone()),
+        local,
+        shared,
+        round: Round::new(true),
+    };
+    supervise("reclaimer", move || reclaimer::run(collector, upkeep))?;
     if let Some((cfg, poll)) = push {
         supervise("webpush", move || {
             if production::run(database, cfg, poll).is_err() {

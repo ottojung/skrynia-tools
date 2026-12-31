@@ -30,6 +30,7 @@ fn main() {
         "database-guest",
         "database-host",
         "database-sender",
+        "replication",
     ] {
         println!("cargo:rerun-if-changed=grant-service/{name}/src");
         source_lints::check(&root.join("grant-service").join(name));

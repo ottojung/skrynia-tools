@@ -2,7 +2,7 @@
 # Build and qualify the grant service on the pinned generic kernel, without
 # relying on hosted CI. Usage:
 #   qualify-grant-service.sh KERNEL_CHECKOUT [--build-only] [SUITE...]
-# Suites: units http workers cli concurrency admin images. Default: all.
+# Suites: units http workers cli replication concurrency admin images. Default: all.
 # `admin` needs Chromium (CHROMIUM_BIN); `images` needs a container engine.
 set -euo pipefail
 tools="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,7 +10,7 @@ kernel="$(realpath "${1:?kernel checkout}")"
 shift
 build_only=
 if [ "${1:-}" = --build-only ]; then build_only=1; shift; fi
-[ $# -gt 0 ] || set -- units http workers cli concurrency admin images
+[ $# -gt 0 ] || set -- units http workers cli replication concurrency admin images
 cd "$tools"
 kernel_ref=a701a6250b9791e6cf2fa0b9df72551b09fe1426
 test "$(git -C "$kernel" rev-parse HEAD)" = "$kernel_ref"
@@ -46,6 +46,7 @@ build() {
           cargo test --locked --all-targets --no-run --manifest-path "$grant/$crate/Cargo.toml"
         done
         ;;
+      replication) cargo test --locked --all-targets --no-run --manifest-path $grant/replication/Cargo.toml ;;
       concurrency) cargo test --locked --no-run --manifest-path $grant/database-guest/Cargo.toml --test concurrency ;;
       images)
         "$engine" build --build-arg SKRYNIA_COMMIT="$kernel_ref" -t "$kernel_image" "$kernel"
@@ -80,6 +81,12 @@ units() {
 http() { qualify http; qualify staging_retry; qualify streaming; qualify backup; }
 workers() { qualify workers; }
 cli() { qualify cli --cli "$SKRYNIA_GRANT_CLI"; }
+
+replication() {
+  (cd $grant/replication && cargo fmt --all -- --check && cargo test --locked --all-targets)
+  qualify replication
+}
+
 concurrency() { cargo test --locked --manifest-path $grant/database-guest/Cargo.toml --test concurrency; }
 
 admin() {

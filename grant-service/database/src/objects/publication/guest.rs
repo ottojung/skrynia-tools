@@ -1,26 +1,41 @@
-use super::*;
-use skrynia_sqlite_provider::PublicationAction;
+use super::{link::OVERTAKEN, *};
 
 impl Metadata<Guest> {
     pub fn publish(&self, token: &str, key: &str, expected: &str) -> Result<()> {
-        if !valid_key(key) {
-            return Err(D::InvalidKey.into());
+        let (version, attempt) = self.begin_publish(token, key, expected)?;
+        match until_settled(|| self.link(key, &version)) {
+            Err(OVERTAKEN) => Err(REFUSED),
+            Err(Error::Push(e)) => {
+                self.refuse_publication(key, &version, attempt)?;
+                Err(Error::Push(e))
+            }
+            other => other,
         }
-        let mut p = Plan::new(Mode::Read);
-        require_key(&mut p, &digest(token.as_bytes()), key, Operation::Publish);
-        require_current(&mut p, key, Some(expected));
-        let source_step = p.add("SELECT version FROM objects WHERE key=?1", vec![cell(key)]);
-        p.run_publication(key, PublicationAction::Publish { source_step })?;
-        Ok(())
     }
 
     pub fn unpublish(&self, token: &str, key: &str) -> Result<()> {
-        if !valid_key(key) {
-            return Err(D::InvalidKey.into());
-        }
-        let mut p = Plan::new(Mode::Read);
-        require_key(&mut p, &digest(token.as_bytes()), key, Operation::Publish);
-        p.run_publication(key, PublicationAction::Unpublish)?;
-        Ok(())
+        self.begin_unpublish(token, key)?;
+        until_settled(|| self.unlink(key)).map_err(|e| match e {
+            OVERTAKEN => REFUSED,
+            e => e,
+        })
     }
+}
+
+/// While a newer request for the key is pending, its refusal would also undo
+/// this one. So this one is confirmed only when it has settled the newer one
+/// too, or found it settled. If the provider refuses the newer one here, the
+/// outcome is unknown: its own caller may still succeed.
+fn until_settled(link: impl Fn() -> Result<bool>) -> Result<()> {
+    let mut settled = link()?;
+    for _ in 0..16 {
+        if settled {
+            return Ok(());
+        }
+        settled = link().map_err(|e| match e {
+            OVERTAKEN => e,
+            _ => Error::Database,
+        })?;
+    }
+    Err(Error::Database)
 }

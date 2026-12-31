@@ -29,7 +29,8 @@ per row in `change_log`. A replica sends its position. The leader answers with
 the current contents of every row changed after it. The replica fetches the
 files it lacks, checks and syncs them, and then installs the rows and the new
 position in one transaction. A failed copy changes nothing visible, and the
-files it already fetched are used by the next one.
+files it already fetched are used by the next one. A copy that keeps failing is
+repeated less and less often, down to once a minute.
 
 - Work and space follow the number of changed rows and the bytes of new
   files. Each row costs an index lookup. Nothing scans the database, the
@@ -40,11 +41,15 @@ files it already fetched are used by the next one.
 - A new replica also needs a full pass. The leader logs each one.
 - The leader keeps replaced files while a replica is fetching: for ten
   minutes after its last request, and at most six hours for one copy.
+- A period of leadership is called a term. Every start of a leader begins one,
+  so changes made after restoring a backup are never taken for those that were
+  made after the backup was taken.
 - After a takeover, each host follows from its own position. A former leader
   undoes only the rows it had changed alone.
 - A replica refuses a leader whose history does not include its own, and keeps
   its data. To give it that leader's data, replace its storage tree with an
-  empty one made with `init-replica`.
+  empty one made with `init-replica`. The same is needed after missing more
+  than 256 terms.
 
 Copying is asynchronous. **A takeover loses the changes that were not copied
 yet, although clients were told that they succeeded. This includes
@@ -61,7 +66,7 @@ alone, as before.
 | `SKRYNIA_REPLICATION_PEERS` | Every other host: `name=http://address:port,...` |
 | `SKRYNIA_REPLICATION_BIND` | Address for the other hosts, such as `10.0.0.1:17381` |
 | `SKRYNIA_REPLICATION_SECRET_FILE` | File with a shared secret of 32 or more characters |
-| `SKRYNIA_REPLICATION_POLL_MS` | Pause between checks, default 1000 |
+| `SKRYNIA_REPLICATION_POLL_MS` | Pause between checks, 1 to 10000, default 1000 |
 | `SKRYNIA_REPLICATION_LOG_PERCENT` | Log limit as a share of all replicated rows, default 25 |
 | `SKRYNIA_REPLICATION_LOG_FLOOR` | Records always allowed, default 10000 |
 
@@ -75,7 +80,12 @@ port, so its kernel cannot start. Then add its name to the leader's peers and
 restart the leader. The leader waits until it can ask every peer, so start the
 replicas first, or see `resume` below.
 
-The endpoint accepts 128 connections at a time.
+A host that lost its disk is added again in the same way. Do not use another
+host's backup for it. Limits given to `init` are local to each host, so give
+the same ones to `init-replica`.
+
+The endpoint accepts 128 connections at a time, and closes those that send no
+request for a minute.
 
 Do not serve a replica's public directory. The public address must always lead
 to the current leader, for both the kernel and the static files.
@@ -89,12 +99,14 @@ to the current leader, for both the kernel and the static files.
 
 Run these beside the running provider. All but `status` refuse to work without
 it. `takeover` and `resume` return when the provider serves. `status` says
-whether this host serves, waits or follows, and what it last heard from the
-others. The provider's log says why it waits.
+whether this host serves, waits or follows, when it last held everything its
+leader had, and what it last heard from the others. The provider's log says why
+it waits or cannot copy. In containers, run the command in the provider's one,
+such as `docker compose exec ffi skrynia-grant-database-host status DATABASE`.
 
 **Planned switch.** Run `switch` on the leader. It stops serving, the named
 host copies the rest and then leads. Nothing that was confirmed is lost.
-If the named host fails before it leads, or this provider is restarted from
+If the named host fails or loses its connection before it leads, or this provider is restarted from
 outside during the switch, run `resume` here to call the switch off.
 
 **The leader failed.** Stop it or cut it off. On a replica, run `takeover` to
@@ -114,14 +126,24 @@ older kernel answers every request with an error.
 other host whether it was replaced. If one does not answer, it waits. If no
 other host has taken over, run `resume --others-are-stopped`. The permission
 holds until this provider stops. **`resume` makes this host's data the right
-one: changes that another host made as a leader in the meantime are lost.**
+one: changes that another host made as a leader in the meantime are lost.** A
+host that waits while another one serves follows that one by itself.
 
-**A host was restored from a backup.** A former leader finds that the others
-have data it lacks, and waits. To keep the newer data, run `takeover` on
-another host; this one then follows it. To return all hosts to the backup, run
-`resume` here. A restored replica just catches up.
+**No host serves although all are running.** Either several hosts wait as
+leaders, or all of them follow. This happens after a backup was restored, or
+when clocks were wrong. Compare their `status`. On the host whose data is to
+be kept, run `resume` if it is a leader, or `takeover` if it is a replica. The
+others then follow it.
+
+**A host was restored from a backup.** A restored replica just catches up. A
+restored leader finds that the others have newer data, and does not serve. To
+keep the newer data, run `takeover` on another host. To return all hosts to
+the backup, run `resume` or `takeover` on the restored one, as above.
 
 To remove a host for good, delete it from the others' peers and restart them.
+When no peers are left, the last host still knows the others and waits, because
+the setting may just have been forgotten. Run `resume` once to let it serve
+alone from then on.
 
 ## Tests
 

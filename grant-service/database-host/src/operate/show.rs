@@ -29,6 +29,9 @@ pub(super) fn show(h: &Host, known: &[Known], running: bool) {
     if let Some(to) = &h.handover {
         println!("handing over to {to}");
     }
+    if h.role == Role::Replica {
+        println!("last known to hold everything: {}", ago(h.complete_at));
+    }
     println!("change log {} of {} rows", h.changed, h.rows);
     for k in known {
         let full = h.role == Role::Leader && k.retained.is_none();

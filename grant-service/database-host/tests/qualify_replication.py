@@ -174,9 +174,10 @@ def qualify(a, b, c):
     shutil.rmtree(a.root)
     old.rename(a.root)
     a.start([b])
-    a.waits()
-    assert "b has data this host lacks" in a.log.read_text()
-    assert a.command("resume", OTHERS)[0] == 0
+    until(lambda: a.position()[0] == "replica", "noticing the newer term", hosts)
+    code, text = a.command("takeover")
+    assert code != 0 and "b has a newer copy" in text, text
+    assert a.command("takeover", OTHERS)[0] == 0
     a.serve()
     put(a, "r/other", b"other")
     until(copied, "following the restored leader", hosts)
@@ -212,6 +213,9 @@ def qualify(a, b, c):
 
     # The old leader never serves on its own, even when it cannot reach b.
     b.halt()
+    a.start([])
+    a.waits()
+    a.halt()
     a.start([b])
     a.waits()
     b.start([a])

@@ -16,6 +16,8 @@ skrynia-sqlite-provider = { path = "../../sqlite-provider", features = ["remote-
 skrynia-publish-provider = { path = "../../publish-provider" }
 
 axum = "0.8"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "sync"] }
 skrynia-grant-database-sender = { path = "../database-sender" }
 hex = "0.4"

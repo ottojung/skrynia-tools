@@ -2,7 +2,7 @@
 use crate::Local;
 use skrynia_grant_database::{Metadata, reclaim::Reclaimer};
 use skrynia_grant_database_sender::{Config, production};
-use skrynia_grant_replication::server::Shared;
+use skrynia_grant_replication::{links::Round, server::Shared};
 use skrynia_sqlite_provider::Database;
 use std::sync::Arc;
 
@@ -18,7 +18,7 @@ pub fn start(database: Database, local: Local, shared: Option<Arc<Shared>>) -> R
         metadata: Metadata::new(database.clone()),
         local,
         shared,
-        skip: 0,
+        round: Round::new(true),
     };
     let push = push::configuration()?;
     supervise("reclaimer", move || reclaimer::run(collector, upkeep))?;

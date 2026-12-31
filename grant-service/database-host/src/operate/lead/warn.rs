@@ -20,7 +20,8 @@ pub(super) fn warn(h: &Host, known: &[Known]) {
         }
     }
     println!(
-        "Every change the old leader made after position {} will be lost.",
-        h.sequence
+        "Every change the old leader made after position {} will be lost. It was last known to hold everything: {}.",
+        h.sequence,
+        ago(h.complete_at)
     );
 }

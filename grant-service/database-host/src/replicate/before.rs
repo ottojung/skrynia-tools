@@ -12,10 +12,9 @@ pub fn before_serving(
     store::start(&conn, in_place)?;
     let h = store::host(&conn)?;
     let Some(config) = config else {
-        return match h.role {
-            Role::Leader => Ok(None),
-            Role::Replica => Err("a replica needs SKRYNIA_REPLICATION_PEERS".into()),
-        };
+        clearance::alone(&mut conn, &h)?;
+        prepare(&mut conn, local, database)?;
+        return Ok(None);
     };
     let shared = Arc::new(Shared {
         config,
@@ -39,12 +38,18 @@ pub fn before_serving(
         None => (),
     }
     clearance::wait(&conn, &shared, &peers, h.handover)?;
-    apply::clean_partial(&local.stage)?;
-    store::discard_fetched(&mut conn)?;
-    links::settle_all(
-        &Metadata::new(database.clone()),
-        &local.links,
-        &local.public,
-    )?;
+    prepare(&mut conn, local, database)?;
     Ok(Some(shared))
+}
+
+/// Each start of a leader begins a term. Its data may be a restored backup:
+/// what it does now must not be mistaken for what was done after the backup.
+fn prepare(conn: &mut rusqlite::Connection, local: &Local, database: &Database) -> Result<()> {
+    if !store::host(conn)?.cleared {
+        store::lead(conn, Role::Leader)?;
+    }
+    apply::clean_partial(&local.stage)?;
+    store::discard_fetched(conn)?;
+    let (links, metadata) = (&local.links, Metadata::new(database.clone()));
+    links::settle_all(&metadata, links, &local.public, &mut Round::new(true))
 }

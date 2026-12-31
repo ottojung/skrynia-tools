@@ -20,7 +20,7 @@ pub fn watch(shared: Arc<Shared>, stop: Arc<tokio::sync::Notify>) {
 }
 
 fn switching(shared: &Shared, peers: &Peers) -> Result<bool> {
-    let conn = store::open(&shared.database)?;
+    let mut conn = store::open(&shared.database)?;
     let h = store::host(&conn)?;
     if h.handover.is_some() {
         return Ok(true);
@@ -31,6 +31,12 @@ fn switching(shared: &Shared, peers: &Peers) -> Result<bool> {
     if h.role == Role::Replica || seen.iter().any(|(_, s)| replaced(s)) {
         store::follow(&conn, h.term)?;
         superseded();
+    } else if let Some((_, s)) = seen.iter().find(|(_, s)| outranked(&h, &terms, s)) {
+        let term = store::outrank(&mut conn)?;
+        eprintln!(
+            "began term {term}, because {} waits in term {}",
+            s.name, s.term
+        );
     }
     Ok(false)
 }

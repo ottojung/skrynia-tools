@@ -1,5 +1,10 @@
 use super::*;
 
+mod alone;
+mod objections;
+pub(super) use alone::alone;
+use objections::objections;
+
 /// Wait until no other host can have taken over, or the operator says so.
 /// During a handover this never returns: the other host's newer term ends it.
 pub(super) fn wait(
@@ -28,26 +33,4 @@ pub(super) fn wait(
         last = reasons;
         std::thread::sleep(Duration::from_millis(shared.config.poll_ms));
     }
-}
-
-/// Why this host may not serve on its own word.
-fn objections(
-    conn: &rusqlite::Connection,
-    shared: &Shared,
-    peers: &Peers,
-    now: &store::Host,
-) -> Result<Vec<String>> {
-    let terms = store::terms(conn)?;
-    let (seen, mut reasons) = peers.all(shared);
-    for (_, s) in &seen {
-        match judge(now, &terms, s) {
-            Verdict::Clear => (),
-            Verdict::Follow => {
-                store::follow(conn, now.term)?;
-                restart();
-            }
-            Verdict::Rival => reasons.push(format!("{} has data this host lacks", s.name)),
-        }
-    }
-    Ok(reasons)
 }

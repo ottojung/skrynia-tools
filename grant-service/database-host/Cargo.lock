@@ -1873,6 +1873,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "hex",
+ "hyper",
+ "hyper-util",
  "rusqlite",
  "skrynia-grant-database",
  "skrynia-grant-database-sender",

@@ -35,10 +35,8 @@ def qualify(machine, root):
         root_record = machine.ok({"op": "inspect", "id": machine.grant_id, "token": token})[0]
         child_record = machine.ok({"op": "inspect", "id": child["id"], "token": child_token})[0]
         keys = machine.ok({"op": "list", "locations": "restore/*", "token": token})[0]["keys"]
-        # A public entry can outlive every private name: after the object is
-        # deleted the collector retires its immutable version, leaving the
-        # public hard link as the only reference (the database has no
-        # publication row). The stopped archive must still carry it.
+        # A public entry outlives its deleted object. Its publication row
+        # keeps the version file, so the link and the row can both be restored.
         only = machine.ok({"op": "create", "token": token,
                            "key": "restore/public-only"}, b"public-only")[0]
         machine.ok({"op": "publish", "token": token, "key": "restore/public-only",
@@ -48,16 +46,9 @@ def qualify(machine, root):
         public_only = machine.root / "public/restore/public-only"
         assert public_only.read_bytes() == b"public-only"
         versions = machine.root / "user/grant-service/versions"
-        for _ in range(400):
-            with sqlite3.connect(machine.db) as db:
-                retired = db.execute("SELECT count(*) FROM retired_versions").fetchone()[0]
-            if retired == 0 and not any(path.is_file() and path.samefile(public_only)
-                                       for path in versions.rglob("*")):
-                break
-            time.sleep(.05)
-        else:
-            raise AssertionError("published private version name was never reclaimed")
-        assert public_only.stat().st_nlink == 1
+        time.sleep(2.5)  # more than one collector tick
+        assert public_only.stat().st_nlink == 2
+        assert any(path.is_file() and path.samefile(public_only) for path in versions.rglob("*"))
         assert not machine.invoke({"op": "head", "key": "restore/public-only"})[0]["ok"]
     # Both processes have stopped. Include the DB, root credential, private
     # object versions and separate public links. Do not back up volatile RAM.
@@ -81,16 +72,11 @@ def qualify(machine, root):
     assert public.stat().st_nlink >= 2
     versions = restored / "user/grant-service/versions"
     assert any(path.is_file() and path.samefile(public) for path in versions.rglob("*"))
-    # The public-only entry is exported exactly once and only under public/:
-    # the archive carries no private name for its inode.
-    names = subprocess.run(["tar", "-tf", str(archive)], capture_output=True,
-                           text=True, check=True).stdout.splitlines()
-    assert [n for n in names if n.endswith("restore/public-only")] == ["public/restore/public-only"]
     public_only = restored / "public/restore/public-only"
     assert public_only.read_bytes() == b"public-only"
-    assert public_only.stat().st_nlink == 1
-    assert not any(path.is_file() and path.samefile(public_only)
-                   for path in (restored / "user").rglob("*"))
+    assert public_only.stat().st_nlink == 2
+    assert any(path.is_file() and path.samefile(public_only)
+               for path in (restored / "user").rglob("*"))
     with sqlite3.connect(machine.db) as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     with machine.running():
@@ -130,8 +116,7 @@ def qualify(machine, root):
         assert machine.ok({"op": "get", "key": "restore/kept"})[1] == b"keep-me"
         machine.ok({"op": "publish", "token": token, "key": "restore/kept", "ifSha256": kept["sha256"]})
         assert (restored / "public/restore/kept").read_bytes() == b"keep-me"
-        # The imported public-only entry has no private source or database row,
-        # yet its bytes are served from public/ and it can be withdrawn.
+        # The imported public-only entry has no current object, yet its bytes are served from public/ and it can be withdrawn.
         assert not machine.invoke({"op": "get", "key": "restore/public-only"})[0]["ok"]
         machine.ok({"op": "unpublish", "token": token, "key": "restore/public-only"})
         assert not public_only.exists()
@@ -165,7 +150,7 @@ def qualify(machine, root):
     except RuntimeError:
         pass  # refused at startup
     assert bad.read_bytes() == damaged, "a refused imported database was rewritten"
-    print("PASS: stopped backup restores SQLite, root authority, VAPID, immutable public versions, hard-link identity and a public-only entry that outlived its private name")
+    print("PASS: stopped backup restores SQLite, root authority, VAPID, immutable public versions, hard-link identity and a public entry that outlived its object")
     print("PASS: imported grant authority, usage and quota are authoritative, the copy is independent, withdrawal is source-free and repeatable, and a damaged database is refused unrewritten")
 
 

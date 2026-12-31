@@ -1,0 +1,19 @@
+# Add to compose.yaml on each host that takes part in replication:
+#   docker compose -f compose.yaml -f compose.replication.yaml up -d
+# On a replica the FFI port stays closed, so start only the ffi service.
+services:
+  ffi:
+    environment:
+      SKRYNIA_REPLICATION_NAME: ${SKRYNIA_REPLICATION_NAME:?name this host}
+      SKRYNIA_REPLICATION_PEERS: ${SKRYNIA_REPLICATION_PEERS:?name=http://address:port of every other host}
+      SKRYNIA_REPLICATION_BIND: 0.0.0.0:17381
+      SKRYNIA_REPLICATION_SECRET_FILE: /private/replication-secret
+    # A restarted leader first asks the other hosts whether it was replaced.
+    # The kernel waits up to 15 minutes for the answer, or for `resume`.
+    healthcheck:
+      retries: 900
+    volumes:
+      - "${SKRYNIA_REPLICATION_SECRET_HOST_FILE:?shared secret}:/private/replication-secret:ro"
+    ports:
+      # An address on the encrypted private network, never a public one.
+      - "${SKRYNIA_REPLICATION_ADDRESS:?private network address}:17381:17381"

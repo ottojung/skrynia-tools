@@ -1,7 +1,7 @@
-use super::{Database, Reclaimer};
+use super::{Database, Reclaimer, upkeep::Upkeep};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub(super) fn run(mut collector: Reclaimer<Database>) {
+pub(super) fn run(mut collector: Reclaimer<Database>, upkeep: Upkeep) {
     loop {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -9,7 +9,12 @@ pub(super) fn run(mut collector: Reclaimer<Database>) {
             .as_millis()
             .try_into()
             .expect("system clock range");
-        if collector.tick(now, 100, None).is_err() {
+        // Replaced files stay while a replica fetches them.
+        let hold = upkeep.shared.as_ref().and_then(|s| s.holds.oldest());
+        if let Err(e) = upkeep.run() {
+            eprintln!("replication upkeep: {e}");
+        }
+        if collector.tick(now, 100, hold).is_err() {
             eprintln!("reclaimer failed");
             return;
         }

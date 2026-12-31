@@ -1,5 +1,8 @@
-use super::Error;
-use std::{fs::canonicalize, path::PathBuf};
+use super::{Error, Local};
+use skrynia_publish_provider::{State, roots};
+use std::{fs::canonicalize, path::PathBuf, sync::Arc};
+
+mod separation;
 
 fn path(name: &str) -> Result<PathBuf, Error> {
     Ok(PathBuf::from(
@@ -31,20 +34,19 @@ impl Paths {
         })
     }
 
-    pub fn check_separation(&self) -> Result<(), Error> {
-        let exposed = canonicalize(&self.public)?;
-        for p in [&self.ram, &self.user, &self.operator, &self.stage] {
-            let private = canonicalize(p)?;
-            if private.starts_with(&exposed) || exposed.starts_with(&private) {
-                return Err("public root overlaps private storage".into());
-            }
-        }
-        let db = canonicalize(&self.database)?;
-        for p in [&self.public, &self.stage, &self.ram, &self.versions] {
-            if db.starts_with(canonicalize(p)?) {
-                return Err("database must be outside all publication roots".into());
-            }
-        }
-        Ok(())
+    /// Open the publication roots. Returns the RAM directory separately.
+    pub fn open(self) -> Result<(PathBuf, Local), Error> {
+        let roots = roots::open_publication(&self.versions, &self.public, &self.stage)?;
+        let local = Local {
+            path: canonicalize(self.database)?,
+            versions: self.versions,
+            public: self.public,
+            stage: self.stage,
+            links: Arc::new(State {
+                roots,
+                lock: Default::default(),
+            }),
+        };
+        Ok((self.ram, local))
     }
 }

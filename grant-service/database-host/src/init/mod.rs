@@ -7,14 +7,15 @@ use std::{fs::File, path::Path};
 mod bootstrap;
 mod files;
 mod limits;
+mod replica;
 
 pub use bootstrap::{bootstrap, export_root};
 use files::{Entropy, exclusive, sync_parent};
+pub use replica::initialize_replica;
 
-pub fn initialize(db: &Path, credentials: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    if credentials.exists() {
-        return Err("credential output already exists".into());
-    }
+type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn create(db: &Path) -> Outcome<(File, Metadata<Database>)> {
     let (bytes, uploads) = limits::staging()?;
     let exclusive = exclusive(db)?;
     exclusive.try_lock()?;
@@ -27,6 +28,14 @@ pub fn initialize(db: &Path, credentials: &Path) -> Result<(), Box<dyn std::erro
     metadata
         .configure_staging(bytes, uploads)
         .map_err(|_| "configure staging budget")?;
+    Ok((exclusive, metadata))
+}
+
+pub fn initialize(db: &Path, credentials: &Path) -> Outcome {
+    if credentials.exists() {
+        return Err("credential output already exists".into());
+    }
+    let (_exclusive, metadata) = create(db)?;
     metadata
         .startup(&mut Entropy)
         .map_err(|_| "initialize grant root")?

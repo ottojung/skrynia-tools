@@ -1,7 +1,8 @@
 use super::*;
 
 /// Remember the last accepted publication, to return to it if this is refused.
-fn begin(p: &mut Plan, key: &str) {
+/// The step returned holds the number of this attempt.
+fn begin(p: &mut Plan, key: &str) -> usize {
     p.add(
         "INSERT INTO publication_pending(key,revert,prior_bytes,prior_sha256,prior_version)
         SELECT ?1,1,b.bytes,b.sha256,b.version FROM (SELECT 1) LEFT JOIN publications b ON b.key=?1
@@ -13,10 +14,11 @@ fn begin(p: &mut Plan, key: &str) {
         vec![cell(key)],
     );
     retire_unsettled(p, key);
+    add_attempt(p, key)
 }
 
 impl<E: Executor> Metadata<E> {
-    pub fn begin_publish(&self, token: &str, key: &str, expected: &str) -> Result<()> {
+    pub fn begin_publish(&self, token: &str, key: &str, expected: &str) -> Result<i64> {
         if !valid_key(key) {
             return Err(D::InvalidKey.into());
         }
@@ -24,15 +26,14 @@ impl<E: Executor> Metadata<E> {
         require_key(&mut p, &digest(token.as_bytes()), key, Operation::Publish);
         require_current(&mut p, key, Some(expected));
         require_free_name(&mut p, key);
-        begin(&mut p, key);
+        let step = begin(&mut p, key);
         p.change(
             "INSERT INTO publications SELECT key,bytes,sha256,version FROM objects WHERE key=?1
             ON CONFLICT(key) DO UPDATE SET bytes=excluded.bytes,sha256=excluded.sha256,version=excluded.version",
             vec![cell(key)],
             Error::Database,
         );
-        p.run(&self.executor)?;
-        Ok(())
+        attempt(&p.run(&self.executor)?[step].rows)?.ok_or(Error::Database)
     }
 
     /// Withdrawal needs no private source and may be repeated.

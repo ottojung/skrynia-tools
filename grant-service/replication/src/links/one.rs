@@ -16,7 +16,7 @@ pub(super) fn one<E: Executor>(
             .settle_publication(&p.key, version.as_deref(), p.attempt)
             .map_err(failed)?,
         (Some(v), _) if p.revert && round.leads => {
-            m.refuse_publication(&p.key, v).map_err(failed)?
+            m.refuse_publication(&p.key, v, p.attempt).map_err(failed)?
         }
         _ => round.fail(&p.key, code),
     }

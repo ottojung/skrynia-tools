@@ -1,5 +1,6 @@
 use super::*;
 
+/// The step returned holds the number of the key's newest attempt.
 pub(super) fn add_attempt(p: &mut Plan, key: &str) -> usize {
     p.add(
         "SELECT attempt FROM publication_pending WHERE key=?1",
@@ -7,20 +8,11 @@ pub(super) fn add_attempt(p: &mut Plan, key: &str) -> usize {
     )
 }
 
-impl Metadata<Guest> {
-    /// Without a pending record, another call or the host has settled it.
-    pub(super) fn finish(
-        &self,
-        key: &str,
-        version: Option<&str>,
-        attempt: &[Vec<Cell>],
-    ) -> Result<()> {
-        match attempt {
-            [row] => match row[..] {
-                [Cell::Integer(attempt)] => self.settle_publication(key, version, attempt),
-                _ => Err(Error::Database),
-            },
-            _ => Ok(()),
-        }
+/// None when the key is settled.
+pub(super) fn attempt(rows: &[Vec<Cell>]) -> Result<Option<i64>> {
+    match rows.first().map(Vec::as_slice) {
+        None => Ok(None),
+        Some([Cell::Integer(n)]) => Ok(Some(*n)),
+        Some(_) => Err(Error::Database),
     }
 }

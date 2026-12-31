@@ -4,8 +4,8 @@
 //! whatever a crash leaves pending. The link always follows the current row,
 //! so concurrent calls and the host may repeat it safely.
 use super::*;
+use attempt::{add_attempt, attempt};
 
-#[cfg(target_arch = "wasm32")]
 mod attempt;
 mod begin;
 #[cfg(target_arch = "wasm32")]

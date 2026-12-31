@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [units, http, workers, cli, concurrency, admin, images]
+        suite: [units, http, workers, cli, replication, concurrency, admin, images]
     env:
       CHROMIUM_BIN: /usr/bin/google-chrome
       CONTAINER_ENGINE: docker
@@ -42,6 +42,7 @@ jobs:
             tools -> target
             tools/grant-service/database-host -> target
             tools/grant-service/database-guest -> target
+            tools/grant-service/replication -> target
       - name: Build the stack
         run: bash tools/scripts/qualify-grant-service.sh kernel --build-only ${{ matrix.suite }}
       - name: Run the suite

@@ -1,5 +1,7 @@
 use super::*;
 
+mod leftover;
+
 #[test]
 fn an_interrupted_copy_leaves_the_old_checkpoint_and_keeps_files() {
     let a = Host::leader("a");

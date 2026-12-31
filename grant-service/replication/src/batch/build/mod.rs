@@ -13,6 +13,9 @@ pub fn build(conn: &mut Connection, req: &Request, out: impl Write) -> Result<Op
     if req.term > h.term {
         return Err("the other host has a newer term".into());
     }
+    if req.term == h.term && req.base > h.sequence {
+        return Err("the leader has lost changes that the other host has; see resume".into());
+    }
     let full = req.full || req.base < h.pruned || req.base > h.sequence;
     if !full && req.base == h.sequence && req.term == h.term && req.keys.is_empty() {
         return Ok(None);

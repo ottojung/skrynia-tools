@@ -1,6 +1,8 @@
 use super::*;
 
 mod names;
+mod refused;
+mod stuck;
 #[test]
 fn a_refused_publication_returns_to_the_prior_one() {
     let a = Host::leader("a");

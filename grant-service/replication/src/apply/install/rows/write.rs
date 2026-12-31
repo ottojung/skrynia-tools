@@ -4,9 +4,8 @@ impl Install<'_> {
     pub(super) fn write(&self, t: &Table, row: &[Value]) -> Result<()> {
         let slots: Vec<_> = (1..=row.len()).map(|n| format!("?{n}")).collect();
         let values = row.iter().map(sql).collect::<Result<Vec<_>>>()?;
-        // A unique value may move between two rows of one batch.
         let statement = format!(
-            "INSERT OR REPLACE INTO {}({}) VALUES({})",
+            "INSERT INTO {}({}) VALUES({})",
             t.name,
             t.columns.join(","),
             slots.join(",")

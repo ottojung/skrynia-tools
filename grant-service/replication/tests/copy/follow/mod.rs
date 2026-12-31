@@ -1,5 +1,7 @@
 use super::*;
 
+mod details;
+
 #[test]
 fn replicas_follow_random_changes() {
     let a = Host::leader("a");

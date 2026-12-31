@@ -39,9 +39,11 @@ impl Holds {
         );
     }
 
-    pub(super) fn renew(&self, name: &str) {
+    /// Also covers sending this many bytes at 50 kB/s.
+    pub(super) fn renew(&self, name: &str, bytes: u64) {
+        let hold = HOLD + Duration::from_secs(bytes / 50_000);
         if let Some(h) = self.0.lock().unwrap().get_mut(name) {
-            h.until = (Instant::now() + HOLD).min(h.since + LONGEST_HOLD);
+            h.until = (Instant::now() + hold).min(h.since + LONGEST_HOLD);
         }
     }
 

@@ -6,6 +6,7 @@ use skrynia_publish_provider::{State, roots};
 use skrynia_sqlite_provider::Database;
 use std::path::{Path, PathBuf};
 
+mod backup;
 mod changes;
 mod check;
 mod contents;

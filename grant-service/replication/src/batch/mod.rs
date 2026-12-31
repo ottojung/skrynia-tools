@@ -1,7 +1,7 @@
 //! One batch: the current contents of every row changed since a position,
 //! read from one database state. A full batch holds every replicated row.
 use crate::{RELEASE, Result, store};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use skrynia_grant_database::tracking::{TABLES, Table};

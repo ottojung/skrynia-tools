@@ -1,6 +1,12 @@
 use super::*;
 
+mod judged;
+mod lagging;
 mod mistake;
+mod permission;
+mod random;
+mod restored;
+
 /// Two replicas, repeated failovers, and former leaders with lost changes.
 #[test]
 fn leadership_moves_and_lost_changes_are_undone() {
@@ -27,7 +33,7 @@ fn leadership_moves_and_lost_changes_are_undone() {
         mutate(&hosts[lead], &mut e, 5);
         undone += hosts[lead].state().sequence - hosts[next].state().sequence;
         assert!(hosts[next].promote(Role::Replica) > hosts[lead].state().term);
-        store::follow(&hosts[lead].conn()).unwrap();
+        hosts[lead].step_down();
         lead = next;
         mutate(&hosts[lead], &mut e, 5);
     }

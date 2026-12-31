@@ -32,7 +32,7 @@ pub fn saw(conn: &Connection, name: &str, role: Role, term: i64, sequence: i64) 
     conn.execute(
         "INSERT INTO replication_peers VALUES(?1,?2,?3,?4,?5,NULL)
         ON CONFLICT(name) DO UPDATE SET role=?2,term=?3,sequence=?4,seen_at=?5
-        WHERE (role,term,sequence) IS NOT (?2,?3,?4) OR seen_at<?5-15000",
+        WHERE (role,term,sequence) IS NOT (?2,?3,?4) OR seen_at NOT BETWEEN ?5-15000 AND ?5",
         params![name, role.text(), term, sequence, now()],
     )?;
     Ok(())

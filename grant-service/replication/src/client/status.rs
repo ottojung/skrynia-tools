@@ -7,6 +7,7 @@ impl Peers {
         let seen = Seen {
             name: shared.config.name.clone(),
             role: h.role,
+            serving: h.serving,
             term: h.term,
             sequence: h.sequence,
         };
@@ -26,15 +27,15 @@ impl Peers {
         Ok(status)
     }
 
-    /// Every host that answers. The flag says whether all of them did.
-    pub fn all(&self, shared: &Shared) -> (Vec<(Peer, Status)>, bool) {
-        let mut out = Vec::new();
+    /// Every host that answers, and why the others did not.
+    pub fn all(&self, shared: &Shared) -> (Vec<(Peer, Status)>, Vec<String>) {
+        let (mut out, mut failed) = (vec![], vec![]);
         for peer in &shared.config.peers {
-            if let Ok(status) = self.status(shared, peer) {
-                out.push((peer.clone(), status));
+            match self.status(shared, peer) {
+                Ok(status) => out.push((peer.clone(), status)),
+                Err(e) => failed.push(format!("{}: {e}", peer.name)),
             }
         }
-        let complete = out.len() == shared.config.peers.len();
-        (out, complete)
+        (out, failed)
     }
 }

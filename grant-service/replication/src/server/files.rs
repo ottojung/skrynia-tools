@@ -19,10 +19,12 @@ pub(super) async fn file(
     let Some(name) = name.filter(|_| identifier(&version)) else {
         return Err((StatusCode::BAD_REQUEST, "invalid file request".into()));
     };
-    shared.holds.renew(name);
     let path = shared.versions.join(version);
     match std::fs::symlink_metadata(&path) {
-        Ok(m) if m.is_file() => std::fs::File::open(path).map(stream).map_err(failed),
+        Ok(m) if m.is_file() => {
+            shared.holds.renew(name, m.len());
+            std::fs::File::open(path).map(stream).map_err(failed)
+        }
         // The batch is too old; the replica asks for a newer one.
         _ => Err((StatusCode::NOT_FOUND, "no such version".into())),
     }

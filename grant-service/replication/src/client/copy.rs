@@ -40,8 +40,6 @@ impl Peers {
             .get(format!("{}/files/{}", peer.url, w.version))
             .header(NAME, &shared.config.name)
             .bearer_auth(&shared.config.secret)
-            // Slower than 50 kB/s counts as a lost connection.
-            .timeout(Duration::from_secs(60 + w.bytes / 50_000))
             .send()?
             .error_for_status()?;
         apply::verified(from, w, to)

@@ -16,10 +16,10 @@ fn two_new_leaders_reconcile() {
     mutate(&b, &mut e, 5);
     mutate(&c, &mut e, 5);
     let (win, lose) = if tb > tc { (&b, &c) } else { (&c, &b) };
-    store::follow(&lose.conn()).unwrap();
+    lose.step_down();
     assert!(!copy(win, lose).0.unwrap().full);
     same(win, lose);
-    store::follow(&a.conn()).unwrap();
+    a.step_down();
     assert!(!copy(win, &a).0.unwrap().full);
     same(win, &a);
 }

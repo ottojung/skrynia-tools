@@ -16,7 +16,12 @@ impl Host {
     }
 
     pub fn settle(&self) {
-        links::settle(&self.metadata, &self.links, &self.path("public"), 1000).unwrap();
+        links::settle_all(&self.metadata, &self.links, &self.path("public")).unwrap();
+    }
+
+    /// Another host leads a newer term.
+    pub fn step_down(&self) {
+        store::follow(&self.conn(), self.state().term).unwrap();
     }
 
     pub fn promote(&self, from: Role) -> i64 {

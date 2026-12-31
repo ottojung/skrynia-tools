@@ -2,17 +2,25 @@ use super::*;
 
 pub fn hand_over(conn: &Connection, to: &str) -> Result<()> {
     let h = host(conn)?;
-    let peer = known(conn)?.into_iter().find(|k| k.name == to);
-    let recent = peer
-        .as_ref()
-        .and_then(|k| k.seen_at)
-        .is_some_and(|t| now() - t < 60_000);
-    if h.role != Role::Leader {
-        return Err("only the leader can switch".into());
+    if h.role != Role::Leader || !h.serving || h.handover.is_some() {
+        return Err("only a leader that is serving can switch".into());
     }
-    if !recent || peer.and_then(|k| k.term) != Some(h.term) {
+    let peer = known(conn)?.into_iter().find(|k| k.name == to);
+    let follows = peer.is_some_and(|k| {
+        let recent = |t| (0..30_000).contains(&(now() - t));
+        k.role == Some(Role::Replica.text().into())
+            && k.term == Some(h.term)
+            && k.seen_at.is_some_and(recent)
+    });
+    if !follows {
         return Err(format!("{to} is not following this leader now").into());
     }
-    conn.execute("UPDATE replication_host SET handover=?1", [to])?;
+    let changed = conn.execute(
+        "UPDATE replication_host SET handover=?1 WHERE term=?2 AND serving=1",
+        params![to, h.term],
+    )?;
+    if changed == 0 {
+        return Err("this host's role changed; look at its status".into());
+    }
     Ok(())
 }

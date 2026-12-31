@@ -15,8 +15,7 @@ pub fn request(conn: &Connection, name: &str, term: i64, terms: &[(i64, i64)]) -
         return Ok(req);
     }
     let Some(start) = divergence(&store::terms(conn)?, terms)? else {
-        req.full = true;
-        return Ok(req);
+        return Err("the leader's data has nothing in common with this host's; to copy it, create this replica again".into());
     };
     if h.sequence > start {
         // Changes after this point never reached the new leader.

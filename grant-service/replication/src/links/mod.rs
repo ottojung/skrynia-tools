@@ -9,29 +9,42 @@ mod link;
 mod tree;
 use link::link;
 
-/// Returns the number of keys settled. Others stay pending for later.
+/// Try every pending link once. Those that fail stay pending for later.
+pub fn settle_all<E: Executor>(m: &Metadata<E>, state: &State, public: &Path) -> Result<()> {
+    let mut skip = 0;
+    while settle(m, state, public, 1000, &mut skip)? {}
+    Ok(())
+}
+
+/// Try the next pending links after those that failed before. Returns false
+/// at the end of the list; the next call then begins again.
 pub fn settle<E: Executor>(
     metadata: &Metadata<E>,
     state: &State,
     public: &Path,
     batch: usize,
-) -> Result<usize> {
+    skip: &mut usize,
+) -> Result<bool> {
     let pending = metadata
-        .pending_publications(batch)
+        .pending_publications(batch, *skip)
         .map_err(|_| "read pending publications")?;
-    let mut settled = 0;
     for p in &pending {
-        settled += usize::from(one(metadata, state, public, p)?);
+        *skip += usize::from(!one(metadata, state, public, p)?);
     }
-    Ok(settled)
+    let more = pending.len() == batch;
+    if !more {
+        *skip = 0;
+    }
+    Ok(more)
 }
 
 fn one<E: Executor>(m: &Metadata<E>, state: &State, public: &Path, p: &Pending) -> Result<bool> {
     let failed = |_| "read publication";
     let (version, code) = link(m, state, public, p)?;
     match (&version, code) {
-        // What stands in place of a withdrawn key is not ours to remove.
-        (_, abi::OK) | (None, abi::DEST_CONFLICT) => {
+        // What stands in place of a withdrawn key is not ours to remove, and
+        // a name the provider never accepts was never public.
+        (_, abi::OK) | (None, abi::DEST_CONFLICT | abi::INVALID_PATH) => {
             m.settle_publication(&p.key, version.as_deref())
                 .map_err(failed)?;
             return Ok(true);

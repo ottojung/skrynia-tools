@@ -8,8 +8,7 @@ use std::fs::File;
 mod same;
 mod work;
 pub use same::same;
-use work::Meter;
-pub use work::Work;
+pub use work::{Meter, Work};
 
 /// Copy once. Fail when fetching file number `fail`, like a lost connection.
 pub fn copy_until(

@@ -5,6 +5,7 @@ pub struct Host {
     pub role: Role,
     pub term: i64,
     pub cleared: bool,
+    pub serving: bool,
     pub handover: Option<String>,
     pub sequence: i64,
     pub pruned: i64,
@@ -14,7 +15,7 @@ pub struct Host {
 
 pub fn host(conn: &Connection) -> Result<Host> {
     Ok(conn.query_row(
-        "SELECT h.role,h.term,h.cleared,h.handover,s.sequence,s.pruned,s.changed,s.rows
+        "SELECT h.role,h.term,h.cleared,h.serving,h.handover,s.sequence,s.pruned,s.changed,s.rows
         FROM replication_host h JOIN replication_state s ON s.singleton=h.singleton",
         [],
         |r| {
@@ -26,11 +27,12 @@ pub fn host(conn: &Connection) -> Result<Host> {
                 },
                 term: r.get(1)?,
                 cleared: r.get(2)?,
-                handover: r.get(3)?,
-                sequence: r.get(4)?,
-                pruned: r.get(5)?,
-                changed: r.get(6)?,
-                rows: r.get(7)?,
+                serving: r.get(3)?,
+                handover: r.get(4)?,
+                sequence: r.get(5)?,
+                pruned: r.get(6)?,
+                changed: r.get(7)?,
+                rows: r.get(8)?,
             })
         },
     )?)

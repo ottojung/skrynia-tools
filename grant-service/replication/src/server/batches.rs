@@ -32,6 +32,7 @@ fn build(shared: &Shared, req: &batch::Request) -> Result<Option<File>> {
     if header.full {
         eprintln!("full pass for {} at {}", req.name, header.to);
     }
+    shared.holds.renew(&req.name, file.metadata()?.len());
     file.rewind()?;
     Ok(Some(file))
 }

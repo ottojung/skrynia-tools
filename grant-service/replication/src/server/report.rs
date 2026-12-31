@@ -6,6 +6,8 @@ pub struct Status {
     pub release: String,
     pub name: String,
     pub role: store::Role,
+    /// A leader that waits for its operator does not serve.
+    pub serving: bool,
     pub term: i64,
     pub sequence: i64,
     pub terms: Vec<(i64, i64)>,
@@ -17,6 +19,7 @@ pub struct Status {
 pub struct Seen {
     pub name: String,
     pub role: store::Role,
+    pub serving: bool,
     pub term: i64,
     pub sequence: i64,
 }

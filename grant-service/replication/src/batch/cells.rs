@@ -1,6 +1,6 @@
 use super::*;
 use rusqlite::{
-    OptionalExtension, Row, params_from_iter,
+    Row, params_from_iter,
     types::{Value as Sql, ValueRef},
 };
 

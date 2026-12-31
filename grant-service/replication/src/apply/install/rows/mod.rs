@@ -5,10 +5,13 @@ use skrynia_grant_database::tracking::Table;
 mod write;
 impl Install<'_> {
     pub(super) fn copy(&mut self, file: &mut File) -> Result<()> {
-        // Deletions first: they free names and unique values for new rows.
-        scan(file, |t, k, _, row| match row {
-            None => self.remove(t, k),
-            Some(_) => Ok(()),
+        // Every old row first: unique values may move between the new ones.
+        scan(file, |t, k, _, row| {
+            let old = read(self.tx, table(t)?, k)?;
+            if old.as_deref() != row {
+                self.remove(t, k)?;
+            }
+            Ok(())
         })?;
         scan(file, |t, k, s, row| {
             if let Some(row) = row {
@@ -37,17 +40,12 @@ impl Install<'_> {
         if row.len() != t.columns.len() {
             return Err("invalid row width".into());
         }
-        let old = read(self.tx, t, key)?;
-        if old.as_deref() == Some(row) {
+        if read(self.tx, t, key)?.is_some() {
             return Ok(());
         }
         self.write(t, row)?;
+        self.rows += 1;
         self.link(t, row)?;
-        self.keep(name, row)?;
-        match old {
-            None => self.rows += 1,
-            Some(old) => self.release(t, &old),
-        }
-        Ok(())
+        self.keep(name, row)
     }
 }

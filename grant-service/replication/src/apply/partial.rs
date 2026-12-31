@@ -17,7 +17,7 @@ pub fn clean_partial(stage: &Path) -> Result<()> {
 }
 
 /// Copy into file while checking length and digest.
-pub fn verified(mut from: impl std::io::Read, w: &Wanted, to: &mut File) -> Result<()> {
+pub fn verified(mut from: impl std::io::Read, w: &Wanted, to: &mut impl Write) -> Result<()> {
     use sha2::{Digest, Sha256};
     let (mut hash, mut count, mut buf) = (Sha256::new(), 0u64, vec![0; 64 * 1024]);
     loop {

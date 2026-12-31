@@ -42,6 +42,9 @@ files it already fetched are used by the next one.
   minutes after its last request, and at most six hours for one copy.
 - After a takeover, each host follows from its own position. A former leader
   undoes only the rows it had changed alone.
+- A replica refuses a leader whose history does not include its own, and keeps
+  its data. To give it that leader's data, replace its storage tree with an
+  empty one made with `init-replica`.
 
 Copying is asynchronous. **A takeover loses the changes that were not copied
 yet, although clients were told that they succeeded. This includes
@@ -68,22 +71,31 @@ network**, such as WireGuard or an SSH tunnel. Never publish it.
 To add a replica, prepare the same directories as for a new installation, but
 create the database with `init-replica DATABASE` instead of `init`. It creates
 no root credential. Start the provider only: a replica does not open its FFI
-port, so its kernel cannot start. Add its name to the other hosts' peers.
+port, so its kernel cannot start. Then add its name to the leader's peers and
+restart the leader. The leader waits until it can ask every peer, so start the
+replicas first, or see `resume` below.
+
+The endpoint accepts 128 connections at a time.
 
 Do not serve a replica's public directory. The public address must always lead
 to the current leader, for both the kernel and the static files.
 
 ## Operating
 
-Run these beside the running provider. It acts within about a second.
-
     skrynia-grant-database-host status DATABASE
     skrynia-grant-database-host switch DATABASE HOST
     skrynia-grant-database-host takeover DATABASE [--others-are-stopped]
     skrynia-grant-database-host resume DATABASE [--others-are-stopped]
 
+Run these beside the running provider. All but `status` refuse to work without
+it. `takeover` and `resume` return when the provider serves. `status` says
+whether this host serves, waits or follows, and what it last heard from the
+others. The provider's log says why it waits.
+
 **Planned switch.** Run `switch` on the leader. It stops serving, the named
 host copies the rest and then leads. Nothing that was confirmed is lost.
+If the named host fails before it leads, or this provider is restarted from
+outside during the switch, run `resume` here to call the switch off.
 
 **The leader failed.** Stop it or cut it off. On a replica, run `takeover` to
 see how old its copy is and whether another replica has a newer one. Repeat
@@ -92,19 +104,30 @@ both serve until they reach each other. Then the old one steps down and its
 unshared changes are discarded.
 
 **After either**, stop the old kernel, start the new leader's kernel and move
-the public address. A kernel must be restarted whenever its provider changes
-role, because each provider start needs a new shared RAM attachment.
+the public address.
+
+**Restart the kernel whenever its provider was restarted**, also after
+`resume`. Each start of the provider needs a new shared RAM attachment, and an
+older kernel answers every request with an error.
 
 **A leader restarted and does not serve.** A restarted leader first asks every
 other host whether it was replaced. If one does not answer, it waits. If no
-other host has taken over, run `resume --others-are-stopped`.
+other host has taken over, run `resume --others-are-stopped`. The permission
+holds until this provider stops. **`resume` makes this host's data the right
+one: changes that another host made as a leader in the meantime are lost.**
+
+**A host was restored from a backup.** A former leader finds that the others
+have data it lacks, and waits. To keep the newer data, run `takeover` on
+another host; this one then follows it. To return all hosts to the backup, run
+`resume` here. A restored replica just catches up.
 
 To remove a host for good, delete it from the others' peers and restart them.
 
 ## Tests
 
 `cargo test --locked` copies between databases without a network: random
-changes, repeated failovers, two mistaken takeovers, interrupted copies, the
-log limit, and a measurement showing that a hundred times more data does not
-increase the work. `../database-host/tests/qualify_replication.py` runs two and
-three complete hosts.
+changes, repeated failovers with hosts that lag behind, mistaken takeovers,
+restored backups, interrupted copies, the log limit, and a measurement showing
+that a hundred times more data does not increase the work.
+`../database-host/tests/qualify_replication.py` runs two and three complete
+hosts.

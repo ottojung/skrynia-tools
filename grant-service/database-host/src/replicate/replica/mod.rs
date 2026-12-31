@@ -1,6 +1,5 @@
 use super::*;
 use skrynia_grant_database::{Metadata, reclaim::Reclaimer};
-use skrynia_grant_replication::{apply, links};
 
 mod role;
 mod step;
@@ -20,7 +19,7 @@ pub(super) fn run(
     role::watch(local.path.clone(), poll);
     let mut last = String::new();
     loop {
-        links::settle(&metadata, &local.links, &local.public, 1000)?;
+        links::settle_all(&metadata, &local.links, &local.public)?;
         while files
             .retire(store::now() as u64, 1000, None)
             .map_err(|_| "delete replaced files")?

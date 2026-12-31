@@ -8,7 +8,7 @@ pub(super) fn wait(
     peers: &Peers,
     handover: Option<String>,
 ) -> Result<()> {
-    let mut waiting = false;
+    let mut last = String::new();
     loop {
         let now = store::host(conn)?;
         if now.role == Role::Replica || now.handover != handover {
@@ -17,20 +17,37 @@ pub(super) fn wait(
         if now.cleared && now.handover.is_none() {
             return Ok(());
         }
-        let (seen, complete) = peers.all(shared);
-        if seen.iter().any(|(_, s)| s.term > now.term) {
-            store::follow(conn)?;
-            restart();
-        }
-        if complete && now.handover.is_none() {
+        let reasons = objections(conn, shared, peers, &now)?;
+        if reasons.is_empty() && now.handover.is_none() {
             return Ok(());
         }
-        if !waiting && now.handover.is_none() {
-            waiting = true;
-            eprintln!(
-                "not serving: another host does not answer and may have taken over; see resume"
-            );
+        let reasons = reasons.join("; ");
+        if reasons != last && now.handover.is_none() {
+            eprintln!("not serving; see resume. {reasons}");
         }
+        last = reasons;
         std::thread::sleep(Duration::from_millis(shared.config.poll_ms));
     }
+}
+
+/// Why this host may not serve on its own word.
+fn objections(
+    conn: &rusqlite::Connection,
+    shared: &Shared,
+    peers: &Peers,
+    now: &store::Host,
+) -> Result<Vec<String>> {
+    let terms = store::terms(conn)?;
+    let (seen, mut reasons) = peers.all(shared);
+    for (_, s) in &seen {
+        match judge(now, &terms, s) {
+            Verdict::Clear => (),
+            Verdict::Follow => {
+                store::follow(conn, now.term)?;
+                restart();
+            }
+            Verdict::Rival => reasons.push(format!("{} has data this host lacks", s.name)),
+        }
+    }
+    Ok(reasons)
 }

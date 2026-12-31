@@ -1,7 +1,7 @@
 use super::*;
 
 /// Say what a takeover here would lose.
-fn warn(h: &Host, known: &[Known]) {
+pub(super) fn warn(h: &Host, known: &[Known]) {
     let with = |role| move |k: &&Known| k.role.as_deref() == Some(role);
     let leader = known.iter().filter(with("leader")).max_by_key(|k| k.term);
     if let Some(l) = leader {
@@ -23,22 +23,4 @@ fn warn(h: &Host, known: &[Known]) {
         "Every change the old leader made after position {} will be lost.",
         h.sequence
     );
-}
-
-pub fn takeover(db: &Path, confirmed: bool) -> Outcome {
-    let (mut conn, h, known) = load(db)?;
-    if h.role != Role::Replica {
-        return Err("this host already leads".into());
-    }
-    warn(&h, &known);
-    if !confirmed {
-        return Err(format!(
-            "nothing changed. Stop the old leader or cut it off, then repeat with {STOPPED}"
-        )
-        .into());
-    }
-    let term = store::lead(&mut conn, Role::Replica).map_err(|e| e.to_string())?;
-    let term = store::round(term);
-    println!("This host now leads term {term}. Start its kernel and move the public address here.");
-    Ok(())
 }

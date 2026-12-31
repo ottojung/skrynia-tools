@@ -16,8 +16,7 @@ type Error = Box<dyn std::error::Error>;
 pub fn run() -> Result<(), Error> {
     let paths = Paths::from_env()?;
     paths.check_separation()?;
-    let _exclusive = std::fs::File::open(&paths.database)?;
-    _exclusive.try_lock()?;
+    let _exclusive = open::lock(&paths.database)?;
     let database = open_existing(&paths.database)?;
     let config = Config::from_env().map_err(|e| e.to_string())?;
     let (ram, local) = paths.open()?;

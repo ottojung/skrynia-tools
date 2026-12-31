@@ -5,12 +5,14 @@ pub(super) struct Upkeep {
     pub metadata: Metadata<Database>,
     pub local: Local,
     pub shared: Option<Arc<Shared>>,
+    pub skip: usize,
 }
 
 impl Upkeep {
     /// Finish public links and bound the change log.
-    pub fn run(&self) -> Result<()> {
-        links::settle(&self.metadata, &self.local.links, &self.local.public, 100)?;
+    pub fn run(&mut self) -> Result<()> {
+        let (links, public) = (&self.local.links, &self.local.public);
+        links::settle(&self.metadata, links, public, 100, &mut self.skip)?;
         let (peers, limit) = match &self.shared {
             None => (vec![], Limit::default()),
             Some(s) => {

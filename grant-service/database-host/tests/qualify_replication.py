@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -48,6 +49,7 @@ class Host(Machine):
             SKRYNIA_REPLICATION_NAME=self.name, SKRYNIA_REPLICATION_POLL_MS="100",
             SKRYNIA_REPLICATION_BIND=f"127.0.0.1:{self.link}", SKRYNIA_REPLICATION_SECRET_FILE=str(secret),
             SKRYNIA_REPLICATION_PEERS=",".join(f"{p.name}=http://127.0.0.1:{p.link}" for p in peers))
+        self.seen_log = len(self.log.read_text()) if self.log.exists() else 0
         self.provider = self.spawn(self.host, "serve")
 
     def spawn(self, *command):
@@ -74,6 +76,12 @@ class Host(Machine):
     def serving(self):
         with socket.socket() as s:
             return s.connect_ex(("127.0.0.1", self.ffi)) == 0
+
+    def waits(self):
+        """It has started and knows that it may not serve."""
+        size = self.seen_log
+        until(lambda: "not serving; see resume" in self.log.read_text()[size:], "waiting", [self])
+        assert not self.serving()
 
     def command(self, *args):
         done = self.operator(args[0], self.db, *args[1:], capture_output=True, text=True)
@@ -108,7 +116,10 @@ def same_public(want, *hosts):
 def qualify(a, b, c):
     hosts = (a, b)
     copied = lambda: a.position()[1:] == b.position()[1:]
+    # Even a new leader asks whether another host leads already.
     a.start([b])
+    a.waits()
+    assert a.command("resume", OTHERS)[0] == 0
     a.serve()
     token = a.ok({"op": "issueToken", "id": a.grant_id, "token": a.issuer})[0]["userToken"]
     put = lambda host, key, data, op="create": host.ok({"op": op, "token": token, "key": key}, data)[0]
@@ -134,23 +145,56 @@ def qualify(a, b, c):
     a.halt()
     # After a restart it cannot know whether the replica took over.
     a.start([b])
-    time.sleep(1)
-    assert not a.serving(), "a restarted leader served without checking"
+    a.waits()
+    assert a.command("switch", "b")[0] != 0, "a waiting leader gave its role away"
     code, text = a.command("resume")
     assert code != 0 and "nothing changed" in text, text
     assert a.command("resume", OTHERS)[0] == 0
+    # The permission is for that provider alone, not for the next one.
+    a.halt()
+    a.start([b])
+    a.waits()
+    assert a.command("resume", OTHERS)[0] == 0
+    assert a.command("resume", OTHERS)[0] != 0, "it serves already"
     a.serve()
     assert a.ok({"op": "get", "key": "r/while-down"})[1] == b"kept"
     b.start([a])
     until(copied, "catching up", hosts)
     # With the replica reachable, a restart needs no operator.
-    a.halt()
+    a.halt(crash=False)
+    old = a.root.parent / "old"
+    shutil.copytree(a.root, old)
     a.start([b])
     a.serve()
+
+    # A leader restored from a backup does not reuse what it has forgotten.
+    put(a, "r/newer", b"newer than the backup")
+    until(copied, "a change after the backup", hosts)
+    a.halt()
+    shutil.rmtree(a.root)
+    old.rename(a.root)
+    a.start([b])
+    a.waits()
+    assert "b has data this host lacks" in a.log.read_text()
+    assert a.command("resume", OTHERS)[0] == 0
+    a.serve()
+    put(a, "r/other", b"other")
+    until(copied, "following the restored leader", hosts)
+
+    # A switch to a host that has just failed can be called off.
+    b.halt()
+    assert a.command("switch", "b")[0] == 0
+    until(lambda: not a.serving(), "handing over", hosts)
+    assert a.command("resume", OTHERS)[0] == 0
+    a.stop_front()
+    a.serve()
+    b.start([a])
 
     # The leader fails with one change the replica never saw.
     until(copied, "before failure", hosts)
     b.halt()
+    code, text = b.command("takeover", OTHERS)
+    assert code != 0 and "Start the provider first" in text, text
     put(a, "r/lost", b"lost")
     put(a, "r/two", b"lost edit", "modify")
     a.halt()
@@ -169,8 +213,7 @@ def qualify(a, b, c):
     # The old leader never serves on its own, even when it cannot reach b.
     b.halt()
     a.start([b])
-    time.sleep(1)
-    assert not a.serving(), "the old leader served after a takeover"
+    a.waits()
     b.start([a])
     b.serve()
     until(copied, "the old leader rejoining", hosts)
@@ -212,7 +255,7 @@ def qualify(a, b, c):
     c.serve()
     assert c.ok({"op": "get", "key": "r/three"})[1] == b"3"
     until(lambda: a.position()[1:] == c.position()[1:], "the other replica following", (a, c))
-    print("PASS: copying, bounded catch-up, manual takeover, old leader rejoining, planned switch and three hosts")
+    print("PASS: copying, bounded catch-up, a restored leader, manual takeover, old leader rejoining, planned switch and three hosts")
 
 
 def main():

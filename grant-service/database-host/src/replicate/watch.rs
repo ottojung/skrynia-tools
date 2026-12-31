@@ -3,8 +3,9 @@ use super::*;
 /// While serving, notice a newer leader or a planned switch.
 pub fn watch(shared: Arc<Shared>, stop: Arc<tokio::sync::Notify>) {
     std::thread::spawn(move || {
+        let peers = Peers::new().expect("HTTP client");
         loop {
-            match switching(&shared) {
+            match switching(&shared, &peers) {
                 Ok(true) => break,
                 Ok(false) => (),
                 Err(e) => eprintln!("replication watch: {e}"),
@@ -18,15 +19,17 @@ pub fn watch(shared: Arc<Shared>, stop: Arc<tokio::sync::Notify>) {
     });
 }
 
-fn switching(shared: &Shared) -> Result<bool> {
+fn switching(shared: &Shared, peers: &Peers) -> Result<bool> {
     let conn = store::open(&shared.database)?;
     let h = store::host(&conn)?;
     if h.handover.is_some() {
         return Ok(true);
     }
-    let (seen, _) = Peers::new()?.all(shared);
-    if h.role == Role::Replica || seen.iter().any(|(_, s)| s.term > h.term) {
-        store::follow(&conn)?;
+    let terms = store::terms(&conn)?;
+    let (seen, _) = peers.all(shared);
+    let replaced = |s| judge(&h, &terms, s) == Verdict::Follow;
+    if h.role == Role::Replica || seen.iter().any(|(_, s)| replaced(s)) {
+        store::follow(&conn, h.term)?;
         superseded();
     }
     Ok(false)

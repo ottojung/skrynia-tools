@@ -9,7 +9,7 @@ pub(super) fn listen(shared: Arc<Shared>) -> Result<()> {
             let served = tokio::runtime::Runtime::new().and_then(|rt| {
                 rt.block_on(async {
                     let listener = tokio::net::TcpListener::from_std(listener)?;
-                    axum::serve(listener, router(shared)).await
+                    axum::serve(limit::Limited::new(listener), router(shared)).await
                 })
             });
             eprintln!("replication endpoint stopped: {served:?}");

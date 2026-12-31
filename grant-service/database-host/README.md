@@ -115,6 +115,8 @@ preserving archive (mode 0600; no volatile RAM). The separate public tree
 must be included.
 Restore into a new empty storage tree, preserving ownership and links.
 Validate the database, published bytes and credentials before serving.
+With other hosts configured, see "A host was restored from a backup" in the
+[replication guide](../replication/README.md).
 
 The repository's `scripts/qualify-grant-service.sh KERNEL_CHECKOUT` is the
 exact-pin build and qualification entry point used by the hosted workflow.

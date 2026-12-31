@@ -1,7 +1,7 @@
 use super::{Database, Reclaimer, upkeep::Upkeep};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub(super) fn run(mut collector: Reclaimer<Database>, upkeep: Upkeep) {
+pub(super) fn run(mut collector: Reclaimer<Database>, mut upkeep: Upkeep) {
     loop {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)

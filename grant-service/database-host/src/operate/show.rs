@@ -1,18 +1,31 @@
 use super::{Host, Known, Role, store};
 
 pub(super) fn ago(at: Option<i64>) -> String {
-    at.map_or("never".into(), |t| {
-        format!("{} s ago", (store::now() - t).max(0) / 1000)
-    })
+    let age = at.map(|t| store::now() - t);
+    match age {
+        None => "never".into(),
+        Some(age) if age < 0 => "at an unknown time (the clock was changed)".into(),
+        Some(age) => format!("{} s ago", age / 1000),
+    }
 }
 
-pub(super) fn show(h: &Host, known: &[Known]) {
+fn activity(h: &Host, running: bool) -> &'static str {
+    match (running, h.role) {
+        (false, _) => "the provider is not running",
+        (_, Role::Replica) => "following",
+        _ if h.serving => "serving",
+        _ => "NOT serving; waiting for the other hosts or for the operator",
+    }
+}
+
+pub(super) fn show(h: &Host, known: &[Known], running: bool) {
     println!(
         "role {}, term {}, position {}",
         h.role.text(),
-        store::round(h.term),
+        h.term,
         h.sequence
     );
+    println!("{}", activity(h, running));
     if let Some(to) = &h.handover {
         println!("handing over to {to}");
     }
@@ -23,7 +36,7 @@ pub(super) fn show(h: &Host, known: &[Known]) {
             "{}: {}, term {}, position {}, seen {}{}",
             k.name,
             k.role.as_deref().unwrap_or("unknown"),
-            store::round(k.term.unwrap_or(0)),
+            k.term.unwrap_or(0),
             k.sequence.unwrap_or(0),
             ago(k.seen_at),
             if full { ", needs a full pass" } else { "" }

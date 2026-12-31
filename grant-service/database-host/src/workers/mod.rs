@@ -18,6 +18,7 @@ pub fn start(database: Database, local: Local, shared: Option<Arc<Shared>>) -> R
         metadata: Metadata::new(database.clone()),
         local,
         shared,
+        skip: 0,
     };
     let push = push::configuration()?;
     supervise("reclaimer", move || reclaimer::run(collector, upkeep))?;

@@ -1,10 +1,13 @@
 use super::*;
 
+/// Remember the last accepted publication, to return to it if this is refused.
 fn begin(p: &mut Plan, key: &str) {
     p.add(
         "INSERT INTO publication_pending
         SELECT ?1,1,b.bytes,b.sha256,b.version FROM (SELECT 1) LEFT JOIN publications b ON b.key=?1
-        WHERE true ON CONFLICT(key) DO NOTHING",
+        WHERE true ON CONFLICT(key) DO UPDATE
+        SET revert=1,prior_bytes=excluded.prior_bytes,prior_sha256=excluded.prior_sha256,
+            prior_version=excluded.prior_version WHERE revert=0",
         vec![cell(key)],
     );
     retire_unsettled(p, key);

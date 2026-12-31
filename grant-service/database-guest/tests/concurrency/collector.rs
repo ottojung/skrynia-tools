@@ -20,10 +20,10 @@ impl Collector {
         };
         let thread = thread::spawn(move || {
             while !stopped.load(Ordering::Acquire) {
-                c.tick(now(), 32).unwrap();
+                c.tick(now(), 32, None).unwrap();
                 thread::sleep(Duration::from_millis(25));
             }
-            c.tick(now(), 32).unwrap();
+            c.tick(now(), 32, None).unwrap();
         });
         Self { stop, thread }
     }

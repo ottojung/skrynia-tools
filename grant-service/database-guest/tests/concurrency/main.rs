@@ -28,7 +28,8 @@ fn concurrent_guest_reads_and_cas() {
     uploads::independent_keys(&s);
     collector.stop();
     assert!(s.metadata.retired_versions(10).unwrap().is_empty());
-    assert_eq!(s.version_files(), 17);
+    // The replaced version is still public, so its file is kept.
+    assert_eq!(s.version_files(), 18);
     let usage = s.metadata.inspect(&s.root, &s.token).unwrap().usage;
     assert_eq!(usage.objects, 17);
     let (r, bytes) = s.call(json!({"op":"get","key":"board/a"}), &[]);

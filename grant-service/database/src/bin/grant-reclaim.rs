@@ -35,7 +35,7 @@ fn main() {
                 .as_millis(),
         )
         .expect("clock");
-        let report = collector.tick(now, batch).expect("reclamation");
+        let report = collector.tick(now, batch, None).expect("reclamation");
         if report.retired != 0 || report.orphans != 0 || poll == 0 {
             println!(
                 "retired={} scanned={} orphans={}",

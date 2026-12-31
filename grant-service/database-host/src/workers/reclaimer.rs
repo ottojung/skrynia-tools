@@ -9,7 +9,7 @@ pub(super) fn run(mut collector: Reclaimer<Database>) {
             .as_millis()
             .try_into()
             .expect("system clock range");
-        if collector.tick(now, 100).is_err() {
+        if collector.tick(now, 100, None).is_err() {
             eprintln!("reclaimer failed");
             return;
         }

@@ -2,11 +2,18 @@ use super::*;
 
 impl<E: Executor> Metadata<E> {
     pub fn retired_versions(&self, batch: usize) -> Result<Vec<String>> {
+        self.retired_before(batch, None)
+    }
+
+    /// Retired files that no checkpoint from this sequence on can name, and
+    /// abandoned uploads, which no checkpoint ever names.
+    pub fn retired_before(&self, batch: usize, hold: Option<i64>) -> Result<Vec<String>> {
         let mut p = Plan::new(Mode::Read);
         p.output_capacity(128 * 1024);
         p.add(
-            "SELECT version FROM retired_versions ORDER BY version LIMIT ?1",
-            vec![limit(batch)?],
+            "SELECT version FROM retired_versions
+            WHERE ?2 IS NULL OR sequence<?2 OR staging_bytes IS NOT NULL ORDER BY version LIMIT ?1",
+            vec![limit(batch)?, hold.map_or(Cell::Null, Cell::Integer)],
         );
         let r = p.run(&self.executor)?;
         r[0].rows.iter().map(|row| version_row(row)).collect()

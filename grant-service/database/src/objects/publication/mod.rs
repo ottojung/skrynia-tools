@@ -1,39 +1,36 @@
+//! Publication is recorded before its public link is made. The provider's
+//! publication call cannot write to the database, so each publish has three
+//! steps: record it as pending, make the link, settle. The host finishes
+//! whatever a crash leaves pending. The link always follows the current row,
+//! so concurrent calls and the host may repeat it safely.
 use super::*;
 
+mod begin;
 #[cfg(target_arch = "wasm32")]
 mod guest;
+mod names;
+mod pending;
+mod refuse;
+mod retire;
+mod settle;
+
+use names::require_free_name;
+pub use pending::Pending;
+use retire::{retire, retire_unsettled};
+
+const REFUSED: Error = Error::Push("publication_rejected");
+
 impl<E: Executor> Metadata<E> {
-    /// Read-only selection of the explicitly authorized immutable version.
-    /// The publication adapter still needs same-key synchronization around
-    /// its external effect; selection alone does not publish anything.
-    pub fn select_publication(
-        &self,
-        token: &str,
-        key: &str,
-        expected: &str,
-    ) -> Result<ObjectVersion> {
-        if !valid_key(key) {
-            return Err(D::InvalidKey.into());
-        }
+    pub fn publication(&self, key: &str) -> Result<Option<ObjectVersion>> {
         let mut p = Plan::new(Mode::Read);
-        require_key(&mut p, &digest(token.as_bytes()), key, Operation::Publish);
-        require_current(&mut p, key, Some(expected));
-        let i = p.add(
-            "SELECT bytes,sha256,version FROM objects WHERE key=?1",
+        p.add(
+            "SELECT bytes,sha256,version FROM publications WHERE key=?1",
             vec![cell(key)],
         );
-        let r = p.run(&self.executor)?;
-        let row = one(&r[i])?;
-        read_row(row)
-    }
-
-    pub fn authorize_unpublish(&self, token: &str, key: &str) -> Result<()> {
-        if !valid_key(key) {
-            return Err(D::InvalidKey.into());
-        }
-        let mut p = Plan::new(Mode::Read);
-        require_key(&mut p, &digest(token.as_bytes()), key, Operation::Publish);
-        p.run(&self.executor)?;
-        Ok(())
+        p.run(&self.executor)?[0]
+            .rows
+            .first()
+            .map(|row| read_row(row))
+            .transpose()
     }
 }

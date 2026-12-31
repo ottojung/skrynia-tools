@@ -9,6 +9,7 @@ use std::{
 
 mod file;
 mod report;
+mod scan;
 mod tick;
 
 pub use report::{Failure, Report};

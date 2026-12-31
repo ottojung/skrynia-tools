@@ -11,6 +11,7 @@ mod version;
 
 use checks::*;
 use enqueue::enqueue;
+pub use publication::Pending;
 pub use version::ObjectVersion;
 use version::{read_row, validate_version};
 

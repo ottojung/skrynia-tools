@@ -21,6 +21,10 @@ them. Grant policy does not move into the kernel or the provider.
   is unlinked and its directory synced.
 - Notifications use indexed subscriptions and an outbox; acknowledgements
   are conditional on the subscription identity and pending generation.
+- Publications are rows too, and a version file is kept while it is current or
+  public. Links not yet known to match their row are listed separately.
+- Triggers record which replicated rows changed, one record per row; see
+  [replication](../replication/README.md).
 - The persistent format is typed relational data, not a JSON snapshot.
   JSON remains the existing network framing and the generic SQL batch wire
   representation; neither is an on-disk state file.

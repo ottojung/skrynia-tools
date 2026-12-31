@@ -1,0 +1,45 @@
+use super::*;
+
+fn begin(p: &mut Plan, key: &str) {
+    p.add(
+        "INSERT INTO publication_pending
+        SELECT ?1,1,b.bytes,b.sha256,b.version FROM (SELECT 1) LEFT JOIN publications b ON b.key=?1
+        WHERE true ON CONFLICT(key) DO NOTHING",
+        vec![cell(key)],
+    );
+    retire_unsettled(p, key);
+}
+
+impl<E: Executor> Metadata<E> {
+    pub fn begin_publish(&self, token: &str, key: &str, expected: &str) -> Result<()> {
+        if !valid_key(key) {
+            return Err(D::InvalidKey.into());
+        }
+        let mut p = Plan::new(Mode::Write);
+        require_key(&mut p, &digest(token.as_bytes()), key, Operation::Publish);
+        require_current(&mut p, key, Some(expected));
+        require_free_name(&mut p, key);
+        begin(&mut p, key);
+        p.change(
+            "INSERT INTO publications SELECT key,bytes,sha256,version FROM objects WHERE key=?1
+            ON CONFLICT(key) DO UPDATE SET bytes=excluded.bytes,sha256=excluded.sha256,version=excluded.version",
+            vec![cell(key)],
+            Error::Database,
+        );
+        p.run(&self.executor)?;
+        Ok(())
+    }
+
+    /// Withdrawal needs no private source and may be repeated.
+    pub fn begin_unpublish(&self, token: &str, key: &str) -> Result<()> {
+        if !valid_key(key) {
+            return Err(D::InvalidKey.into());
+        }
+        let mut p = Plan::new(Mode::Write);
+        require_key(&mut p, &digest(token.as_bytes()), key, Operation::Publish);
+        begin(&mut p, key);
+        p.add("DELETE FROM publications WHERE key=?1", vec![cell(key)]);
+        p.run(&self.executor)?;
+        Ok(())
+    }
+}

@@ -34,6 +34,9 @@ impl<E: Executor> Metadata<E> {
                 SELECT c.version FROM candidates c JOIN version_sequence s ON s.singleton=1
                 WHERE s.namespace=substr(c.version,1,16) AND s.counter>=c.counter
                 AND NOT EXISTS(SELECT 1 FROM objects WHERE version=c.version)
+                AND NOT EXISTS(SELECT 1 FROM publications WHERE version=c.version)
+                AND NOT EXISTS(SELECT 1 FROM publication_pending WHERE prior_version=c.version)
+                AND NOT EXISTS(SELECT 1 FROM replication_files WHERE version=c.version)
                 AND NOT EXISTS(SELECT 1 FROM staged_versions WHERE version=c.version)
                 AND NOT EXISTS(SELECT 1 FROM retired_versions WHERE version=c.version)",
                 slots.join(",")

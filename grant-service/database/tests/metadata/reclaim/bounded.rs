@@ -26,7 +26,7 @@ fn collector_reclaims_bounded_work_and_preserves_open_and_live_files() {
     let mut collector = collector(&f, &dir);
     let mut done = (0, 0);
     for _ in 0..20 {
-        let r = collector.tick(UPLOAD_LEASE_MS, 2).unwrap();
+        let r = collector.tick(UPLOAD_LEASE_MS, 2, None).unwrap();
         assert!(r.retired <= 2 && r.scanned <= 2 && r.orphans <= 2);
         done = (done.0 + r.retired, done.1 + r.orphans);
     }

@@ -1,0 +1,29 @@
+use super::*;
+
+const SETTLED: &str = "(SELECT version FROM publications WHERE key=?1) IS ?2";
+impl<E: Executor> Metadata<E> {
+    /// The public link is known to match this version (or to be absent).
+    /// A newer row for the key stays pending.
+    pub fn settle_publication(&self, key: &str, version: Option<&str>) -> Result<()> {
+        let mut p = Plan::new(Mode::Write);
+        let v = version.map_or(Cell::Null, cell);
+        // The prior version is released by moving it out of the pending row.
+        p.add(
+            &format!(
+                "INSERT INTO retired_versions(version,sequence) SELECT n.prior_version,(SELECT sequence FROM replication_state) FROM publication_pending n
+                WHERE n.key=?1 AND n.prior_version IS NOT NULL AND {SETTLED}
+                AND NOT EXISTS(SELECT 1 FROM objects WHERE version=n.prior_version)
+                AND NOT EXISTS(SELECT 1 FROM publications WHERE version=n.prior_version)
+                AND NOT EXISTS(SELECT 1 FROM publication_pending WHERE prior_version=n.prior_version AND key<>?1)
+                ON CONFLICT(version) DO NOTHING"
+            ),
+            vec![cell(key), v.clone()],
+        );
+        p.add(
+            &format!("DELETE FROM publication_pending WHERE key=?1 AND {SETTLED}"),
+            vec![cell(key), v],
+        );
+        p.run(&self.executor)?;
+        Ok(())
+    }
+}

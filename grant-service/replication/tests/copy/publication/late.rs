@@ -11,7 +11,7 @@ fn a_late_request_does_not_settle_a_newer_one() {
     let v = m.head("x/1").unwrap().version;
     a.unpublish("x/1");
     m.begin_publish(&a.token, "x/1", &hash).unwrap();
-    m.settle_publication("x/1", Some(&v), first).unwrap();
+    assert!(!m.settle_publication("x/1", Some(&v), first).unwrap());
     a.settle();
     a.check();
     assert_eq!(fs::read(a.path("public/x/1")).unwrap(), b"one");

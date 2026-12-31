@@ -380,6 +380,18 @@ def publication_pin_contract(machine, token):
     assert not public.exists()
     assert machine.ok({"op": "get", "key": "pin/object"})[1] == b"second"
     assert (versions / v2).is_file()
+
+    # Overlapping requests for one key do not fail each other, and none is
+    # confirmed before the key is settled.
+    publish = {"op": "publish", "token": token, "key": "pin/object",
+               "ifSha256": second["sha256"]}
+    withdraw = {"op": "unpublish", "token": token, "key": "pin/object"}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        for request in (publish, withdraw) * 5:
+            list(pool.map(lambda _: machine.ok(request), range(4)))
+            assert public.exists() == (request is publish)
+            with sqlite3.connect(machine.db) as db:
+                assert not db.execute("SELECT 1 FROM publication_pending").fetchone()
     machine.ok({"op": "delete", "token": token, "key": "pin/object"})
     print("PASS: publication pins one immutable version by metadata, refuses a stale pin without changing the public inode, and never byte-copies or follows a private replacement",
           flush=True)

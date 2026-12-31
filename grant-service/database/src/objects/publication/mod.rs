@@ -10,6 +10,8 @@ mod attempt;
 mod begin;
 #[cfg(target_arch = "wasm32")]
 mod guest;
+#[cfg(target_arch = "wasm32")]
+mod link;
 mod names;
 mod pending;
 mod refuse;

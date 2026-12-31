@@ -4,8 +4,14 @@ const SETTLED: &str = "(SELECT version FROM publications WHERE key=?1) IS ?2
                 AND (SELECT attempt FROM publication_pending WHERE key=?1)=?3";
 impl<E: Executor> Metadata<E> {
     /// The public link is known to match this version (or to be absent).
-    /// A newer request for the key stays pending.
-    pub fn settle_publication(&self, key: &str, version: Option<&str>, attempt: i64) -> Result<()> {
+    /// A newer request for the key stays pending, and the answer is false: if
+    /// that one is refused, the key returns to what was settled before both.
+    pub fn settle_publication(
+        &self,
+        key: &str,
+        version: Option<&str>,
+        attempt: i64,
+    ) -> Result<bool> {
         let mut p = Plan::new(Mode::Write);
         let v = version.map_or(Cell::Null, cell);
         // The prior version is released by moving it out of the pending row.
@@ -24,7 +30,7 @@ impl<E: Executor> Metadata<E> {
             &format!("DELETE FROM publication_pending WHERE key=?1 AND {SETTLED}"),
             vec![cell(key), v, Cell::Integer(attempt)],
         );
-        p.run(&self.executor)?;
-        Ok(())
+        let step = add_attempt(&mut p, key);
+        Ok(p.run(&self.executor)?[step].rows.is_empty())
     }
 }

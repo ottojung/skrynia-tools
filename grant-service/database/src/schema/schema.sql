@@ -115,6 +115,8 @@ CREATE TABLE retired_versions (
     sequence INTEGER NOT NULL DEFAULT 0
 ) STRICT, WITHOUT ROWID;
 -- statement
+CREATE INDEX retired_order ON retired_versions(sequence);
+-- statement
 CREATE TRIGGER stage_insert AFTER INSERT ON staged_versions BEGIN
     UPDATE staging_budget SET uploads=uploads+1,bytes=bytes+NEW.reserved_bytes WHERE singleton=1;
 END;
@@ -245,14 +247,16 @@ END;
 -- Host-local role. A term is one period of leadership: the time it began in
 -- the high bits, and 20 random low bits so that no two terms are the same.
 -- Cleared is the operator's permission to serve without asking other hosts.
--- Serving is only true of a running provider; each start resets it.
+-- Serving is only true of a running provider; each start resets it. A
+-- replica held everything its leader had at complete_at.
 CREATE TABLE replication_host (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
     role TEXT NOT NULL CHECK(role IN ('leader','replica')),
     term INTEGER NOT NULL CHECK(term>=0),
     cleared INTEGER NOT NULL DEFAULT 0 CHECK(cleared IN (0,1)),
     serving INTEGER NOT NULL DEFAULT 0 CHECK(serving IN (0,1)),
-    handover TEXT
+    handover TEXT,
+    complete_at INTEGER
 ) STRICT;
 -- statement
 INSERT INTO replication_host(singleton,role,term)
@@ -267,17 +271,21 @@ CREATE TABLE replication_terms (
 INSERT INTO replication_terms SELECT term,0 FROM replication_host;
 -- statement
 -- What this host last heard from each other host. Retained is the position
--- the change log is kept for; NULL means that host needs a full pass.
+-- the change log is kept for; NULL means that host needs a full pass. Asked_at
+-- is when that host last reached this one, seen_at when either did.
 CREATE TABLE replication_peers (
     name TEXT PRIMARY KEY,
     role TEXT,
     term INTEGER,
     sequence INTEGER,
     seen_at INTEGER,
+    asked_at INTEGER,
     retained INTEGER
 ) STRICT, WITHOUT ROWID;
 -- statement
--- Fetched version files that no installed row names yet.
+-- Fetched version files that no installed row names yet. The digest is set
+-- once the complete file is known to be on disk under its name.
 CREATE TABLE replication_files (
-    version TEXT PRIMARY KEY CHECK(length(version)=32)
+    version TEXT PRIMARY KEY CHECK(length(version)=32),
+    sha256 TEXT
 ) STRICT, WITHOUT ROWID;

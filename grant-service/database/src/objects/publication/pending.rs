@@ -9,19 +9,25 @@ pub struct Pending {
 }
 
 impl<E: Executor> Metadata<E> {
-    pub fn pending_publications(&self, batch: usize, skip: usize) -> Result<Vec<Pending>> {
-        let integer = |n| i64::try_from(n).map_err(|_| Error::Database);
+    /// The next pending withdrawals, or the next pending links, after a key.
+    pub fn pending_publications(
+        &self,
+        batch: usize,
+        withdrawn: bool,
+        after: &str,
+    ) -> Result<Vec<Pending>> {
+        let batch = i64::try_from(batch).map_err(|_| Error::Database)?;
         let params = vec![
-            Cell::Integer(integer(batch)?),
-            Cell::Integer(integer(skip)?),
+            Cell::Integer(batch),
+            Cell::Integer(withdrawn.into()),
+            cell(after),
         ];
         let mut p = Plan::new(Mode::Read);
         p.output_capacity(skrynia_sqlite_provider::MAX_FRAME);
-        // Withdrawals first: they may free a directory name.
         p.add(
             "SELECT n.key,n.revert,b.version FROM publication_pending n
             LEFT JOIN publications b ON b.key=n.key
-            ORDER BY b.version IS NOT NULL,n.key LIMIT ?1 OFFSET ?2",
+            WHERE n.key>?3 AND (b.version IS NULL)=?2 ORDER BY n.key LIMIT ?1",
             params,
         );
         let r = p.run(&self.executor)?;

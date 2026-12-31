@@ -19,7 +19,7 @@ impl<'a> Present<'a> {
             return Ok(false);
         }
         match length(path)? {
-            Some(n) if n != w.bytes => Err("unexpected object file".into()),
+            Some(n) if n != w.bytes => Err("the file on this host is damaged".into()),
             found => Ok(found.is_some()),
         }
     }
@@ -36,7 +36,7 @@ pub(super) fn matches(path: &Path, w: &Wanted) -> Result<bool> {
 fn length(path: &Path) -> Result<Option<u64>> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_file() => Ok(Some(m.len())),
-        Ok(_) => Err("unexpected object file".into()),
+        Ok(_) => Err("not a file on this host".into()),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }

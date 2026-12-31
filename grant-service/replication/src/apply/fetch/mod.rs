@@ -28,16 +28,16 @@ pub fn fetch(
             return Ok(());
         };
         let path = versions.join(&w.version);
-        if present.recorded(&path, &w)? {
+        let named = |e| format!("{t} {k}, file {}: {e}", w.version);
+        if present.recorded(&path, &w).map_err(named)? {
             return Ok(());
         }
-        if !present::matches(&path, &w)? {
+        if !present::matches(&path, &w).map_err(named)? {
             conn.execute(
                 "INSERT INTO replication_files(version) VALUES(?1) ON CONFLICT DO NOTHING",
                 [&w.version],
             )?;
-            download(stage, &path, |to| get(&w, to))
-                .map_err(|e| format!("{t} {k}, file {}: {e}", w.version))?;
+            download(stage, &path, |to| get(&w, to)).map_err(named)?;
             fetched += 1;
         }
         done.add(w)

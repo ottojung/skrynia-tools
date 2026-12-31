@@ -162,6 +162,7 @@ the leader stops every copy, because a copy is complete or not installed. The
 log names the row and the file. If it names
 `objects`, write or delete that object on the leader. If it names
 `publications`, publish the key again from a good object, or withdraw it.
+If it says that the file on this host is damaged, create this replica again.
 
 **Removing a host for good.** Delete it from the others' peers and restart
 them. The leader still knows it and waits, because the setting may have been

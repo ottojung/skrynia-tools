@@ -7,13 +7,16 @@ use std::path::Path;
 mod listen;
 mod open;
 mod paths;
+mod stop;
 
 pub use open::{open_existing, validate_vapid};
 use paths::Paths;
+use stop::Stop;
 
 type Error = Box<dyn std::error::Error>;
 
 pub fn run() -> Result<(), Error> {
+    let stop = Stop::on_signal()?;
     let paths = Paths::from_env()?;
     paths.check_separation()?;
     let _exclusive = open::lock(&paths.database)?;
@@ -33,7 +36,11 @@ pub fn run() -> Result<(), Error> {
     metadata.local_root().map_err(|_| "invalid grant schema")?;
     validate_vapid(&metadata)?;
     let app = remote::router(ram, database.clone(), local.links.clone());
-    tokio::runtime::Runtime::new()?.block_on(listen::listen(app, database, local, shared, push))?;
-    // Only a planned switch ends serving. The next start hands over.
+    let serving = listen::listen(app, database, local, shared, push, &stop);
+    tokio::runtime::Runtime::new()?.block_on(serving)?;
+    if stop.asked() {
+        return Ok(());
+    }
+    // A planned switch ended serving. The next start hands over.
     replicate::restart()
 }

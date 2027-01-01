@@ -8,6 +8,7 @@ import socket
 import sqlite3
 import subprocess
 import tempfile
+import threading
 import time
 
 from qualify_http import Machine
@@ -299,7 +300,56 @@ def qualify(a, b, c):
     c.serve()
     assert c.ok({"op": "get", "key": "r/three"})[1] == b"3"
     until(lambda: a.position()[1:] == c.position()[1:], "the other replica following", (a, c))
-    print("PASS: copying, bounded catch-up, a restored leader, manual takeover, old leader rejoining, planned switch and three hosts")
+    b.start([a, c])
+    stopping(c, a, b, token)
+    print("PASS: copying, bounded catch-up, a restored leader, manual takeover, old leader rejoining, planned switch, three hosts and stopping")
+
+
+def stopping(leader, replica, third, token):
+    """A provider that is asked to stop does so at once, and loses nothing."""
+    def ask(host):
+        host.provider.terminate()
+        begun = time.monotonic()
+        # A process that does not handle the signal ends with -15 instead.
+        assert host.provider.wait(timeout=10) == 0
+        assert time.monotonic() - begun < 5, "stopping took long"
+        host.halt()
+
+    hosts, sure = (leader, replica, third), {}
+    same = lambda: len({h.position()[1:] for h in hosts}) == 1
+
+    def write(n):
+        for i in range(100_000):
+            key, data = f"stop/{n}/{i}", b"%d" % i * 20_000
+            try:
+                leader.ok({"op": "create", "token": token, "key": key}, data)
+            except Exception:
+                return
+            sure[key] = data
+
+    writers = [threading.Thread(target=write, args=(n,)) for n in range(4)]
+    for w in writers:
+        w.start()
+    until(lambda: len(sure) > 20, "writes", hosts)
+    # A copy is under way too. What it had is not fetched again.
+    ask(replica)
+    ask(leader)
+    for w in writers:
+        w.join()
+    replica.start([leader, third])
+    leader.start([replica, third])
+    leader.serve()
+    for key, data in sure.items():
+        assert leader.ok({"op": "get", "key": key})[1] == data, key
+    until(same, "copies after stopping", hosts)
+    for host in hosts:
+        assert host.command("verify")[0] == 0, host.command("verify")
+    # Also one that waits for the others.
+    for host in (replica, third, leader):
+        ask(host)
+    leader.start([replica, third])
+    leader.waits()
+    ask(leader)
 
 
 def main():

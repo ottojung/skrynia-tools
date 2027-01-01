@@ -21,4 +21,5 @@ hyper-util = { version = "0.1", features = ["service", "tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "sync"] }
 skrynia-grant-database-sender = { path = "../database-sender" }
 hex = "0.4"
+sha2 = "0.10"
 rusqlite = "0.37"

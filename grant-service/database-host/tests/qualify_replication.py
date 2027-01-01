@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -84,7 +85,7 @@ class Host(Machine):
         assert not self.serving()
 
     def command(self, *args):
-        done = self.operator(args[0], self.db, *args[1:], capture_output=True, text=True)
+        done = self.operator(args[0], self.db, *args[1:], capture_output=True, text=True, env=self.env)
         return done.returncode, done.stdout + done.stderr
 
     def position(self):
@@ -121,6 +122,8 @@ def qualify(a, b, c):
     a.waits()
     assert a.command("resume", OTHERS)[0] == 0
     a.serve()
+    code, text = a.command("status", "--check", "60")
+    assert code != 0 and "b does not copy" in text, "a host that never connected"
     token = a.ok({"op": "issueToken", "id": a.grant_id, "token": a.issuer})[0]["userToken"]
     put = lambda host, key, data, op="create": host.ok({"op": op, "token": token, "key": key}, data)[0]
     one = put(a, "r/one", b"1" * 300_000)
@@ -133,6 +136,17 @@ def qualify(a, b, c):
     put(a, "r/one", b"private", "modify")
     put(a, "r/two", b"two")
     until(copied, "later changes", hosts)
+    # A monitor learns whether the copy is good, and why it is not.
+    for host in hosts:
+        assert host.command("status", "--check", "60")[0] == 0, host.command("status")
+        assert host.command("verify")[0] == 0, host.command("verify")
+    assert b.command("status", "--check", "5")[0] != 0, "a limit below what is recorded"
+    two = b.root / "user/grant-service/versions" / sqlite3.connect(b.db).execute(
+        "SELECT version FROM objects WHERE key='r/two'").fetchone()[0]
+    two.write_bytes(b"owt")
+    code, text = b.command("verify")
+    assert code != 0 and "r/two" in text and "content has changed" in text, text
+    two.write_bytes(b"two")
     # The link requires the secret.
     import http.client
     conn = http.client.HTTPConnection("127.0.0.1", a.link)
@@ -141,7 +155,14 @@ def qualify(a, b, c):
 
     # The leader keeps serving while its only replica is down.
     b.halt()
+    before = len(a.log.read_text())
+    noticed = lambda: a.log.read_text()[before:].count("cannot be reached")
     put(a, "r/while-down", b"kept")
+    until(noticed, "the leader noticing", hosts)
+    put(a, "r/while-down-2", b"kept")
+    time.sleep(1)
+    assert noticed() == 1, a.log.read_text()[before:]
+    assert " changes behind" in a.command("status")[1], a.command("status")
     a.halt()
     # After a restart it cannot know whether the replica took over.
     a.start([b])
@@ -216,6 +237,8 @@ def qualify(a, b, c):
     code, text = b.command("takeover", OTHERS)
     assert code == 0, text
     b.serve()
+    code, text = b.command("status", "--check", "60")
+    assert code != 0 and "a leads too" in text, text
     assert b.ok({"op": "get", "key": "r/two"})[1] == b"two"
     assert not b.invoke({"op": "head", "key": "r/lost"})[0]["ok"]
     put(b, "r/after", b"after")

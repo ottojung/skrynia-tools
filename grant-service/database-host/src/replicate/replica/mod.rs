@@ -6,6 +6,8 @@ mod step;
 mod tidy;
 use tidy::tidy;
 
+/// After a copy, so that changes in quick succession are copied together.
+const GATHER: Duration = Duration::from_millis(200);
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 
 /// Follow the leader until this host leads. Ends only by a restart.
@@ -22,25 +24,25 @@ pub(super) fn run(
     let mut conn = store::open(&local.path)?;
     let poll = Duration::from_millis(shared.config.poll_ms);
     role::watch(local.path.clone(), poll);
-    let mut last = String::new();
+    let mut trouble = Trouble::new("copying works again");
     let (mut round, mut failures) = (Round::new(false), 0);
     loop {
+        let begun = std::time::Instant::now();
         // A full disk fails here too, and may have space again later.
         let done = tidy(&metadata, &files, local, &mut round)
             .and_then(|()| step::step(&mut conn, shared, peers, &mut failures));
         match done {
-            Ok(true) => {
-                last.clear();
-                continue;
+            Ok(copied) => {
+                trouble.note(None);
+                // The leader itself waits for news before it answers.
+                let rest = poll.saturating_sub(begun.elapsed());
+                std::thread::sleep(if copied { GATHER } else { rest });
             }
-            Ok(false) => last.clear(),
-            Err(e) if e.to_string() == last => (),
             Err(e) => {
-                last = e.to_string();
-                eprintln!("copy: {last}");
+                trouble.note(Some(format!("copy: {e}")));
+                // A copy that keeps failing must not keep the leader busy.
+                std::thread::sleep((poll * (1 << failures.min(9))).min(poll.max(LONGEST_PAUSE)));
             }
         }
-        // A copy that keeps failing must not keep the leader busy.
-        std::thread::sleep((poll * (1 << failures.min(9))).min(poll.max(LONGEST_PAUSE)));
     }
 }

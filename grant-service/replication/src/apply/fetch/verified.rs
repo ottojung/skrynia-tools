@@ -4,6 +4,12 @@ use super::*;
 const FILES: usize = 64;
 const BYTES: u64 = 64 << 20;
 
+/// Enough for one group.
+pub(super) fn full<'a>(files: impl Iterator<Item = &'a Wanted>) -> bool {
+    let (count, bytes) = files.fold((0, 0), |(n, b), w| (n + 1, b + w.bytes));
+    count >= FILES || bytes >= BYTES
+}
+
 /// Complete files not yet recorded as such.
 pub(super) struct Verified<'a> {
     conn: &'a Connection,
@@ -22,8 +28,7 @@ impl<'a> Verified<'a> {
 
     pub(super) fn add(&mut self, w: Wanted) -> Result<()> {
         self.files.push(w);
-        let bytes: u64 = self.files.iter().map(|w| w.bytes).sum();
-        if self.files.len() >= FILES || bytes >= BYTES {
+        if full(self.files.iter()) {
             self.record()?;
         }
         Ok(())

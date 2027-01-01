@@ -1,7 +1,7 @@
 //! Install one batch. Files come first; one transaction then installs the
 //! rows, the log records and the new position together.
 use crate::{
-    Result,
+    Error, Result,
     batch::{self, Header, Request, filter, key_values, read, sql, table},
     identifier,
     store::{self, Role},

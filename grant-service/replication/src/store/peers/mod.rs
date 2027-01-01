@@ -1,6 +1,8 @@
 use super::*;
 
+mod expected;
 mod heard;
+pub use expected::{expect, met};
 pub use heard::{asked, forget_peers, retain, saw};
 
 #[derive(Clone, Debug)]

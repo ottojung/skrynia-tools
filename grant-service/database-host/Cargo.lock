@@ -1876,6 +1876,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rusqlite",
+ "sha2",
  "skrynia-grant-database",
  "skrynia-grant-database-sender",
  "skrynia-grant-model",

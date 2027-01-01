@@ -4,9 +4,11 @@ use skrynia_grant_database::{Metadata, reclaim::Reclaimer};
 use skrynia_grant_replication::{apply, server::*};
 use skrynia_sqlite_provider::Database;
 
+mod heard;
+mod news;
 mod server;
-use server::serve;
 pub use server::shared;
+use server::{seen, serve};
 
 const SECRET: &str = "a secret for this test and no other";
 
@@ -39,17 +41,10 @@ fn replaced_files_stay_while_a_replica_fetches() {
     assert_eq!(collect(), 0);
     let file = send(http.get(format!("{url}/files/{old}")));
     assert_eq!(file.bytes().unwrap(), b"one"[..]);
-    let seen = Seen {
-        name: "b".into(),
-        role: Role::Replica,
-        serving: false,
-        term,
-        sequence: end,
-        terms: String::new(),
-    };
+    let asked = seen(term, end, false);
     // A full disk keeps the leader from recording it, but not from answering.
     a.conn().execute_batch(FULL).unwrap();
-    let status = send(http.get(format!("{url}/status")).query(&seen));
+    let status = send(http.get(format!("{url}/status")).query(&asked));
     assert!(status.status().is_success());
     assert_eq!(collect(), 1);
     assert_eq!(send(http.get(format!("{url}/files/{old}"))).status(), 404);

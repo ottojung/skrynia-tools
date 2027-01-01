@@ -277,7 +277,7 @@ INSERT INTO replication_terms SELECT term,0 FROM replication_host;
 -- statement
 -- What this host last heard from each other host. Retained is the position
 -- the change log is kept for; NULL means that host needs a full pass. Asked_at
--- is when that host last reached this one, seen_at when either did.
+-- is when that host last reached this one, seen_at when it last answered.
 CREATE TABLE replication_peers (
     name TEXT PRIMARY KEY,
     role TEXT,

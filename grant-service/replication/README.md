@@ -25,11 +25,14 @@ key.** Trust each one as much as the leader.
 ## How a copy works
 
 Triggers give each changed row the next sequence number and keep one record
-per row in `change_log`. A replica sends its position. The leader answers with
-the current contents of every row changed after it. The replica fetches the
+per row in `change_log`. A replica sends its position. A leader that has
+nothing new answers only after the next change, or after five seconds. Then it
+sends the current contents of every row changed after that position. It makes at most five copies
+per second, so changes in quick succession travel together. The replica fetches the
 files it lacks, checks and syncs them, and then installs the rows and the new
 position in one transaction. A failed copy changes nothing visible, and the
-files it already fetched are used by the next one. A copy that keeps failing is
+complete files it fetched are used by the next one. A file that was cut off
+starts again. Eight files are fetched at a time. A copy that keeps failing is
 repeated less and less often, down to once a minute.
 
 - Work and space follow the number of changed rows and the bytes of new
@@ -69,7 +72,7 @@ alone, as before.
 | `SKRYNIA_REPLICATION_PEERS` | Every other host: `name=http://address:port,...` |
 | `SKRYNIA_REPLICATION_BIND` | Address for the other hosts, such as `10.0.0.1:17381` |
 | `SKRYNIA_REPLICATION_SECRET_FILE` | File with a shared secret of 32 or more characters |
-| `SKRYNIA_REPLICATION_POLL_MS` | Pause between checks, 1 to 10000, default 1000 |
+| `SKRYNIA_REPLICATION_POLL_MS` | Shortest time from one check to the next if nothing is new, 1 to 10000, default 1000 |
 | `SKRYNIA_REPLICATION_LOG_PERCENT` | Log limit as a share of all replicated rows, default 25 |
 | `SKRYNIA_REPLICATION_LOG_FLOOR` | Records always allowed, default 10000 |
 
@@ -98,17 +101,35 @@ to the current leader, for both the kernel and the static files.
 
 ## Operating
 
-    skrynia-grant-database-host status DATABASE
+    skrynia-grant-database-host status DATABASE [--check SECONDS]
+    skrynia-grant-database-host verify DATABASE
     skrynia-grant-database-host switch DATABASE HOST
     skrynia-grant-database-host takeover DATABASE [--others-are-stopped]
     skrynia-grant-database-host resume DATABASE [--others-are-stopped]
 
-Run these beside the running provider. All but `status` refuse to work without
-it. `takeover` and `resume` return when the provider serves. `status` says
+Run these beside the running provider. All but `status` and `verify` refuse to
+work without it. `takeover` and `resume` return when the provider serves. `status` says
 whether this host serves, waits or follows, when it last held everything its
-leader had, and what it last heard from the others. The provider's log says why
+leader had, when each other host last answered it, and when each last asked. A
+link can fail in one direction only: copying then goes on, but the leader
+waits after its next restart. The provider's log says why
 it waits or cannot copy. In containers, run the command in the provider's one,
 such as `docker compose exec ffi skrynia-grant-database-host status DATABASE`.
+
+**Watch both hosts.** Nothing else tells you that copying has stopped. Run
+`status DATABASE --check 120` regularly on each. It fails, with the reason, if
+the leader does not serve, if the copy is older than 120 seconds, or if one
+host does not hear from the other. It also fails while one
+copy takes longer than that, as the first one may. The leader alone cannot tell why a replica
+that still asks does not advance; only the check on the replica finds that.
+The provider logs a problem when it begins, every hour while it lasts, and when
+it has ended.
+
+Run `verify DATABASE` now and then, above all on replicas. Like the provider, it
+needs `SKRYNIA_USER_DIR`. It reads every file
+that the database names and lists those that are damaged or missing. Copying
+does not notice them, since it reads only new files. Create a damaged replica
+again. On a leader, write or delete the object, or publish it again.
 
 **Planned switch.** Run `switch` on the leader. It stops serving, the named
 host copies the rest and then leads. Nothing that was confirmed is lost.
@@ -134,7 +155,9 @@ older kernel answers every request with an error.
 **A leader restarted and does not serve.** A restarted leader first asks every
 other host whether it was replaced. If one does not answer, it waits. If no
 other host has taken over, run `resume --others-are-stopped`. The permission
-holds until this provider stops. **`resume` makes this host's data the right
+holds until this provider stops. In Compose the kernel waits only as long as
+the health check allows, 15 minutes with the supplied file. After that, start
+both containers again and then run `resume`. **`resume` makes this host's data the right
 one: changes that another host made as a leader in the meantime are lost.** A
 host that waits while another one serves follows that one by itself, unless it
 has changes that the other one lacks.

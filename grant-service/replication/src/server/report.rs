@@ -32,6 +32,9 @@ pub struct Seen {
     pub sequence: i64,
     /// The newest of its terms, separated by commas.
     pub terms: String,
+    /// Answer only when there is something new, or after some seconds.
+    #[serde(default)]
+    pub wait: bool,
 }
 
 impl Seen {

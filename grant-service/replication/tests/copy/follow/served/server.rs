@@ -37,3 +37,16 @@ pub fn serve(a: &Host) -> (Arc<Shared>, String) {
     });
     (shared, format!("http://{bind}"))
 }
+
+/// What a replica says when it asks.
+pub fn seen(term: i64, sequence: i64, wait: bool) -> Seen {
+    Seen {
+        name: "b".into(),
+        role: Role::Replica,
+        serving: false,
+        term,
+        sequence,
+        terms: String::new(),
+        wait,
+    }
+}

@@ -10,7 +10,7 @@ pub fn objections(
     let terms = store::terms(conn)?;
     let (seen, mut reasons) = peers.all(shared);
     let names = shared.config.names();
-    for k in store::known(conn)?
+    for k in store::met(conn)?
         .iter()
         .filter(|k| !names.contains(&k.name))
     {

@@ -4,6 +4,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+mod tests;
+
 const HOLD: Duration = Duration::from_secs(600);
 const LONGEST_HOLD: Duration = Duration::from_secs(6 * 3600);
 
@@ -39,11 +42,13 @@ impl Holds {
         );
     }
 
-    /// Also covers sending this many bytes at 50 kB/s.
+    /// Also covers sending this many bytes at 50 kB/s, after everything that
+    /// was asked for before. Several files share one link.
     pub(super) fn renew(&self, name: &str, bytes: u64) {
-        let hold = HOLD + Duration::from_secs(bytes / 50_000);
-        if let Some(h) = self.0.lock().unwrap().get_mut(name) {
-            h.until = (Instant::now() + hold).min(h.since + LONGEST_HOLD);
+        let (mut holds, now) = (self.0.lock().unwrap(), Instant::now());
+        if let Some(h) = holds.get_mut(name) {
+            let sent = h.until.max(now + HOLD) + Duration::from_secs(bytes / 50_000);
+            h.until = sent.min(h.since + LONGEST_HOLD);
         }
     }
 

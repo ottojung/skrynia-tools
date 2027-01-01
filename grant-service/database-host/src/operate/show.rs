@@ -27,14 +27,20 @@ pub(super) fn show(h: &Host, known: &[Known], running: bool) {
     println!("change log {} of {} rows", h.changed, h.rows);
     for k in known {
         let full = h.role == Role::Leader && k.retained.is_none();
+        let lacks = h.sequence - k.sequence.unwrap_or(0);
+        let lacks =
+            (h.role == Role::Leader && k.term == Some(h.term) && lacks > 0).then_some(lacks);
+        let behind = lacks.map_or(String::new(), |n| format!(", {n} changes behind"));
         println!(
-            "{}: {}, term {} begun {}, position {}, seen {}{}",
+            "{}: {}, term {} begun {}, position {}{}, answered {}, asked {}{}",
             k.name,
             k.role.as_deref().unwrap_or("unknown"),
             k.term.unwrap_or(0),
             began(k.term.unwrap_or(0)),
             k.sequence.unwrap_or(0),
+            behind,
             ago(k.seen_at),
+            ago(k.asked_at),
             if full { ", needs a full pass" } else { "" }
         );
     }

@@ -3,13 +3,19 @@
 use skrynia_grant_replication::store::{self, Host, Known, Role};
 use std::path::Path;
 
+mod check;
 mod lead;
 mod show;
+mod switch;
 mod time;
+mod verify;
 
+pub use check::check;
 pub use lead::{resume, takeover};
 use show::show;
+pub use switch::switch;
 use time::{ago, began};
+pub use verify::verify;
 
 type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 pub const STOPPED: &str = "--others-are-stopped";
@@ -47,15 +53,4 @@ fn command(db: &Path) -> Outcome<(rusqlite::Connection, Host, Vec<Known>)> {
 
 pub fn status(db: &Path) -> Outcome {
     load(db).map(drop)
-}
-
-pub fn switch(db: &Path, to: &str) -> Outcome {
-    let (conn, h, known) = command(db)?;
-    store::hand_over(&conn, to).map_err(|e| e.to_string())?;
-    let position = known.iter().find(|k| k.name == to).and_then(|k| k.sequence);
-    println!(
-        "Handing over to {to}, which lacks {} changes. When its status says leader, start its kernel and move the public address there. To call this off, run resume here.",
-        h.sequence - position.unwrap_or(0)
-    );
-    Ok(())
 }

@@ -2,6 +2,7 @@ use super::*;
 
 mod leftover;
 mod repeated;
+mod together;
 
 #[test]
 fn an_interrupted_copy_leaves_the_old_checkpoint_and_keeps_files() {

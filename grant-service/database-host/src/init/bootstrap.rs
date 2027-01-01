@@ -7,7 +7,7 @@ use std::io::Write;
 /// of its own, and not before it has asked the hosts it knows.
 fn begin(db: &Path) -> skrynia_grant_replication::Result<()> {
     let mut conn = store::open(db)?;
-    if store::host(&conn)?.role == Role::Replica || !store::known(&conn)?.is_empty() {
+    if store::host(&conn)?.role == Role::Replica || !store::met(&conn)?.is_empty() {
         return Err(
             "this host is replicated; see Replacing the root in replication/README.md".into(),
         );

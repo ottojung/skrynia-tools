@@ -4,8 +4,9 @@ use super::*;
 pub fn watch(shared: Arc<Shared>, stop: Arc<tokio::sync::Notify>) {
     std::thread::spawn(move || {
         let peers = Peers::new().expect("HTTP client");
+        let mut trouble = Trouble::new("every other host can be reached again");
         loop {
-            match switching(&shared, &peers) {
+            match switching(&shared, &peers, &mut trouble) {
                 Ok(true) => break,
                 Ok(false) => (),
                 Err(e) => eprintln!("replication watch: {e}"),
@@ -19,7 +20,7 @@ pub fn watch(shared: Arc<Shared>, stop: Arc<tokio::sync::Notify>) {
     });
 }
 
-fn switching(shared: &Shared, peers: &Peers) -> Result<bool> {
+fn switching(shared: &Shared, peers: &Peers, trouble: &mut Trouble) -> Result<bool> {
     let mut conn = store::open(&shared.database)?;
     let h = store::host(&conn)?;
     // Also a resume that came before the switch was noticed here.
@@ -27,7 +28,9 @@ fn switching(shared: &Shared, peers: &Peers) -> Result<bool> {
         return Ok(true);
     }
     let terms = store::terms(&conn)?;
-    let (seen, _) = peers.all(shared);
+    let (seen, failed) = peers.all(shared);
+    let why = "a restart here would wait, because a host cannot be reached.";
+    trouble.note((!failed.is_empty()).then(|| format!("{why} {}", failed.join("; "))));
     let replaced = |s| judge(&h, &terms, s) == Verdict::Follow;
     if h.role == Role::Replica || seen.iter().any(|(_, s)| replaced(s)) {
         store::follow(&conn, h.term)?;

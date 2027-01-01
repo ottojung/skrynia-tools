@@ -39,11 +39,13 @@ impl Holds {
         );
     }
 
-    /// Also covers sending this many bytes at 50 kB/s.
+    /// Also covers sending this many bytes at 50 kB/s, after everything that
+    /// was asked for before. Several files share one link.
     pub(super) fn renew(&self, name: &str, bytes: u64) {
-        let hold = HOLD + Duration::from_secs(bytes / 50_000);
-        if let Some(h) = self.0.lock().unwrap().get_mut(name) {
-            h.until = (Instant::now() + hold).min(h.since + LONGEST_HOLD);
+        let (mut holds, now) = (self.0.lock().unwrap(), Instant::now());
+        if let Some(h) = holds.get_mut(name) {
+            let sent = h.until.max(now + HOLD) + Duration::from_secs(bytes / 50_000);
+            h.until = sent.min(h.since + LONGEST_HOLD);
         }
     }
 
@@ -54,4 +56,16 @@ impl Holds {
             holds.remove(name);
         }
     }
+}
+
+#[test]
+fn files_sent_side_by_side_each_add_their_time() {
+    let holds = Holds::default();
+    holds.begin("b", 1);
+    let until = |h: &Holds| h.0.lock().unwrap()["b"].until;
+    let begun = until(&holds);
+    for bytes in [8_000_000, 8_000_000, 1] {
+        holds.renew("b", bytes);
+    }
+    assert!(until(&holds) >= begun + Duration::from_secs(320));
 }

@@ -2,6 +2,9 @@ use super::*;
 use reqwest::StatusCode;
 use std::fs::File;
 
+/// Files fetched at once. Each takes a round trip to the leader and a sync.
+const AT_ONCE: usize = 8;
+
 impl Peers {
     /// Returns None when this host already had everything.
     pub fn copy(&self, shared: &Shared, peer: &Peer, leader: &Status) -> Result<Option<Header>> {
@@ -11,7 +14,8 @@ impl Peers {
             return Ok(None);
         };
         let get = |w: &Wanted, to: &mut File| self.file(shared, peer, w, to);
-        apply::fetch(&conn, &mut file, &shared.versions, &shared.stage, get)?;
+        let dirs = [&*shared.versions, &*shared.stage];
+        apply::fetch(&conn, &mut file, dirs, AT_ONCE, get)?;
         apply::install(&mut conn, &mut file, &req).map(Some)
     }
 

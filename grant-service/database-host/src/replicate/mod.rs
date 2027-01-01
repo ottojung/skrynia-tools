@@ -17,11 +17,13 @@ mod begin;
 mod clearance;
 mod listen;
 mod replica;
+mod trouble;
 mod watch;
 
 pub use before::before_serving;
 pub use begin::begin;
 use listen::listen;
+use trouble::Trouble;
 pub use watch::watch;
 
 /// Tells the program that it was restarted in place, not started anew.

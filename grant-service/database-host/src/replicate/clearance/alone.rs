@@ -6,7 +6,7 @@ pub fn alone(conn: &rusqlite::Connection, h: &store::Host) -> Result<()> {
     if h.role == Role::Replica {
         return Err("a replica needs SKRYNIA_REPLICATION_PEERS".into());
     }
-    let known: Vec<_> = store::known(conn)?.into_iter().map(|k| k.name).collect();
+    let known: Vec<_> = store::met(conn)?.into_iter().map(|k| k.name).collect();
     if known.is_empty() {
         return Ok(());
     }

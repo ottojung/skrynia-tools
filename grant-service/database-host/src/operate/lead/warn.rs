@@ -6,7 +6,11 @@ pub(super) fn warn(h: &Host, known: &[Known]) {
     let leader = known.iter().filter(with("leader")).max_by_key(|k| k.term);
     if let Some(l) = leader {
         let behind = l.sequence.unwrap_or(0) - h.sequence;
-        println!("{} was last seen leading {}.", l.name, ago(l.seen_at));
+        println!(
+            "{} was last seen leading {}.",
+            l.name,
+            ago(l.seen_at.max(l.asked_at))
+        );
         if l.term == Some(h.term) && behind > 0 {
             println!("At least {behind} changes it had then are not here.");
         }

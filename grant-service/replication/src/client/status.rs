@@ -1,5 +1,15 @@
 use super::*;
 
+/// The error with its causes, which say what kind of failure it is.
+fn reason(e: reqwest::Error) -> String {
+    let (mut text, mut next) = (e.to_string(), std::error::Error::source(&e));
+    while let Some(cause) = next {
+        text = format!("{text}: {cause}");
+        next = cause.source();
+    }
+    text
+}
+
 impl Peers {
     pub fn status(&self, shared: &Shared, peer: &Peer) -> Result<Status> {
         let conn = store::open(&shared.database)?;
@@ -11,6 +21,7 @@ impl Peers {
             term: h.term,
             sequence: h.sequence,
             terms: Seen::recent(&store::terms(&conn)?),
+            wait: h.role == Role::Replica,
         };
         let status: Status = self
             .http
@@ -18,9 +29,10 @@ impl Peers {
             .query(&seen)
             .bearer_auth(&shared.config.secret)
             .timeout(Duration::from_secs(10))
-            .send()?
-            .error_for_status()?
-            .json()?;
+            .send()
+            .and_then(|r| r.error_for_status()?.json())
+            // It holds the position, so a lasting problem would look new.
+            .map_err(|e| reason(e.without_url()))?;
         if status.name != peer.name {
             return Err(format!("{} answered as {}", peer.name, status.name).into());
         }

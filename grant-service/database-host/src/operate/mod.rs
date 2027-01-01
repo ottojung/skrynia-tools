@@ -3,13 +3,17 @@
 use skrynia_grant_replication::store::{self, Host, Known, Role};
 use std::path::Path;
 
+mod check;
 mod lead;
 mod show;
 mod time;
+mod verify;
 
+pub use check::check;
 pub use lead::{resume, takeover};
 use show::show;
 use time::{ago, began};
+pub use verify::verify;
 
 type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 pub const STOPPED: &str = "--others-are-stopped";

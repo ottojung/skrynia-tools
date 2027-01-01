@@ -13,8 +13,7 @@ pub(super) async fn status(
 fn answer(shared: &Shared, seen: &Seen) -> Result<Status> {
     let conn = store::open(&shared.database)?;
     // A full disk here must not keep the other host from its answer.
-    let _ = store::saw(&conn, &seen.name, seen.role, seen.term, seen.sequence)
-        .and_then(|()| store::asked(&conn, &seen.name));
+    let _ = store::asked(&conn, &seen.name, seen.role, seen.term, seen.sequence);
     let h = store::host(&conn)?;
     let leads = h.role == Role::Leader;
     let newer = seen.serving && seen.term > h.term;
@@ -26,6 +25,9 @@ fn answer(shared: &Shared, seen: &Seen) -> Result<Status> {
         // written, the change log only stays longer.
         let _ = store::retain(&conn, &seen.name, seen.sequence);
         shared.holds.release(&seen.name, seen.sequence);
+    }
+    if seen.wait {
+        until_news(&conn, seen)?;
     }
     let h = store::host(&conn)?;
     let drained = shared.drained.load(Ordering::SeqCst) || h.role == Role::Replica;

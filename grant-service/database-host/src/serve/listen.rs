@@ -12,7 +12,8 @@ pub(super) async fn listen(
 ) -> Result<(), Error> {
     let bind = std::env::var("SKRYNIA_FFI_BIND").unwrap_or_else(|_| "127.0.0.1:8787".into());
     let listener = tokio::net::TcpListener::bind(bind.parse::<SocketAddr>()?).await?;
-    replicate::begin(&local, &database).map_err(|e| e.to_string())?;
+    let peers = shared.as_ref().map_or(vec![], |s| s.config.names());
+    replicate::begin(&local, &database, &peers).map_err(|e| e.to_string())?;
     crate::start_workers(database, local, shared.clone(), push)?;
     let stop = Arc::new(tokio::sync::Notify::new());
     if let Some(shared) = shared {

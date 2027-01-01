@@ -14,10 +14,12 @@ mod claim;
 mod copy;
 mod judge;
 mod outranked;
+mod reason;
 mod status;
 
 pub use judge::{Verdict, judge};
 pub use outranked::outranked;
+use reason::reason;
 
 pub struct Peers {
     http: Client,

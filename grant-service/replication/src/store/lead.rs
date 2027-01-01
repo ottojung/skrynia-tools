@@ -46,10 +46,8 @@ pub fn lead(conn: &mut Connection, from: Role) -> Result<i64> {
         "UPDATE version_sequence SET namespace=lower(hex(randomblob(8))),counter=0",
         [],
     )?;
-    tx.execute(
-        "UPDATE replication_peers SET retained=?1 WHERE term IS NOT NULL",
-        [h.pruned],
-    )?;
+    let met = "UPDATE replication_peers SET retained=?1 WHERE term IS NOT NULL";
+    tx.execute(met, [h.pruned])?;
     tx.commit()?;
     Ok(term)
 }

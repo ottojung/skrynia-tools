@@ -7,25 +7,13 @@ use skrynia_sqlite_provider::Database;
 mod heard;
 mod news;
 mod server;
-use server::serve;
 pub use server::shared;
+use server::{seen, serve};
 
 const SECRET: &str = "a secret for this test and no other";
 
 fn send(r: RequestBuilder) -> reqwest::blocking::Response {
     r.bearer_auth(SECRET).header(NAME, "b").send().unwrap()
-}
-
-fn seen(term: i64, sequence: i64, wait: bool) -> Seen {
-    Seen {
-        name: "b".into(),
-        role: Role::Replica,
-        serving: false,
-        term,
-        sequence,
-        terms: String::new(),
-        wait,
-    }
 }
 
 const FULL: &str = "CREATE TRIGGER full BEFORE INSERT ON replication_peers
@@ -53,10 +41,10 @@ fn replaced_files_stay_while_a_replica_fetches() {
     assert_eq!(collect(), 0);
     let file = send(http.get(format!("{url}/files/{old}")));
     assert_eq!(file.bytes().unwrap(), b"one"[..]);
-    let seen = seen(term, end, false);
+    let asked = seen(term, end, false);
     // A full disk keeps the leader from recording it, but not from answering.
     a.conn().execute_batch(FULL).unwrap();
-    let status = send(http.get(format!("{url}/status")).query(&seen));
+    let status = send(http.get(format!("{url}/status")).query(&asked));
     assert!(status.status().is_success());
     assert_eq!(collect(), 1);
     assert_eq!(send(http.get(format!("{url}/files/{old}"))).status(), 404);

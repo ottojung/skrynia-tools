@@ -19,7 +19,6 @@ mod batches;
 mod claim;
 mod files;
 mod holds;
-mod news;
 mod report;
 mod secret;
 mod shared;
@@ -27,7 +26,6 @@ mod status;
 mod waiting;
 
 use holds::Holds;
-use news::until_news;
 pub use report::{Claim, Seen, Status};
 pub use shared::Shared;
 

@@ -2,6 +2,9 @@ use super::*;
 use std::sync::atomic::Ordering;
 use store::Role;
 
+mod news;
+use news::until_news;
+
 pub(super) async fn status(
     State(shared): State<Arc<Shared>>,
     Query(seen): Query<Seen>,

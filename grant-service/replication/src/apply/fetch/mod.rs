@@ -3,12 +3,14 @@ use super::*;
 mod download;
 mod group;
 mod missing;
+mod named;
 mod present;
 mod stale;
 mod verified;
 use download::download;
 use group::each;
-use missing::{Missing, Named};
+use missing::Missing;
+use named::Named;
 use present::Present;
 use stale::discard_stale;
 use verified::{Verified, full};
@@ -24,15 +26,7 @@ pub fn fetch(
 ) -> Result<usize> {
     discard_stale(conn, file)?;
     file.seek(SeekFrom::Start(0))?;
-    let mut missing = Missing {
-        conn,
-        versions,
-        stage,
-        at_once,
-        get,
-        next: vec![],
-        fetched: 0,
-    };
+    let mut missing = Missing::new(conn, [versions, stage], at_once, get);
     let mut present = Present::new(conn)?;
     let mut done = Verified::new(conn, versions);
     let all = batch::scan(&*file, |t, k, _, row| {

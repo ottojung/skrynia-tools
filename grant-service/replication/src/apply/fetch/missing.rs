@@ -1,29 +1,28 @@
 use super::*;
 
-/// A file and the row that names it.
-pub(super) struct Named {
-    pub row: String,
-    pub file: Wanted,
-}
-
-impl Named {
-    pub(super) fn error(&self, e: impl std::fmt::Display) -> Error {
-        format!("{}, file {}: {e}", self.row, self.file.version).into()
-    }
-}
-
 /// Files to fetch, a group at a time.
 pub(super) struct Missing<'a, G> {
-    pub conn: &'a Connection,
-    pub versions: &'a Path,
-    pub stage: &'a Path,
-    pub at_once: usize,
-    pub get: G,
+    conn: &'a Connection,
+    /// For complete files, and for the others.
+    dirs: [&'a Path; 2],
+    at_once: usize,
+    get: G,
     pub next: Vec<Named>,
     pub fetched: usize,
 }
 
-impl<G: Fn(&Wanted, &mut File) -> Result<()> + Sync> Missing<'_, G> {
+impl<'a, G: Fn(&Wanted, &mut File) -> Result<()> + Sync> Missing<'a, G> {
+    pub(super) fn new(conn: &'a Connection, dirs: [&'a Path; 2], at_once: usize, get: G) -> Self {
+        Self {
+            conn,
+            dirs,
+            at_once,
+            get,
+            next: vec![],
+            fetched: 0,
+        }
+    }
+
     pub(super) fn names(&self, version: &str) -> bool {
         self.next.iter().any(|n| n.file.version == version)
     }
@@ -41,7 +40,7 @@ impl<G: Fn(&Wanted, &mut File) -> Result<()> + Sync> Missing<'_, G> {
             tx.execute(name, [&n.file.version])?;
         }
         tx.commit()?;
-        let (stage, versions, get) = (self.stage, self.versions, &self.get);
+        let ([versions, stage], get) = (self.dirs, &self.get);
         let (complete, result) = each(&self.next, self.at_once, |n| {
             let path = versions.join(&n.file.version);
             download(stage, &path, |to| get(&n.file, to)).map_err(|e| n.error(e))

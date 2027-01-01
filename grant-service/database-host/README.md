@@ -65,6 +65,9 @@ operator-provisioned storage tree containing operator, user, db, stage and
 public siblings, and exposes only user/operator subdirectories to the kernel.
 Stop/restart both containers together (kernel first on shutdown, provider
 first on startup); do not independently restart either container.
+Asked to stop with SIGTERM, the provider finishes the calls that run, for at
+most 8 seconds, and exits. A copy or deletion that this cuts off goes on after
+the next start.
 The provider pins a single live RAM inode and rejects stale attachments.
 
 Qualification with disposable storage:
